@@ -1,0 +1,314 @@
+import { PackmeinError } from '@packmein/core'
+import type { CdpConnection } from './connection.ts'
+
+/** Below the 100 MiB message that hung Chrome's driver; Browser Run's socket takes 31 MiB, so callers can lower it. */
+export const DEFAULT_MAX_MESSAGE_CHARS = 96 * 1024 * 1024
+export const DEFAULT_TIMEOUT_MS = 30_000
+
+/** The longest a timer can wait; a larger delay fires at once. */
+const MAX_TIMER_MS = 2 ** 31 - 1
+/** A bad message is quoted in an error up to this many characters. */
+const QUOTE_CHARS = 200
+/** Chrome's own error text is kept up to this many characters. */
+const COMMAND_MESSAGE_CHARS = 1000
+
+/**
+ * `command`: Chrome answered with an error. `timeout`: no answer in time. `protocol`: the other
+ * side broke the rules, so the client closed. `closed`: the client or the connection ended.
+ */
+export type CdpErrorKind = 'command' | 'timeout' | 'protocol' | 'closed'
+
+export class CdpError extends Error {
+  readonly kind: CdpErrorKind
+  /** Chrome's error code, for `command` errors that carry one. */
+  readonly chromeCode: number | undefined
+
+  constructor(
+    kind: CdpErrorKind,
+    message: string,
+    options?: ErrorOptions & { chromeCode?: number },
+  ) {
+    super(message, options)
+    this.name = 'CdpError'
+    this.kind = kind
+    this.chromeCode = options?.chromeCode
+  }
+}
+
+export interface CdpEvent {
+  method: string
+  params: unknown
+  /** Present only when the message carried a string `sessionId`. */
+  sessionId?: string
+}
+
+export type CdpEventListener = (event: CdpEvent) => void
+
+export interface CdpSendOptions {
+  sessionId?: string
+  /** Default `DEFAULT_TIMEOUT_MS`. */
+  timeoutMs?: number
+  signal?: AbortSignal
+}
+
+export interface CdpClientOptions {
+  /** Longest accepted incoming message, in characters. Default `DEFAULT_MAX_MESSAGE_CHARS`. */
+  maxMessageChars?: number
+  /** Receives what an event listener threw. A page driver's bug is not a protocol failure. Default: ignore. */
+  onListenerError?: (error: unknown) => void
+}
+
+/** A client whose commands and events carry one session id. */
+export interface CdpSession {
+  readonly sessionId: string
+  send<Result = unknown>(
+    method: string,
+    params?: object,
+    options?: Omit<CdpSendOptions, 'sessionId'>,
+  ): Promise<Result>
+  on(listener: CdpEventListener): () => void
+}
+
+interface PendingCommand {
+  resolve: (result: unknown) => void
+  reject: (reason: unknown) => void
+  /** Stops the timer and the abort listener. */
+  release: () => void
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function requirePositiveInteger(name: string, value: number, max: number): void {
+  if (!Number.isInteger(value) || value < 1 || value > max) {
+    throw new PackmeinError('INVALID_INPUT', `${name} must be a whole number from 1 to ${max}`)
+  }
+}
+
+/** Throws `INVALID_INPUT` for params that JSON cannot hold, such as a BigInt or a cycle. */
+function encodeCommand(
+  id: number,
+  method: string,
+  params: object | undefined,
+  sessionId: string | undefined,
+): string {
+  try {
+    return JSON.stringify({ id, method, params, sessionId })
+  } catch (cause) {
+    throw new PackmeinError('INVALID_INPUT', `the params of ${method} cannot be sent as JSON`, {
+      cause,
+    })
+  }
+}
+
+function commandError(error: Record<string, unknown>): CdpError {
+  const { code, message } = error
+  const text = typeof message === 'string' ? message.slice(0, COMMAND_MESSAGE_CHARS) : 'no message'
+  return typeof code === 'number'
+    ? new CdpError('command', text, { chromeCode: code })
+    : new CdpError('command', text)
+}
+
+/**
+ * Speaks the DevTools protocol over a connection it is given. Everything the browser side sends
+ * is untrusted: a bad message closes the client instead of throwing out of the connection's
+ * listener, and nothing the browser sends grows memory beyond one message at a time.
+ */
+export class CdpClient {
+  /** Aborts with the reason the client ended with. */
+  readonly closed: AbortSignal
+
+  readonly #connection: CdpConnection
+  readonly #maxMessageChars: number
+  readonly #onListenerError: (error: unknown) => void
+  readonly #ending = new AbortController()
+  readonly #pending = new Map<number, PendingCommand>()
+  readonly #listeners = new Set<CdpEventListener>()
+  #lastId = 0
+  #unmatchedReplies = 0
+
+  constructor(connection: CdpConnection, options: CdpClientOptions = {}) {
+    const maxMessageChars = options.maxMessageChars ?? DEFAULT_MAX_MESSAGE_CHARS
+    requirePositiveInteger('maxMessageChars', maxMessageChars, Number.MAX_SAFE_INTEGER)
+    this.#connection = connection
+    this.#maxMessageChars = maxMessageChars
+    this.#onListenerError = options.onListenerError ?? (() => {})
+    this.closed = this.#ending.signal
+    connection.onMessage((message) => this.#receive(message))
+    connection.onClose((reason) =>
+      this.#end(reason ?? new CdpError('closed', 'the connection closed')),
+    )
+  }
+
+  /** Replies that matched no waiting command: late, repeated or never asked for. */
+  get unmatchedReplies(): number {
+    return this.#unmatchedReplies
+  }
+
+  send<Result = unknown>(
+    method: string,
+    params?: object,
+    options: CdpSendOptions = {},
+  ): Promise<Result> {
+    const { sessionId, timeoutMs = DEFAULT_TIMEOUT_MS, signal } = options
+    return new Promise<Result>((resolve, reject) => {
+      if (signal?.aborted) throw signal.reason
+      if (this.closed.aborted) throw this.closed.reason
+      if (typeof method !== 'string') {
+        throw new PackmeinError('INVALID_INPUT', 'a method name must be a string')
+      }
+      requirePositiveInteger('timeoutMs', timeoutMs, MAX_TIMER_MS)
+      const id = this.#lastId + 1
+      const text = encodeCommand(id, method, params, sessionId)
+      try {
+        this.#connection.send(text)
+      } catch (cause) {
+        const failure = new CdpError('closed', 'the connection could not send', { cause })
+        this.#end(failure, true)
+        throw failure
+      }
+      this.#lastId = id
+      this.#wait(id, method, timeoutMs, signal, resolve as (result: unknown) => void, reject)
+    })
+  }
+
+  /** Returns a function that removes the listener. */
+  on(listener: CdpEventListener): () => void {
+    this.#listeners.add(listener)
+    return () => {
+      this.#listeners.delete(listener)
+    }
+  }
+
+  session(sessionId: string): CdpSession {
+    return {
+      sessionId,
+      send: (method, params, options) => this.send(method, params, { ...options, sessionId }),
+      on: (listener) =>
+        this.on((event) => {
+          if (event.sessionId === sessionId) listener(event)
+        }),
+    }
+  }
+
+  /** Rejects every waiting command and closes the connection. */
+  close(): void {
+    this.#end(new CdpError('closed', 'the client was closed'), true)
+  }
+
+  #wait(
+    id: number,
+    method: string,
+    timeoutMs: number,
+    signal: AbortSignal | undefined,
+    resolve: (result: unknown) => void,
+    reject: (reason: unknown) => void,
+  ): void {
+    const settleWith = (finish: () => void) => () => {
+      // A reply that comes after this is counted as unmatched.
+      this.#pending.delete(id)
+      release()
+      finish()
+    }
+    const onTimeout = settleWith(() =>
+      reject(new CdpError('timeout', `${method} got no reply in ${timeoutMs} ms`)),
+    )
+    const onAbort = settleWith(() => reject(signal?.reason))
+    const timer = setTimeout(onTimeout, timeoutMs)
+    signal?.addEventListener('abort', onAbort, { once: true })
+    const release = () => {
+      clearTimeout(timer)
+      signal?.removeEventListener('abort', onAbort)
+    }
+    this.#pending.set(id, { resolve, reject, release })
+  }
+
+  #receive(message: unknown): void {
+    if (this.closed.aborted) return
+    if (typeof message !== 'string') {
+      this.#end(new CdpError('protocol', 'a message was not text'), true)
+      return
+    }
+    if (message.length > this.#maxMessageChars) {
+      // The text is not quoted: it is too large to keep.
+      this.#end(
+        new CdpError('protocol', `a message of ${message.length} characters is over the limit`),
+        true,
+      )
+      return
+    }
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(message)
+    } catch (cause) {
+      this.#end(protocolError('a message was not JSON', message, cause), true)
+      return
+    }
+    if (!isRecord(parsed)) {
+      this.#end(protocolError('a message was not a JSON object', message), true)
+      return
+    }
+    if ('id' in parsed) this.#reply(parsed)
+    else if (typeof parsed.method === 'string') this.#emit(parsed.method, parsed)
+  }
+
+  #reply(message: Record<string, unknown>): void {
+    const { id, error, result } = message
+    const waiting = typeof id === 'number' ? this.#pending.get(id) : undefined
+    if (waiting === undefined) {
+      this.#unmatchedReplies += 1
+      return
+    }
+    this.#pending.delete(id as number)
+    waiting.release()
+    if (error === undefined || error === null) waiting.resolve(result)
+    else waiting.reject(commandError(isRecord(error) ? error : {}))
+  }
+
+  #emit(method: string, message: Record<string, unknown>): void {
+    const { params, sessionId } = message
+    const event: CdpEvent =
+      typeof sessionId === 'string' ? { method, params, sessionId } : { method, params }
+    for (const listener of [...this.#listeners]) {
+      try {
+        listener(event)
+      } catch (error) {
+        this.#reportListenerError(error)
+      }
+    }
+  }
+
+  #reportListenerError(error: unknown): void {
+    try {
+      this.#onListenerError(error)
+    } catch {
+      // The handler of last resort has failed too; nothing is left to tell.
+    }
+  }
+
+  /** Ends the client once: the first reason wins and later calls change nothing. */
+  #end(reason: unknown, closeConnection = false): void {
+    if (this.closed.aborted) return
+    this.#ending.abort(reason)
+    this.#listeners.clear()
+    const waiting = [...this.#pending.values()]
+    this.#pending.clear()
+    for (const command of waiting) {
+      command.release()
+      command.reject(reason)
+    }
+    if (closeConnection) {
+      try {
+        this.#connection.close()
+      } catch {
+        // The client is already closed; a connection that cannot close changes nothing for callers.
+      }
+    }
+  }
+}
+
+function protocolError(what: string, message: string, cause?: unknown): CdpError {
+  const start = message.slice(0, QUOTE_CHARS)
+  return new CdpError('protocol', `${what}: ${JSON.stringify(start)}`, { cause })
+}
