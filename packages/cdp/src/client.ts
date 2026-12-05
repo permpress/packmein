@@ -161,15 +161,15 @@ export class CdpClient {
       requirePositiveInteger('timeoutMs', timeoutMs, MAX_TIMER_MS)
       const id = this.#lastId + 1
       const text = encodeCommand(id, method, params, sessionId)
+      this.#lastId = id
+      // Waiting starts before the write: a connection may deliver the reply from inside `send`.
+      this.#wait(id, method, timeoutMs, signal, resolve as (result: unknown) => void, reject)
       try {
         this.#connection.send(text)
       } catch (cause) {
-        const failure = new CdpError('closed', 'the connection could not send', { cause })
-        this.#end(failure, true)
-        throw failure
+        // Ending the client rejects this command too, with the same failure.
+        this.#end(new CdpError('closed', 'the connection could not send', { cause }), true)
       }
-      this.#lastId = id
-      this.#wait(id, method, timeoutMs, signal, resolve as (result: unknown) => void, reject)
     })
   }
 

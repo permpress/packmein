@@ -358,3 +358,10 @@ test('the names that node and cli need are re-exported from core', () => {
   assert.equal(typeof pack, 'function')
   assert.equal(typeof memorySpool, 'function')
 })
+
+test('a reply delivered from inside the write still reaches its command', async () => {
+  const { connection, client } = open()
+  connection.replyOnSend = { result: { early: true } }
+  assert.deepEqual(await client.send('A.b'), { early: true })
+  assert.equal(client.unmatchedReplies, 0)
+})
