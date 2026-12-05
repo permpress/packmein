@@ -64,7 +64,8 @@ const LEGACY_LOADER_PROPERTIES: ReadonlySet<string> = new Set([
   '-ms-behavior',
   '-moz-binding',
 ])
-const NAME_LENGTH = 200
+/** The most code units of an address or at-rule that a `NeutralizedPart` names. */
+const MAX_REPORTED_NAME_LENGTH = 200
 
 /** Core's language library does not declare `URL`, which Node, Bun, Workers and browsers all have. */
 const { URL: AddressParser } = globalThis as unknown as {
@@ -81,6 +82,10 @@ function resolveAddress(address: string, base: string | undefined): string | und
   }
 }
 
+/**
+ * The end of text that a following `url(` would join into one name, at-keyword or hash: `a`, `@`,
+ * `#`, or an escape and the space that ends it, as in `a\31 `.
+ */
 const JOINS_A_NAME = /(?:[\w\-@#\\\u0080-\uffff]|\\[0-9a-fA-F]{1,6}[ \t\n\r\f])$/
 
 type Block = 'paren' | 'square' | 'curly' | 'font-face'
@@ -103,7 +108,11 @@ interface Declaration {
   lastComma: Mark | undefined
 }
 
-const clip = (text: string) => text.slice(0, NAME_LENGTH)
+/** A route's answer that names a resource: `''` and `'omit'` do not. */
+const isHandle = (answer: unknown): answer is ResourceHandle =>
+  typeof answer === 'string' && answer !== '' && answer !== 'omit'
+
+const clip = (text: string) => text.slice(0, MAX_REPORTED_NAME_LENGTH)
 
 function refuse(message: string): never {
   throw new PackmeinError('INVALID_INPUT', message)
@@ -120,7 +129,8 @@ class Rewriter {
   private readonly options: CssRewriteOptions
   private readonly out = new Output()
   private readonly stack: Block[] = []
-  private preludeAt: string | undefined
+  /** The first at-keyword of the rule being read, such as `font-face`, until its `{` or `;`. */
+  private atRuleName: string | undefined
   private atDeclarationStart = true
   private declaration: Declaration | undefined
 
@@ -137,7 +147,7 @@ class Rewriter {
   run(): CssRewrite {
     let index = 0
     while (index < this.tokens.count) index = this.step(index)
-    for (const block of this.stack.reverse()) this.out.text(CLOSERS[block])
+    for (const block of this.stack.toReversed()) this.out.text(CLOSERS[block])
     return { segments: this.out.segments(), neutralized: this.out.neutralized }
   }
 
@@ -250,21 +260,19 @@ class Rewriter {
 
   private openBlock(index: number): number {
     const isNested = this.isInsideGroup
-    const isFontFace = !isNested && this.preludeAt === 'font-face'
+    const isFontFace = !isNested && this.atRuleName === 'font-face'
     this.stack.push(isFontFace ? 'font-face' : 'curly')
     this.out.text('{')
-    this.preludeAt = undefined
-    if (!isNested) {
-      this.declaration = undefined
-      this.atDeclarationStart = true
-    }
+    this.atRuleName = undefined
+    // A block nested in a group is part of the group.
+    if (!isNested) this.beginStatement()
     return index + 1
   }
 
   private closeBlock(index: number): number {
     if (isRuleBlock(this.stack.at(-1))) {
       this.stack.pop()
-      this.preludeAt = undefined
+      this.atRuleName = undefined
       if (this.declaration && this.stack.length < this.declaration.height) {
         this.declaration = undefined
       }
@@ -273,12 +281,16 @@ class Rewriter {
     return this.copy(index)
   }
 
+  /** A statement ends or starts: no at-rule is being read and the next token may begin a declaration. */
+  private beginStatement(): void {
+    this.atRuleName = undefined
+    this.declaration = undefined
+    this.atDeclarationStart = true
+  }
+
   private semicolon(index: number): number {
-    if (!this.isInsideGroup) {
-      this.preludeAt = undefined
-      this.declaration = undefined
-      this.atDeclarationStart = true
-    }
+    // A `;` inside a group belongs to the group.
+    if (!this.isInsideGroup) this.beginStatement()
     return this.copy(index)
   }
 
@@ -344,31 +356,28 @@ class Rewriter {
     if (declaration === undefined) return from + 1
     this.out.rewind(declaration.start)
     this.stack.length = declaration.height
-    if (removed) this.out.neutralized.push(removed)
+    if (removed) this.out.neutralize(removed)
     const end = this.tokens.runEnd(from, {})
-    this.declaration = undefined
-    this.atDeclarationStart = true
-    return end.stop === 'semicolon' ? end.index + 1 : end.index
+    this.beginStatement()
+    return end.resumeAt
   }
 
   private atKeyword(index: number): number {
     const name = decodeEscapes(this.tokens.raw(index).slice(1)).toLowerCase()
     if (!REMOVED_AT_RULES.has(name)) {
-      this.preludeAt ??= name
+      this.atRuleName ??= name
       return this.copy(index)
     }
     const start = this.tokens.starts[index] ?? 0
-    const header = clip(this.tokens.text.slice(start, start + NAME_LENGTH))
-    this.out.neutralized.push({ what: name === 'import' ? 'import' : 'removed', name: header })
+    const header = clip(this.tokens.text.slice(start, start + MAX_REPORTED_NAME_LENGTH))
+    this.out.neutralize({ what: name === 'import' ? 'import' : 'removed', name: header })
     // An empty comment stays, so that the tokens on both sides cannot join into a `url(`.
     this.out.text('/**/')
     // Inside a group the keyword is no rule, so only the keyword goes.
     if (this.isInsideGroup) return index + 1
     const end = this.tokens.runEnd(index + 1, { blockEnds: true })
-    this.preludeAt = undefined
-    this.declaration = undefined
-    this.atDeclarationStart = true
-    return end.stop === 'semicolon' || end.stop === 'block' ? end.index + 1 : end.index
+    this.beginStatement()
+    return end.resumeAt
   }
 
   private functionToken(index: number): number {
@@ -377,8 +386,7 @@ class Rewriter {
     const name = decodeEscapes(raw.slice(0, -1)).toLowerCase()
     if (name === 'url') return this.urlFunction(index)
     if (IMAGE_FUNCTIONS.has(name)) {
-      const end = this.tokens.groupEnd(index + 1)
-      return this.neutralize(name, Math.min(end + 1, this.tokens.count))
+      return this.neutralize(name, this.tokens.afterGroup(index))
     }
     if (name === 'expression') return this.expression(index)
     this.stack.push('paren')
@@ -388,11 +396,11 @@ class Rewriter {
   private expression(index: number): number {
     const removed: NeutralizedPart = { what: 'removed', name: 'expression()' }
     if (this.declaration) return this.dropDeclaration(index, removed)
-    this.out.neutralized.push(removed)
+    this.out.neutralize(removed)
     // An empty group stands in. Writing nothing would join the tokens on both sides, as `/` and `*`
     // into a comment that swallows a string's end, and a group keeps an invalid declaration invalid.
     this.out.text('()')
-    return Math.min(this.tokens.groupEnd(index + 1) + 1, this.tokens.count)
+    return this.tokens.afterGroup(index)
   }
 
   private urlToken(index: number): number {
@@ -405,8 +413,8 @@ class Rewriter {
   /** `url("x")`, or a `url(` whose name is escaped: only a closed string with nothing else counts. */
   private urlFunction(index: number): number {
     const { tokens } = this
-    const end = tokens.groupEnd(index + 1)
-    const next = Math.min(end + 1, tokens.count)
+    const end = tokens.groupEnd(index)
+    const next = tokens.afterGroup(index)
     let stringAt = index + 1
     while (tokens.type(stringAt) === T.WhiteSpace) stringAt += 1
     let after = stringAt + 1
@@ -436,7 +444,7 @@ class Rewriter {
     const answer =
       href === undefined ? undefined : this.options.handleFor?.({ address: href, context })
     if (answer === 'omit' && this.canOmitEntry()) return this.omitEntry(next)
-    if (typeof answer === 'string' && answer !== '' && answer !== 'omit') {
+    if (isHandle(answer)) {
       this.out.resource({ resource: answer, context })
       return next
     }
@@ -444,7 +452,7 @@ class Rewriter {
   }
 
   private neutralize(name: string, next: number): number {
-    this.out.neutralized.push({ what: 'reference', name })
+    this.out.neutralize({ what: 'reference', name })
     this.out.text(NEUTRAL_URL)
     return next
   }
@@ -466,11 +474,11 @@ class Rewriter {
     const end = this.tokens.runEnd(from, { commaEnds: true })
     if (end.stop === 'comma') {
       declaration.entryPending = true
-      return end.index + 1
+      return end.resumeAt
     }
     if (declaration.lastComma === undefined) return this.dropDeclaration(from, undefined)
     this.out.rewind(declaration.lastComma)
-    return end.index
+    return end.resumeAt
   }
 }
 
@@ -548,7 +556,9 @@ export function rewriteSegments(segments: readonly CssSegment[]): CssRewrite {
       refuse(`segment ${index} of a stylesheet has a shape no record has`)
     }
     // Written as `url(`, a handle would join the name, `@` or `#` before it into one token.
-    if (JOINS_A_NAME.test(text.slice(-8))) refuse(`segment ${index} of a stylesheet follows a name`)
+    if (JOINS_A_NAME.test(text.slice(-8))) {
+      refuse(`segment ${index} of a stylesheet follows a name`)
+    }
     handles.set(text.length, { resource, context: context as CssContext })
     text += HANDLE_MARK
   }

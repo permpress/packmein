@@ -19,7 +19,7 @@ export interface Mark {
  * grows under the rewrite fails at the limit and not after it has used the memory.
  */
 export class Output {
-  readonly neutralized: NeutralizedPart[] = []
+  private readonly parts: NeutralizedPart[] = []
   private readonly pieces: (string | CssResourceSegment)[] = []
   private length = 0
 
@@ -35,18 +35,27 @@ export class Output {
     this.pieces.push(text)
   }
 
+  neutralize(part: NeutralizedPart): void {
+    this.parts.push(part)
+  }
+
+  /** Every part neutralized so far, in order. */
+  get neutralized(): NeutralizedPart[] {
+    return this.parts
+  }
+
   resource(segment: CssResourceSegment): void {
     this.pieces.push({ resource: segment.resource, context: segment.context })
   }
 
   mark(): Mark {
-    return { pieces: this.pieces.length, neutralized: this.neutralized.length, length: this.length }
+    return { pieces: this.pieces.length, neutralized: this.parts.length, length: this.length }
   }
 
   /** Forgets everything written, and every part neutralized, since `mark`. */
   rewind(mark: Mark): void {
     this.pieces.length = mark.pieces
-    this.neutralized.length = mark.neutralized
+    this.parts.length = mark.neutralized
     this.length = mark.length
   }
 

@@ -11,6 +11,8 @@ export interface RunEnd {
   /** The token that stopped the run, or the token count when the text ended first. */
   index: number
   stop: RunStop
+  /** Where to go on: after a semicolon, a comma or a closed block, and at a closing brace or the end. */
+  resumeAt: number
 }
 
 const isWhitespace = (char: string | undefined) =>
@@ -94,13 +96,13 @@ export class Tokens {
   }
 
   /**
-   * The token that closes the group a function or bracket token at `index - 1` opened, or `count`
-   * when the text ends first. Each token is looked at once, so a caller that continues after the
-   * result keeps the whole pass linear.
+   * The token that closes the function token at `functionIndex`, or `count` when the text ends
+   * first. Each token is looked at once, so a caller that continues after the result keeps the
+   * whole pass linear.
    */
-  groupEnd(index: number): number {
+  groupEnd(functionIndex: number): number {
     const expected: number[] = [T.RightParenthesis]
-    for (let at = index; at < this.count; at += 1) {
+    for (let at = functionIndex + 1; at < this.count; at += 1) {
       const type = this.type(at)
       if (type === expected.at(-1)) {
         expected.pop()
@@ -113,6 +115,11 @@ export class Tokens {
     return this.count
   }
 
+  /** The index after the function at `functionIndex` and its closing parenthesis, or `count`. */
+  afterGroup(functionIndex: number): number {
+    return Math.min(this.groupEnd(functionIndex) + 1, this.count)
+  }
+
   /**
    * Where a declaration or an at-rule ends, scanning from `index` outside every group. A semicolon
    * or a closing brace ends it; `commaEnds` also stops at a comma and `blockEnds` after a `{}` block.
@@ -122,21 +129,22 @@ export class Tokens {
     for (let at = index; at < this.count; at += 1) {
       const type = this.type(at)
       if (expected.length === 0) {
-        if (type === T.Semicolon) return { index: at, stop: 'semicolon' }
-        if (type === T.RightCurlyBracket) return { index: at, stop: 'brace' }
-        if (options.commaEnds && type === T.Comma) return { index: at, stop: 'comma' }
+        if (type === T.Semicolon) return { index: at, stop: 'semicolon', resumeAt: at + 1 }
+        if (type === T.RightCurlyBracket) return { index: at, stop: 'brace', resumeAt: at }
+        if (options.commaEnds && type === T.Comma)
+          return { index: at, stop: 'comma', resumeAt: at + 1 }
       }
       if (type === expected.at(-1)) {
         expected.pop()
         if (expected.length === 0 && options.blockEnds && type === T.RightCurlyBracket) {
-          return { index: at, stop: 'block' }
+          return { index: at, stop: 'block', resumeAt: at + 1 }
         }
       } else {
         const closer = closerOf(type)
         if (closer !== undefined) expected.push(closer)
       }
     }
-    return { index: this.count, stop: 'end' }
+    return { index: this.count, stop: 'end', resumeAt: this.count }
   }
 }
 
@@ -163,7 +171,8 @@ export function isClosedString(raw: string): boolean {
 export function isClosedUrl(raw: string): boolean {
   return raw.endsWith(')') && backslashesBefore(raw, raw.length - 1) % 2 === 0
 }
-
+/** A comment that ends in its own `*/
+;`; ` /*/` is only an opener. */
 export function isClosedComment(raw: string): boolean {
   return raw.length >= 4 && raw.endsWith('*/')
 }

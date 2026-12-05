@@ -31,7 +31,7 @@ const same = (text: string): Piece => ({ input: text, output: text })
 const SAFE_PIECES: Piece[] = [
   same('p{color:red}'),
   same('@media print{a{margin:0 auto}}'),
-  same('a::after{content:"url(not-a-reference) @import <"}'.replaceAll('<', '')),
+  same('a::after{content:"url(not-a-reference) @import"}'),
   same('b{width:calc(1px + 2em);content:attr(href)}'),
   same('@font-face{font-family:x;src:local(Foo)}'),
   same(':root{--c:var(--d,red)}'),
