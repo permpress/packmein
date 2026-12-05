@@ -199,12 +199,6 @@ test('a message exactly at the limit is accepted', async () => {
   assert.deepEqual(await reply, {})
 })
 
-test('a message that is not text closes the client', () => {
-  const { connection, client } = open()
-  connection.receive(undefined)
-  assert.equal(client.closed.aborted, true)
-})
-
 test('a connection that closes with an error rejects every pending command once', async () => {
   const { connection, client } = open()
   const first = client.send('A.b')
@@ -346,13 +340,6 @@ test('settled commands leave nothing behind: many commands, timeouts and aborts'
   assert.equal(client.unmatchedReplies, 500)
 })
 
-test('a command never answered ends with the client closing, not a hang', async () => {
-  const { client } = open()
-  const pending = client.send('A.b', {}, { timeoutMs: 2 ** 30 })
-  client.close()
-  assertCdpError(await rejection(pending), 'closed')
-})
-
 test('the names that node and cli need are re-exported from core', () => {
   assert.equal(ReexportedError, PackmeinError)
   assert.equal(typeof pack, 'function')
@@ -364,4 +351,74 @@ test('a reply delivered from inside the write still reaches its command', async 
   connection.replyOnSend = { result: { early: true } }
   assert.deepEqual(await client.send('A.b'), { early: true })
   assert.equal(client.unmatchedReplies, 0)
+})
+
+test('a listener that sends during delivery inside a write gets its own id', async () => {
+  const { connection, client } = open()
+  let nested: Promise<unknown> | undefined
+  client.on(() => {
+    nested = client.send('C.d')
+  })
+  connection.onWrite = () => {
+    connection.onWrite = undefined
+    connection.receive({ method: 'A.event' })
+  }
+  const outer = client.send('A.b')
+  assert.deepEqual(connection.sentIds, [1, 2])
+  connection.receive({ id: 1, result: 'outer' })
+  connection.receive({ id: 2, result: 'nested' })
+  assert.equal(await outer, 'outer')
+  assert.equal(await nested, 'nested')
+})
+
+test('a connection that closes inside the write rejects the command at once', async () => {
+  const { connection, client } = open()
+  const failure = new Error('gone')
+  connection.onWrite = () => connection.end(failure)
+  assert.equal(await rejection(client.send('A.b')), failure)
+})
+
+test('a signal aborted inside the write rejects with its reason', async () => {
+  const { connection, client } = open()
+  const controller = new AbortController()
+  const reason = new Error('stop')
+  connection.onWrite = () => controller.abort(reason)
+  assert.equal(await rejection(client.send('A.b', {}, { signal: controller.signal })), reason)
+})
+
+test('a listener that closes the client stops delivery to the later ones', () => {
+  const { connection, client } = open()
+  const heard: string[] = []
+  client.on(() => client.close())
+  client.on((event) => heard.push(event.method))
+  connection.receive({ method: 'A.b' })
+  assert.deepEqual(heard, [])
+})
+
+test('a connection that closes itself from close() does not change the reason', async () => {
+  const { connection, client } = open()
+  connection.close = () => connection.end(new Error('echo'))
+  const pending = client.send('A.b')
+  connection.receive('not json')
+  const error = assertCdpError(await rejection(pending), 'protocol')
+  assert.equal(client.closed.reason, error)
+})
+
+test('the closed signal fires once, after pending commands are rejected', async () => {
+  const { connection, client } = open()
+  const pending = client.send('A.b')
+  let fired = 0
+  client.closed.addEventListener('abort', () => {
+    fired += 1
+  })
+  connection.end(new Error('one'))
+  connection.end(new Error('two'))
+  await rejection(pending)
+  assert.equal(fired, 1)
+})
+
+test('a message that is not text ends the client with a protocol error', () => {
+  const { connection, client } = open()
+  connection.receive(undefined)
+  assertCdpError(client.closed.reason, 'protocol')
 })

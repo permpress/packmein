@@ -22,7 +22,7 @@ const { frameTree } = await client.session(sessionId).send('Page.getFrameTree')
 
 A message that is not JSON, not an object, or not text closes the client with `CdpError('protocol')`, which quotes the first 200 characters. A message longer than `maxMessageChars` does the same without quoting it. The default is 96 MiB, below the 100 MiB message that hung Chrome's driver in research E8; Browser Run's socket needs 31 MiB. Closing rejects every waiting command with the same reason, once, and drops the listeners. A reply with an unknown, repeated or non-numeric id is counted, never fatal. A listener that throws does not stop the others; the error goes to `onListenerError`.
 
-The client keeps one entry per waiting command and each entry is removed on reply, timeout, abort or close, so what the browser sends cannot grow memory beyond one message at a time.
+The client keeps one entry per waiting command, and each entry is removed on reply, timeout, abort or close. The client refuses an oversized message only after the connection has built it, so a connection must bound its own frames before it builds the string. `maxMessageChars` counts characters (UTF-16 code units), not bytes.
 
 ## Names re-exported from core
 

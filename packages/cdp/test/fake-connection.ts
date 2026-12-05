@@ -7,12 +7,15 @@ export class FakeConnection implements CdpConnection {
   throwOnSend: Error | undefined
   /** When set, each command is answered from inside `send`, as a synchronous transport might. */
   replyOnSend: Record<string, unknown> | undefined
+  /** Runs inside `send`, after the message is written. */
+  onWrite: (() => void) | undefined
   #messageListeners: Array<(message: string) => void> = []
   #closeListeners: Array<(reason?: Error) => void> = []
 
   send(message: string): void {
     if (this.throwOnSend) throw this.throwOnSend
     this.written.push(message)
+    this.onWrite?.()
     if (this.replyOnSend) this.receive({ id: this.sentIds.at(-1), ...this.replyOnSend })
   }
 

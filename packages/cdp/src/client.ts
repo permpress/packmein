@@ -45,17 +45,17 @@ export interface CdpEvent {
 export type CdpEventListener = (event: CdpEvent) => void
 
 export interface CdpSendOptions {
-  sessionId?: string
+  sessionId?: string | undefined
   /** Default `DEFAULT_TIMEOUT_MS`. */
-  timeoutMs?: number
-  signal?: AbortSignal
+  timeoutMs?: number | undefined
+  signal?: AbortSignal | undefined
 }
 
 export interface CdpClientOptions {
   /** Longest accepted incoming message, in characters. Default `DEFAULT_MAX_MESSAGE_CHARS`. */
-  maxMessageChars?: number
+  maxMessageChars?: number | undefined
   /** Receives what an event listener threw. A page driver's bug is not a protocol failure. Default: ignore. */
-  onListenerError?: (error: unknown) => void
+  onListenerError?: ((error: unknown) => void) | undefined
 }
 
 /** A client whose commands and events carry one session id. */
@@ -113,7 +113,7 @@ function commandError(error: Record<string, unknown>): CdpError {
 /**
  * Speaks the DevTools protocol over a connection it is given. Everything the browser side sends
  * is untrusted: a bad message closes the client instead of throwing out of the connection's
- * listener, and nothing the browser sends grows memory beyond one message at a time.
+ * listener, and the client stores nothing a message holds beyond one waiting command per sent id.
  */
 export class CdpClient {
   /** Aborts with the reason the client ended with. */
@@ -125,6 +125,8 @@ export class CdpClient {
   readonly #ending = new AbortController()
   readonly #pending = new Map<number, PendingCommand>()
   readonly #listeners = new Set<CdpEventListener>()
+  #ended = false
+  #endReason: unknown
   #lastId = 0
   #unmatchedReplies = 0
 
@@ -154,7 +156,7 @@ export class CdpClient {
     const { sessionId, timeoutMs = DEFAULT_TIMEOUT_MS, signal } = options
     return new Promise<Result>((resolve, reject) => {
       if (signal?.aborted) throw signal.reason
-      if (this.closed.aborted) throw this.closed.reason
+      if (this.#ended) throw this.#endReason
       if (typeof method !== 'string') {
         throw new PackmeinError('INVALID_INPUT', 'a method name must be a string')
       }
@@ -175,6 +177,7 @@ export class CdpClient {
 
   /** Returns a function that removes the listener. */
   on(listener: CdpEventListener): () => void {
+    if (this.#ended) return () => {}
     this.#listeners.add(listener)
     return () => {
       this.#listeners.delete(listener)
@@ -225,7 +228,7 @@ export class CdpClient {
   }
 
   #receive(message: unknown): void {
-    if (this.closed.aborted) return
+    if (this.#ended) return
     if (typeof message !== 'string') {
       this.#end(new CdpError('protocol', 'a message was not text'), true)
       return
@@ -271,6 +274,8 @@ export class CdpClient {
     const event: CdpEvent =
       typeof sessionId === 'string' ? { method, params, sessionId } : { method, params }
     for (const listener of [...this.#listeners]) {
+      // An earlier listener may have closed the client.
+      if (this.#ended) return
       try {
         listener(event)
       } catch (error) {
@@ -289,8 +294,9 @@ export class CdpClient {
 
   /** Ends the client once: the first reason wins and later calls change nothing. */
   #end(reason: unknown, closeConnection = false): void {
-    if (this.closed.aborted) return
-    this.#ending.abort(reason)
+    if (this.#ended) return
+    this.#ended = true
+    this.#endReason = reason
     this.#listeners.clear()
     const waiting = [...this.#pending.values()]
     this.#pending.clear()
@@ -305,10 +311,16 @@ export class CdpClient {
         // The client is already closed; a connection that cannot close changes nothing for callers.
       }
     }
+    // Last, so that a `closed` listener sees a client that has finished ending; a listener that
+    // throws is reported by the runtime, not caught here.
+    this.#ending.abort(reason)
   }
 }
 
 function protocolError(what: string, message: string, cause?: unknown): CdpError {
   const start = message.slice(0, QUOTE_CHARS)
-  return new CdpError('protocol', `${what}: ${JSON.stringify(start)}`, { cause })
+  const text = `${what}: ${JSON.stringify(start)}`
+  return cause === undefined
+    ? new CdpError('protocol', text)
+    : new CdpError('protocol', text, { cause })
 }
