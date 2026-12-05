@@ -60,7 +60,12 @@ test('a Proxy list of attributes or stylesheet segments that claims 10^12 entrie
       frame: 0,
       ops: [{ ...element, attributes: endlessList({ name: 'a', value: '' }) }],
     },
-    { kind: 'stylesheet', frame: 0, scope: 0, segments: endlessList({ resource: 'r' }) },
+    {
+      kind: 'stylesheet',
+      frame: 0,
+      scope: 0,
+      segments: endlessList({ resource: 'r', context: 'image' }),
+    },
   ]
   for (const item of huge) {
     const started = Date.now()

@@ -217,7 +217,7 @@ test('records that are not written are counted and left out, and styles are repo
     kind: 'stylesheet',
     frame: 0,
     scope: 0,
-    segments: ['p{}', { resource: 'f' }],
+    segments: ['p{}', { resource: 'f', context: 'font' }],
   }
   const state: CaptureItem = {
     kind: 'state',

@@ -137,7 +137,11 @@ test('an oversize item after valid ones in its list is still found', () => {
       kind: 'stylesheet',
       frame: 0,
       scope: 0,
-      segments: ['a', { resource: 'r1' }, 'a'.repeat(RECORD_LIMITS.textLength + 1)],
+      segments: [
+        'a',
+        { resource: 'r1', context: 'image' },
+        'a'.repeat(RECORD_LIMITS.textLength + 1),
+      ],
     }) ?? '',
     /stylesheet segment/,
   )
