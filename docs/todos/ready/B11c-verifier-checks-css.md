@@ -14,7 +14,7 @@
 
 ## Goal
 
-Today `matchTrees` ([B9d](../done/B9d-browser-verifier.md)) treats every `style` attribute as a violation, and the serializer writes no `style` element. Teach it to accept `style` elements and attributes whose text passes a small allowlist check that shares no code with the rewriter ([B11a](B11a-css-reference-rewriter.md)). This is the loosening that D28 allows "with evidence, when the styles todo needs `style` attributes", and it comes before the serializer writes any CSS ([B11b](B11b-serializer-writes-stylesheets.md)) so that no pull request releases an unchecked file.
+Today `matchTrees` ([B9d](../done/B9d-browser-verifier.md)) treats every `style` attribute as a violation, and the serializer writes no `style` element. Teach it to accept `style` elements and attributes whose text passes a small allowlist check that shares no code with the rewriter ([B11a](../done/B11a-css-reference-rewriter.md)). This is the loosening that D28 allows "with evidence, when the styles todo needs `style` attributes", and it comes before the serializer writes any CSS ([B11b](B11b-serializer-writes-stylesheets.md)) so that no pull request releases an unchecked file.
 
 ## Context
 

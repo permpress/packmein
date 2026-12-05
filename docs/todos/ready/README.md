@@ -8,7 +8,6 @@ Todos that can be claimed once everything in their `Depends on` is in `done/`. C
 | [H2](H2-scheduled-real-page-runs.md) | On hold: nightly and weekly real-page runs |
 | [E11](E11-css-source-in-a-page.md) | Research: where the walker reads CSS from |
 | [E12](E12-canvas-and-video-frames-in-a-page.md) | Research: what a page can read from a canvas or video frame |
-| [B11a](B11a-css-reference-rewriter.md) | CSS reference rewriter in core |
 | [B11c](B11c-verifier-checks-css.md) | Verifier accepts CSS that passes an allowlist check |
 | [B11b](B11b-serializer-writes-stylesheets.md) | Serializer writes `style` elements |
 | [B11e](B11e-inline-style-attributes.md) | Inline `style` attributes |

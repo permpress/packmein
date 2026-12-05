@@ -235,7 +235,7 @@ test('every < is written as \\3c , in strings, comments, names and the HTML comm
   const css = '<!-- a{content:"</style><script>";b:\\<c} /* </style> */ -->'
   const text = textOf(rewriteCss(css))
   assert.ok(!text.includes('<'))
-  assert.equal(text, '\\3c !-- a{content:"\\3c /style>\\3c script>";b:\\3c c} /**/ -->')
+  assert.equal(text, '/**/ a{content:"\\3c /style>\\3c script>";b:\\3c c} /**/ -->')
 })
 
 test('a sheet over the limit is refused naming the limit, and so is one that grows over it', () => {
@@ -280,7 +280,7 @@ test('legacy loaders are removed with their declaration', () => {
     result.neutralized.map((part) => part.name),
     ['behavior', '-moz-binding', 'expression()', 'expression()'],
   )
-  assert.equal(textOf(rewriteCss('a:not(expression(1)){b:c}')), 'a:not(){b:c}')
+  assert.equal(textOf(rewriteCss('a:not(expression(1)){b:c}')), 'a:not(()){b:c}')
 })
 
 test('the same declaration is found after an escaped property name and in a custom property', () => {
@@ -387,7 +387,11 @@ test('segments: a handle counts as a url() of its context and text around it is 
   assert.deepEqual(result.segments, ['@font-face{src:', handle, ` format("woff2"),${NEUTRAL}}`])
   assert.notEqual(result.segments[1], handle)
   assert.deepEqual(rewriteSegments([]).segments, [])
-  assert.deepEqual(rewriteSegments(['a{b:', handle, '}', '<']).segments, ['a{b:', handle, '}\\3c '])
+  assert.deepEqual(rewriteSegments(['a{b:', handle, '}', '<']).segments, [
+    'a{b:',
+    handle,
+    '}\\3c /**/',
+  ])
 })
 
 test('segments: a handle inside a string, a comment, a name or a url() is refused', () => {
@@ -396,6 +400,7 @@ test('segments: a handle inside a string, a comment, a name or a url() is refuse
   refusal(() => rewriteSegments(['/*', handle, '*/']))
   refusal(() => rewriteSegments(['a', handle, 'b{}']))
   refusal(() => rewriteSegments(['@', handle]))
+  refusal(() => rewriteSegments(['a{b:a\\31 ', handle, '}']))
   rewriteSegments(['a ', handle, 'b{}'])
   refusal(() => rewriteSegments(['a{b:url(', handle, ')}']))
 })
@@ -417,4 +422,47 @@ test('segments: shapes no record has are refused', () => {
   refusal(() => rewriteSegments([{ resource: 5, context: 'image' } as unknown as string]))
   refusal(() => rewriteSegments(['a'.repeat(RECORD_LIMITS.textLength), 'b']))
   refusal(() => rewriteSegments(new Array(RECORD_LIMITS.nodes + 1).fill('')))
+})
+
+test('a removed expression() cannot join a comment opener with a string that holds the closer', () => {
+  const css =
+    '/expression(1)*x{content:"*/@import url(//evil.test/x.css);a{background:url(//evil.test/y)}"}'
+  const output = textOf(rewriteCss(css, handleEverything))
+  assert.ok(!output.includes('/*x'), output)
+  assert.equal(textOf(rewriteCss(output)), output)
+  const inBlock = textOf(rewriteCss('a{/expression()*b:c;content:"*/background:url(//evil/y)"}'))
+  assert.ok(!inBlock.includes('/*b'), inBlock)
+})
+
+test('a removed expression() leaves an invalid declaration invalid, and the output is stable', () => {
+  const first = textOf(rewriteCss('a{expression(1)behavior:url(x.htc)}'))
+  assert.equal(textOf(rewriteCss(first)), first)
+  assert.ok(!first.includes('behavior') || first.includes('()'), first)
+})
+
+test('a < does not turn a range query into a name join, and the HTML comment openers are tamed', () => {
+  assert.equal(
+    textOf(rewriteCss('@media (width < 600px){a{b:c}}')),
+    '@media (width \\3c /**/ 600px){a{b:c}}',
+  )
+  assert.equal(textOf(rewriteCss('<!-- p{color:red} -->')), '/**/ p{color:red} -->')
+  const result = rewriteCss('a{b:<url(x)}', handleEverything)
+  assert.deepEqual(result.segments, ['a{b:\\3c /**/', { resource: 'h:x', context: 'image' }, '}'])
+  assert.deepEqual(rewriteSegments(result.segments).segments, result.segments)
+})
+
+test('what rewriteCss writes, rewriteSegments accepts and leaves as it is', () => {
+  for (const css of [
+    '<!--url(x)',
+    'a{b:<url(x)<url(y)}',
+    'a{b:url(x)url(y)-->}',
+    '@font-face{src:url(a),url(b)}',
+  ]) {
+    const { segments } = rewriteCss(css, handleEverything)
+    assert.deepEqual(rewriteSegments(segments).segments, segments, css)
+  }
+})
+
+test('a sheet dense with references that grows past the limit when neutralized is refused', () => {
+  assert.match(refusal(() => rewriteCss('a{b:url(x)}'.repeat(30_000))).message, /rewritten/)
 })

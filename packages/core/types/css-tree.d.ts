@@ -15,6 +15,7 @@ declare module 'css-tree/tokenizer' {
     readonly BadUrl: number
     readonly Delim: number
     readonly WhiteSpace: number
+    readonly CDO: number
     readonly Colon: number
     readonly Semicolon: number
     readonly Comma: number

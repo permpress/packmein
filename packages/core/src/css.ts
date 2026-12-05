@@ -81,7 +81,7 @@ function resolveAddress(address: string, base: string | undefined): string | und
   }
 }
 
-const JOINS_A_NAME = /[\w\-@#\\\u0080-\uffff]/
+const JOINS_A_NAME = /(?:[\w\-@#\\\u0080-\uffff]|\\[0-9a-fA-F]{1,6}[ \t\n\r\f])$/
 
 type Block = 'paren' | 'square' | 'curly' | 'font-face'
 
@@ -169,6 +169,8 @@ class Rewriter {
         return this.functionToken(index)
       case T.AtKeyword:
         return this.atKeyword(index)
+      case T.CDO:
+        return this.openHtmlComment(index)
       case T.Delim:
         return this.delim(index)
       case T.LeftParenthesis:
@@ -217,10 +219,23 @@ class Rewriter {
   }
 
   private delim(index: number): number {
-    if (this.tokens.raw(index) !== HANDLE_MARK) return this.copy(index)
+    const raw = this.tokens.raw(index)
+    if (raw === '<') return this.writeLessThan('\\3c /**/', index)
+    if (raw !== HANDLE_MARK) return this.copy(index)
     const handle = this.handles.get(this.tokens.starts[index] ?? -1)
     if (handle) this.out.resource(handle)
     return index + 1
+  }
+
+  /** The comment ends the escape's name, so that what follows cannot join it, as `url(` would. */
+  private writeLessThan(text: string, index: number): number {
+    this.out.text(text)
+    return index + 1
+  }
+
+  /** `<!--` is ignored between rules, and elsewhere it is a `<` like any other. */
+  private openHtmlComment(index: number): number {
+    return this.writeLessThan(this.stack.length === 0 ? '/**/' : '\\3c !--/**/', index)
   }
 
   private open(block: Block, index: number): number {
@@ -374,6 +389,9 @@ class Rewriter {
     const removed: NeutralizedPart = { what: 'removed', name: 'expression()' }
     if (this.declaration) return this.dropDeclaration(index, removed)
     this.out.neutralized.push(removed)
+    // An empty group stands in. Writing nothing would join the tokens on both sides, as `/` and `*`
+    // into a comment that swallows a string's end, and a group keeps an invalid declaration invalid.
+    this.out.text('()')
     return Math.min(this.tokens.groupEnd(index + 1) + 1, this.tokens.count)
   }
 
@@ -530,8 +548,7 @@ export function rewriteSegments(segments: readonly CssSegment[]): CssRewrite {
       refuse(`segment ${index} of a stylesheet has a shape no record has`)
     }
     // Written as `url(`, a handle would join the name, `@` or `#` before it into one token.
-    if (JOINS_A_NAME.test(text.at(-1) ?? ''))
-      refuse(`segment ${index} of a stylesheet follows a name`)
+    if (JOINS_A_NAME.test(text.slice(-8))) refuse(`segment ${index} of a stylesheet follows a name`)
     handles.set(text.length, { resource, context: context as CssContext })
     text += HANDLE_MARK
   }

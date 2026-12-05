@@ -30,7 +30,7 @@ Answer one question: which source gives the most faithful CSS text for a page, a
 
 **In scope:** throwaway code on `spike/e11-css-source`, and a results page.
 
-**Out of scope:** the rewriter ([B11a](B11a-css-reference-rewriter.md)); computed-style capture as a feature; real pages beyond a handful of public stylesheets already used in other experiments.
+**Out of scope:** the rewriter ([B11a](../done/B11a-css-reference-rewriter.md)); computed-style capture as a feature; real pages beyond a handful of public stylesheets already used in other experiments.
 
 ## Target files
 

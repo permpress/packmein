@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { tokenize, tokenTypes } from 'css-tree/tokenizer'
-import { rewriteCss } from '../src/index.ts'
+import { rewriteCss, rewriteSegments } from '../src/index.ts'
 
 const NEUTRAL = 'url("data:image/png;base64,iVBORw0KGgo=")'
 const SEEDS = 2_000
@@ -67,7 +67,7 @@ const REWRITTEN_PIECES: Piece[] = [
   { input: 'a{width:expression(alert(1))}', output: 'a{}' },
   { input: 'a{content:"</style><script>"}', output: 'a{content:"\\3c /style>\\3c script>"}' },
   { input: '/* </style> */', output: '/**/' },
-  { input: '<!-- a{b:c}', output: '\\3c !-- a{b:c}' },
+  { input: '<!-- a{b:c}', output: '/**/ a{b:c}' },
 ]
 
 const SOUP = [
@@ -225,5 +225,20 @@ test(`${SEEDS} seeded sheets of token soup stay safe, closed and stable`, () => 
       `soup ${seed} is not stable: ${JSON.stringify(input)}`,
     )
     assert.deepEqual(again.neutralized, [], `soup ${seed}`)
+  }
+})
+
+test(`${SEEDS} seeded sheets of token soup with handles survive rewriteSegments unchanged`, () => {
+  for (let seed = 1; seed <= SEEDS; seed += 1) {
+    const input = soupSheet(seededRandom(seed + 2_000_000))
+    const { segments } = rewriteCss(input, {
+      baseUrl: 'https://page.test/a/',
+      handleFor: () => 'h',
+    })
+    assert.deepEqual(
+      rewriteSegments(segments).segments,
+      segments,
+      `soup ${seed}: ${JSON.stringify(input)}`,
+    )
   }
 })
