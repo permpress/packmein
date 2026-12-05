@@ -470,7 +470,7 @@ Written on 2026-12-05, before any of them started. Section 8 guessed 6 to 9 pull
 
 | Order | Pull request | Proof |
 |---|---|---|
-| C1a | [C1a](../todos/ready/C1a-cdp-client.md): the protocol client over a supplied connection (creates `@packmein/cdp`) | Fake-connection tests on Node and Bun |
+| C1a | [C1a](../todos/done/C1a-cdp-client.md): the protocol client over a supplied connection (creates `@packmein/cdp`) | Fake-connection tests on Node and Bun |
 | C1b | [C1b](../todos/ready/C1b-cdp-targets.md): attach to every frame and worker, isolated contexts | Real Chrome, `frames` fixture |
 | C1c | [C1c](../todos/ready/C1c-cdp-request-tracking.md): request table across targets | Every subresource of every frame listed |
 | C2a | [C2a](../todos/ready/C2a-node-find-and-launch-chrome.md): find, version-check and start Chrome over pipes (creates `@packmein/node`) | `NO_BROWSER` cases; no process or profile left |
@@ -501,7 +501,7 @@ The order is a dependency order, not a calendar: C8a has no dependency and can s
 
 Decisions that need research or the owner before the todo that holds them:
 
-- C1a: whether `cdp` re-exports core's names, or the package table gains a core line for `node`.
+- C1a: whether `cdp` re-exports core's names (built that way, awaiting the owner), or the package table gains a core line for `node`.
 - C1b: `IsolateSandboxedIframes`.
 - C2a: the Chrome version floor and the `noSandbox` option.
 - C3: HTTP error statuses as `NAVIGATION`, the user-agent token, and `wait-timed-out` as a `partial` loss.
