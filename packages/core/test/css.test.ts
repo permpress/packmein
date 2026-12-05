@@ -466,3 +466,58 @@ test('what rewriteCss writes, rewriteSegments accepts and leaves as it is', () =
 test('a sheet dense with references that grows past the limit when neutralized is refused', () => {
   assert.match(refusal(() => rewriteCss('a{b:url(x)}'.repeat(30_000))).message, /rewritten/)
 })
+
+test('omitting the last font src entry keeps the semicolon, so what is on both sides cannot join', () => {
+  const omitB: CssRewriteOptions = {
+    baseUrl: BASE,
+    handleFor: ({ address }) => (address.endsWith('/b') ? 'omit' : 'h'),
+  }
+  for (const css of [
+    '@font-face{src:url,url(b);("//evil.test/x")}',
+    '@font-face{src:u,url(b);rl(//evil.test/x)}',
+    '@font-face{src:/,url(b);*x}b{content:"*/}a{background:url(//evil.test/y)}"}',
+  ]) {
+    const output = textOf(rewriteCss(css, omitB))
+    assert.ok(output.includes(';'), css)
+    assert.ok(!output.includes('/*x') && !/^[^"]*url\(\/\//.test(output), output)
+  }
+  const css =
+    '@font-face{font-family:F;src:url(f.woff2) format("woff2"),url(b) format("woff");font-display:swap}'
+  assert.equal(
+    textOf(rewriteCss(css, omitB)),
+    '@font-face{font-family:F;src:■ format("woff2");font-display:swap}',
+  )
+})
+
+test('an at-rule keyword away from the start of a statement goes alone and its semicolon stays', () => {
+  assert.equal(
+    textOf(rewriteCss('a{color:red @import x;background:blue}')),
+    'a{color:red /**/ x;background:blue}',
+  )
+  assert.equal(textOf(rewriteCss('a @import x; b{color:red}')), 'a /**/ x; b{color:red}')
+  assert.equal(textOf(rewriteCss('a<!--{b:c}')), 'a\\3c !--/**/{b:c}')
+})
+
+test('a handle after an escape that ends a name is refused, and after an escaped backslash it is not', () => {
+  const handle = { resource: 'h', context: 'image' as const }
+  refusal(() => rewriteSegments(['a{b:a\\!', handle, '}']))
+  refusal(() => rewriteSegments(['a{b:a\\ ', handle, '}']))
+  rewriteSegments(['a{b:\\\\75 ', handle, '}'])
+})
+
+test('an escaped space in an unquoted url address is kept in it', () => {
+  const asked: string[] = []
+  rewriteCss('a{b:url(x\\ y)}', {
+    baseUrl: BASE,
+    handleFor: ({ address }) => {
+      asked.push(address)
+      return 'h'
+    },
+  })
+  assert.deepEqual(asked, ['https://page.test/dir/x%20y'])
+})
+
+test('the names of removed parts are short and bounded by the input', () => {
+  const result = rewriteCss('@import;'.repeat(1000))
+  assert.ok(result.neutralized.every((part) => part.name === '@import'))
+})

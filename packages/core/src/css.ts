@@ -2,6 +2,7 @@ import { tokenTypes as T } from 'css-tree/tokenizer'
 import { type Mark, type NeutralizedPart, Output } from './css-output.ts'
 import {
   decodeEscapes,
+  endsInsideName,
   escapeLessThan,
   HANDLE_MARK,
   isClosedComment,
@@ -82,12 +83,6 @@ function resolveAddress(address: string, base: string | undefined): string | und
   }
 }
 
-/**
- * The end of text that a following `url(` would join into one name, at-keyword or hash: `a`, `@`,
- * `#`, or an escape and the space that ends it, as in `a\31 `.
- */
-const JOINS_A_NAME = /(?:[\w\-@#\\\u0080-\uffff]|\\[0-9a-fA-F]{1,6}[ \t\n\r\f])$/
-
 type Block = 'paren' | 'square' | 'curly' | 'font-face'
 
 const CLOSERS: Record<Block, string> = { paren: ')', square: ']', curly: '}', 'font-face': '}' }
@@ -132,6 +127,8 @@ class Rewriter {
   /** The first at-keyword of the rule being read, such as `font-face`, until its `{` or `;`. */
   private atRuleName: string | undefined
   private atDeclarationStart = true
+  /** The token being read is the first of a statement, which is where an at-rule or `<!--` may stand. */
+  private startsStatement = true
   private declaration: Declaration | undefined
 
   constructor(
@@ -157,6 +154,7 @@ class Rewriter {
   }
 
   private step(index: number): number {
+    this.startsStatement = this.atDeclarationStart && this.tokens.isSignificant(index)
     if (this.tokens.isSignificant(index)) {
       if (this.atDeclarationStart) {
         this.atDeclarationStart = false
@@ -245,7 +243,8 @@ class Rewriter {
 
   /** `<!--` is ignored between rules, and elsewhere it is a `<` like any other. */
   private openHtmlComment(index: number): number {
-    return this.writeLessThan(this.stack.length === 0 ? '/**/' : '\\3c !--/**/', index)
+    const isBetweenRules = this.stack.length === 0 && this.startsStatement
+    return this.writeLessThan(isBetweenRules ? '/**/' : '\\3c !--/**/', index)
   }
 
   private open(block: Block, index: number): number {
@@ -368,13 +367,15 @@ class Rewriter {
       this.atRuleName ??= name
       return this.copy(index)
     }
-    const start = this.tokens.starts[index] ?? 0
-    const header = clip(this.tokens.text.slice(start, start + MAX_REPORTED_NAME_LENGTH))
-    this.out.neutralize({ what: name === 'import' ? 'import' : 'removed', name: header })
+    this.out.neutralize({
+      what: name === 'import' ? 'import' : 'removed',
+      name: clip(this.tokens.raw(index)),
+    })
     // An empty comment stays, so that the tokens on both sides cannot join into a `url(`.
     this.out.text('/**/')
-    // Inside a group the keyword is no rule, so only the keyword goes.
-    if (this.isInsideGroup) return index + 1
+    // Away from the start of a statement, or inside a group, the keyword is no rule and its `;`
+    // belongs to what is around it, so only the keyword goes.
+    if (this.isInsideGroup || !this.startsStatement) return index + 1
     const end = this.tokens.runEnd(index + 1, { blockEnds: true })
     this.beginStatement()
     return end.resumeAt
@@ -478,7 +479,8 @@ class Rewriter {
     }
     if (declaration.lastComma === undefined) return this.dropDeclaration(from, undefined)
     this.out.rewind(declaration.lastComma)
-    return end.resumeAt
+    // The terminator stays for the main loop: dropping a `;` would join what is on both sides.
+    return end.index
   }
 }
 
@@ -556,7 +558,7 @@ export function rewriteSegments(segments: readonly CssSegment[]): CssRewrite {
       refuse(`segment ${index} of a stylesheet has a shape no record has`)
     }
     // Written as `url(`, a handle would join the name, `@` or `#` before it into one token.
-    if (JOINS_A_NAME.test(text.slice(-8))) {
+    if (endsInsideName(text)) {
       refuse(`segment ${index} of a stylesheet follows a name`)
     }
     handles.set(text.length, { resource, context: context as CssContext })

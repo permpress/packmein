@@ -171,8 +171,7 @@ export function isClosedString(raw: string): boolean {
 export function isClosedUrl(raw: string): boolean {
   return raw.endsWith(')') && backslashesBefore(raw, raw.length - 1) % 2 === 0
 }
-/** A comment that ends in its own `*/
-;`; ` /*/` is only an opener. */
+/** A comment that ends in its own closer; the text `/*` followed by `/` is only an opener. */
 export function isClosedComment(raw: string): boolean {
   return raw.length >= 4 && raw.endsWith('*/')
 }
@@ -232,6 +231,40 @@ export function trimWhitespace(text: string): string {
   let start = 0
   let end = text.length
   while (start < end && isWhitespace(text[start])) start += 1
-  while (end > start && isWhitespace(text[end - 1])) end -= 1
+  // A space after an odd run of backslashes is escaped, so it is part of the text.
+  while (end > start && isWhitespace(text[end - 1]) && backslashesBefore(text, end - 1) % 2 === 0) {
+    end -= 1
+  }
   return text.slice(start, end)
+}
+
+/**
+ * Whether text ends where a `url(` written next would join it into one name, at-keyword or hash:
+ * after a name character, `@`, `#`, or a complete escape such as `\\31 ` or `\\!`.
+ */
+export function endsInsideName(text: string): boolean {
+  const tail = text.slice(-64)
+  let at = 0
+  let endsInEscape = false
+  while (at < tail.length) {
+    const next = tail.charAt(at + 1)
+    if (tail.charAt(at) !== '\\' || next === '' || isNewline(next)) {
+      endsInEscape = false
+      at += 1
+      continue
+    }
+    at += 1
+    if (isHexDigit(next)) {
+      let digits = 0
+      while (digits < 6 && isHexDigit(tail.charAt(at))) {
+        at += 1
+        digits += 1
+      }
+      if (isWhitespace(tail.charAt(at))) at += 1
+    } else {
+      at += 1
+    }
+    endsInEscape = at === tail.length
+  }
+  return endsInEscape || /[\w\-@#\u0080-\uffff]$/.test(tail)
 }
