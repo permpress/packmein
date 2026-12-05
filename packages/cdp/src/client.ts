@@ -102,20 +102,24 @@ function encodeCommand(
   }
 }
 
+/** A slice may keep its whole parent string alive; this makes a string of its own. */
+function copyOf(text: string): string {
+  return text.split('').join('')
+}
+
 function commandError(error: Record<string, unknown>): CdpError {
   const { code, message } = error
-  const text = typeof message === 'string' ? message.slice(0, COMMAND_MESSAGE_CHARS) : 'no message'
+  const text =
+    typeof message === 'string' ? copyOf(message.slice(0, COMMAND_MESSAGE_CHARS)) : 'no message'
   return typeof code === 'number'
     ? new CdpError('command', text, { chromeCode: code })
     : new CdpError('command', text)
 }
 
-function protocolError(what: string, message: string, cause?: unknown): CdpError {
+// No `cause` is kept: a parse error holds the whole message, which can be megabytes.
+function protocolError(what: string, message: string): CdpError {
   const start = message.slice(0, QUOTE_CHARS)
-  const text = `${what}: ${JSON.stringify(start)}`
-  return cause === undefined
-    ? new CdpError('protocol', text)
-    : new CdpError('protocol', text, { cause })
+  return new CdpError('protocol', `${what}: ${JSON.stringify(start)}`)
 }
 
 /**
@@ -168,9 +172,12 @@ export class CdpClient {
       throw new PackmeinError('INVALID_INPUT', 'a method name must be a string')
     }
     requirePositiveInteger('timeoutMs', timeoutMs, MAX_TIMER_MS)
-    const id = this.#lastId + 1
+    // The id is taken first: encoding runs the caller's `toJSON` and getters, which may send too.
+    this.#lastId += 1
+    const id = this.#lastId
     const text = encodeCommand(id, method, params, sessionId)
-    this.#lastId = id
+    if (signal?.aborted) throw signal.reason
+    if (this.#ended) throw this.#endReason
     return new Promise<Result>((resolve, reject) => {
       // Waiting starts before the write: a connection may deliver the reply from inside `send`.
       this.#wait(id, method, timeoutMs, signal, resolve as (result: unknown) => void, reject)
@@ -252,8 +259,8 @@ export class CdpClient {
     let parsed: unknown
     try {
       parsed = JSON.parse(message)
-    } catch (cause) {
-      this.#fail(protocolError('a message was not JSON', message, cause))
+    } catch {
+      this.#fail(protocolError('a message was not JSON', message))
       return
     }
     if (!isRecord(parsed)) {

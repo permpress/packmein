@@ -27,3 +27,5 @@ The client keeps one entry per waiting command, and each entry is removed on rep
 ## Names re-exported from core
 
 `@packmein/node` and `@packmein/cli` may not depend on `@packmein/core`, so this package re-exports the names they need from `src/reexports.ts`.
+
+A waiting command holds a timer, so a client with unanswered commands keeps Node running for up to `timeoutMs`. When the connection fails with an error, waiting commands reject with that error as it came, not wrapped in a `CdpError`.

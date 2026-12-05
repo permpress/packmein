@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { getEventListeners } from 'node:events'
 import { test } from 'node:test'
 import { PackmeinError } from '@packmein/core'
 import {
@@ -296,8 +297,8 @@ test('params that JSON cannot hold reject with INVALID_INPUT before writing', as
   }
   assert.deepEqual(connection.written, [])
   const reply = client.send('A.b')
-  assert.deepEqual(connection.sentIds, [1])
-  connection.receive({ id: 1, result: 1 })
+  assert.equal(connection.sentIds.length, 1)
+  connection.receive({ id: connection.sentIds[0], result: 1 })
   await reply
 })
 
@@ -327,23 +328,73 @@ test('a connection whose send throws ends the client and rejects the command', a
   assert.equal(connection.closeCalls, 1)
 })
 
-test('settled commands leave nothing behind: many commands, timeouts and aborts', async () => {
+test('answered commands release their abort listeners and timers', async () => {
   const { connection, client } = open()
   const controller = new AbortController()
-  const outcomes: Promise<unknown>[] = []
-  for (let n = 0; n < 500; n += 1) {
-    outcomes.push(client.send('A.b', {}, { timeoutMs: 1, signal: controller.signal }))
+  const replies = []
+  for (let n = 0; n < 50; n += 1) {
+    replies.push(client.send('A.b', {}, { timeoutMs: 60_000, signal: controller.signal }))
   }
+  assert.equal(getEventListeners(controller.signal, 'abort').length, 50)
+  for (const id of connection.sentIds) connection.receive({ id, result: {} })
+  await Promise.all(replies)
+  assert.equal(getEventListeners(controller.signal, 'abort').length, 0)
   controller.abort()
-  await Promise.allSettled(outcomes)
+  assert.equal(client.unmatchedReplies, 0)
+})
+
+test('aborted commands are all rejected and their late replies counted', async () => {
+  const { connection, client } = open()
+  const controller = new AbortController()
+  const outcomes = []
+  for (let n = 0; n < 500; n += 1) {
+    outcomes.push(rejection(client.send('A.b', {}, { signal: controller.signal })))
+  }
+  controller.abort(new Error('stop'))
+  await Promise.all(outcomes)
   for (const id of connection.sentIds) connection.receive({ id, result: {} })
   assert.equal(client.unmatchedReplies, 500)
 })
 
-test('the names that node and cli need are re-exported from core', () => {
-  assert.equal(ReexportedError, PackmeinError)
-  assert.equal(typeof pack, 'function')
-  assert.equal(typeof memorySpool, 'function')
+for (const [name, act] of [
+  [
+    'sends',
+    (client: CdpClient) => void client.send('Inner.call', {}, { timeoutMs: 5 }).catch(() => {}),
+  ],
+  ['closes the client', (client: CdpClient) => client.close()],
+] as const) {
+  test(`params whose toJSON ${name} cannot reuse an id or skip a close`, async () => {
+    const { connection, client } = open()
+    const params = {
+      toJSON: () => {
+        act(client)
+        return {}
+      },
+    }
+    const outer = rejection(client.send('Outer.call', params, { timeoutMs: 50 }))
+    const error = await outer
+    if (name === 'sends') {
+      assertCdpError(error, 'timeout')
+      assert.equal(new Set(connection.sentIds).size, connection.sentIds.length)
+    } else {
+      assertCdpError(error, 'closed')
+      assert.deepEqual(connection.written, [])
+    }
+  })
+}
+
+test('params whose toJSON aborts the signal reject with the abort reason', async () => {
+  const { connection, client } = open()
+  const controller = new AbortController()
+  const reason = new Error('stop')
+  const params = {
+    toJSON: () => {
+      controller.abort(reason)
+      return {}
+    },
+  }
+  assert.equal(await rejection(client.send('A.b', params, { signal: controller.signal })), reason)
+  assert.deepEqual(connection.written, [])
 })
 
 test('a reply delivered from inside the write still reaches its command', async () => {
@@ -404,7 +455,7 @@ test('a connection that closes itself from close() does not change the reason', 
   assert.equal(client.closed.reason, error)
 })
 
-test('the closed signal fires once, after pending commands are rejected', async () => {
+test('the closed signal fires once', async () => {
   const { connection, client } = open()
   const pending = client.send('A.b')
   let fired = 0
@@ -421,4 +472,10 @@ test('a message that is not text ends the client with a protocol error', () => {
   const { connection, client } = open()
   connection.receive(undefined)
   assertCdpError(client.closed.reason, 'protocol')
+})
+
+test('the names that node and cli need are re-exported from core', () => {
+  assert.equal(ReexportedError, PackmeinError)
+  assert.equal(typeof pack, 'function')
+  assert.equal(typeof memorySpool, 'function')
 })
