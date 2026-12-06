@@ -161,3 +161,11 @@ test('a script error that names the missing hook is hook-missing', async () => {
     { kind: 'hook-missing' },
   )
 })
+
+test('an error reply that is not about a lost context is not called a navigation', async () => {
+  const { session } = vmSession(
+    {},
+    { failOn: () => new CdpError('command', 'Invalid parameters', { chromeCode: -32602 }) },
+  )
+  await assert.rejects(readText(session, 1, textOf('x'), { holder: HOLDER }), { kind: 'command' })
+})

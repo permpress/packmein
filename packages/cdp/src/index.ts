@@ -64,7 +64,7 @@ export {
   type ChromeVerifier,
   type ChromeVerifierOptions,
   chromeVerifier,
-  MAX_SKELETON_CHARS,
+  MAX_SKELETON_BYTES,
 } from './verifier.ts'
 export {
   type Clock,

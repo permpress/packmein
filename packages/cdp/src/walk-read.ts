@@ -35,6 +35,9 @@ interface Evaluated<Value> {
   exceptionDetails?: { text?: unknown; exception?: { description?: unknown } }
 }
 
+/** Chrome's words for a context that a navigation or a close took away. */
+const CONTEXT_LOST = /context|navigated or closed/i
+
 /** A script error or a lost context, as Chrome words it, never trusted as a whole message. */
 const quoted = (value: unknown): string =>
   (typeof value === 'string' ? value : 'no message').slice(0, 200).replace(/[^\x20-\x7e]/g, '?')
@@ -54,7 +57,7 @@ export async function evaluateInContext<Value>(
       sendOptions,
     )
   } catch (error) {
-    if (error instanceof CdpError && error.kind === 'command') {
+    if (error instanceof CdpError && error.kind === 'command' && CONTEXT_LOST.test(error.message)) {
       // Chrome's reply for a context that a navigation destroyed.
       throw new PackmeinError(
         'NAVIGATION',

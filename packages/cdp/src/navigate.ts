@@ -50,6 +50,12 @@ export interface NavigationResult {
    * It is as Chrome has it, user name and token parameters included: clean it before recording it.
    */
   finalUrl: string
+  /**
+   * The loader of the document that was copied-ready: Chrome's id for that one document, which a
+   * reload of the same address does not keep. A copy compares it to be sure it reads the document
+   * that was waited for.
+   */
+  loaderId: string
   /** The status of that document's last response. */
   status: number
   mimeType: string
@@ -316,6 +322,7 @@ export async function navigate(
     assertFinalUrlIsWebPage(finalUrl)
     return {
       finalUrl,
+      loaderId: watching.currentLoader() ?? loaderId,
       status: document.status ?? 0,
       mimeType: document.mimeType ?? '',
       stopReason,

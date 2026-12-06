@@ -1,4 +1,5 @@
 import { INJECTED_SCRIPT, INSTALL_SCRIPT } from '@packmein/browser'
+import { PackmeinError } from '@packmein/core'
 import { CdpError, type CdpSession } from './client.ts'
 import { evaluateInContext, HOOK_MISSING_MARK } from './walk-read.ts'
 
@@ -52,24 +53,17 @@ export const walkSource = (hook: string, optionsJson: string): string =>
   })()`
 
 /**
- * The context of the named isolated world in the page's main frame. Chrome gives the same name in
+ * The context of the named isolated world in the page's main frame, whose document must be the one with `loaderId`. Chrome gives the same name in
  * the same frame the same world, so for a document that the early script ran in this is the world
  * that holds the hook. The number belongs to the document that is on show now.
  */
 export async function isolatedWorldOf(
   session: CdpSession,
   worldName: string,
+  loaderId: string,
   signal?: AbortSignal,
 ): Promise<number> {
-  const { frameTree } = await session.send<{ frameTree?: { frame?: { id?: unknown } } }>(
-    'Page.getFrameTree',
-    undefined,
-    { signal },
-  )
-  const frameId = frameTree?.frame?.id
-  if (typeof frameId !== 'string') {
-    throw new CdpError('protocol', 'Page.getFrameTree answered without a main frame')
-  }
+  const frameId = await mainFrameOnShow(session, loaderId, signal)
   const made = await session.send<{ executionContextId?: unknown }>(
     'Page.createIsolatedWorld',
     { frameId, worldName },
@@ -78,7 +72,29 @@ export async function isolatedWorldOf(
   if (typeof made?.executionContextId !== 'number') {
     throw new CdpError('protocol', 'Page.createIsolatedWorld answered without a context')
   }
+  // A context made while the loader matched belongs to that document; if the document changed
+  // meanwhile, this catches it, and if it changes later the reads fail as context-gone.
+  await mainFrameOnShow(session, loaderId, signal)
   return made.executionContextId
+}
+
+/** The main frame's id, or `NAVIGATION` when the document on show is not the one with `loaderId`. */
+async function mainFrameOnShow(
+  session: CdpSession,
+  loaderId: string,
+  signal: AbortSignal | undefined,
+): Promise<string> {
+  const { frameTree } = await session.send<{
+    frameTree?: { frame?: { id?: unknown; loaderId?: unknown } }
+  }>('Page.getFrameTree', undefined, { signal })
+  const { id, loaderId: onShow } = frameTree?.frame ?? {}
+  if (typeof id !== 'string' || typeof onShow !== 'string') {
+    throw new CdpError('protocol', 'Page.getFrameTree answered without a main frame')
+  }
+  if (onShow !== loaderId) {
+    throw new PackmeinError('NAVIGATION', 'the page navigated away before it was copied')
+  }
+  return id
 }
 
 /** Runs the install script in a world that the early script did not reach: a document that was loaded before it was registered. */

@@ -60,6 +60,8 @@ export interface PreparedTopFrame {
 /** Chrome registers a script even when the caller stops waiting for the answer, so this one is not cut by the capture's signal. */
 const REGISTER_TIMEOUT_MS = 10_000
 const RELEASE_TIMEOUT_MS = 2_000
+/** The command's own limit is this much later than the deadline signal, so the signal speaks first. */
+const DEADLINE_SLACK_MS = 1_000
 
 /**
  * Registers the install script in a new isolated world, to run at the start of every document
@@ -183,13 +185,14 @@ export interface WalkOptions extends Pick<TopFrameOptions, 'limits' | 'signal'> 
 /**
  * Walks the document that is on show, in the world that the early script ran in, and reads the
  * result back in slices. The walk's own expression checks the hook first: with no frozen hook in
- * the world it lands in, nothing is read. A document whose address is not `expectedUrl` is a
- * different document from the one that was waited for, and its records are not returned.
+ * the world it lands in, nothing is read. A document whose loader is not `expected.loaderId` is a
+ * different document from the one that was waited for (a reload keeps the address, not the
+ * loader), and its records are not returned.
  */
 export async function walkTopFrame(
   session: CdpSession,
   prepared: PreparedTopFrame,
-  expectedUrl: string,
+  expected: { loaderId: string },
   options: WalkOptions = {},
 ): Promise<WalkAnswer> {
   const { names } = prepared
@@ -201,10 +204,15 @@ export async function walkTopFrame(
   const signal = AbortSignal.any(
     [crash.signal, options.signal, deadline].filter((each) => each !== undefined),
   )
+  // Each command may take as long as the capture has left, so the deadline, not the client's own limit, ends a slow walk.
+  const timeoutMs =
+    options.deadlineAt === undefined
+      ? undefined
+      : Math.max(1, Math.ceil(options.deadlineAt - performance.now())) + DEADLINE_SLACK_MS
   try {
     // Only a session that listens for it is told that its page crashed.
     await session.send('Inspector.enable', undefined, { signal })
-    const contextId = await isolatedWorldOf(session, names.world, signal)
+    const contextId = await isolatedWorldOf(session, names.world, expected.loaderId, signal)
     if (options.loadedDocument) await installInto(session, contextId, names.hook, signal)
     const walkOptions = JSON.stringify(
       options.limits === undefined ? {} : { limits: options.limits },
@@ -213,11 +221,9 @@ export async function walkTopFrame(
       await readWalk(session, contextId, walkSource(names.hook, walkOptions), {
         holder: names.holder,
         signal,
+        timeoutMs,
       }),
     )
-    if (answer.url !== expectedUrl) {
-      throw new PackmeinError('NAVIGATION', 'the page navigated away before it was copied')
-    }
     return answer
   } catch (error) {
     if (crash.signal.aborted) throw crash.signal.reason
@@ -267,7 +273,7 @@ export async function captureTopFrame(
     const startedAt = options.startedAt ?? performance.now()
     const navigation = await navigate(tab, url, { ...options, startedAt })
     const deadlineAt = startedAt + resolveTimeouts(options.timeouts).totalMs
-    const walk = await walkTopFrame(session, prepared, navigation.finalUrl, {
+    const walk = await walkTopFrame(session, prepared, navigation, {
       ...options,
       deadlineAt,
     })

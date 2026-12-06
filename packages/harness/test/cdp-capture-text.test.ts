@@ -265,14 +265,14 @@ test('a second walk in the same world finds the same hook', SLOW_BROWSER_TEST, a
     inTab(client, async (tab) => {
       const prepared = await limited('preparing', prepareTopFrame(tab.page.session))
       try {
-        const { finalUrl } = await limited('navigating', navigate(tab, textUrl()))
+        const navigation = await limited('navigating', navigate(tab, textUrl()))
         const first = await limited(
           'first walk',
-          walkTopFrame(tab.page.session, prepared, finalUrl),
+          walkTopFrame(tab.page.session, prepared, navigation),
         )
         const second = await limited(
           'second walk',
-          walkTopFrame(tab.page.session, prepared, finalUrl),
+          walkTopFrame(tab.page.session, prepared, navigation),
         )
         assert.deepEqual(second, first)
         assert.ok(first.records.length > 0)
@@ -288,10 +288,10 @@ test('a world without the install script is hook-missing', SLOW_BROWSER_TEST, as
     inTab(client, async (tab) => {
       const prepared = await limited('preparing', prepareTopFrame(tab.page.session))
       try {
-        const { finalUrl } = await limited('navigating', navigate(tab, textUrl()))
+        const navigation = await limited('navigating', navigate(tab, textUrl()))
         // A world of another name that the early script never reached holds no hook.
         const bare = { ...prepared, names: { ...prepared.names, world: 'bare' } }
-        await assert.rejects(limited('walking', walkTopFrame(tab.page.session, bare, finalUrl)), {
+        await assert.rejects(limited('walking', walkTopFrame(tab.page.session, bare, navigation)), {
           kind: 'hook-missing',
         })
       } finally {
@@ -300,6 +300,35 @@ test('a world without the install script is hook-missing', SLOW_BROWSER_TEST, as
     }),
   )
 })
+
+test(
+  'a page that loads the same address again between the wait and the walk fails the walk',
+  SLOW_BROWSER_TEST,
+  async () => {
+    await withChrome((client) =>
+      inTab(client, async (tab) => {
+        const prepared = await limited('preparing', prepareTopFrame(tab.page.session))
+        try {
+          const first = await limited('navigating', navigate(tab, textUrl()))
+          const second = await limited('loading again', navigate(tab, textUrl()))
+          assert.equal(second.finalUrl, first.finalUrl)
+          assert.notEqual(second.loaderId, first.loaderId)
+          await assert.rejects(
+            limited('walking', walkTopFrame(tab.page.session, prepared, first)),
+            { code: 'NAVIGATION', message: /navigated away/ },
+          )
+          // The document on show is the second one, and a walk that names it succeeds.
+          assert.ok(
+            (await limited('walking', walkTopFrame(tab.page.session, prepared, second))).records
+              .length > 0,
+          )
+        } finally {
+          await prepared.release()
+        }
+      }),
+    )
+  },
+)
 
 test(
   'a page that navigates away between the wait and the walk fails the walk, with no records',
@@ -313,7 +342,7 @@ test(
           // The page moves on after the wait has ended: the capture holds the first address.
           await limited('moving on', navigate(tab, attackPages().url('decoy.html')))
           await assert.rejects(
-            limited('walking', walkTopFrame(tab.page.session, prepared, first.finalUrl)),
+            limited('walking', walkTopFrame(tab.page.session, prepared, first)),
             { code: 'NAVIGATION', message: /navigated away/ },
           )
         } finally {
@@ -332,13 +361,14 @@ test(
       inTab(client, async (tab) => {
         const prepared = await limited('preparing', prepareTopFrame(tab.page.session))
         try {
-          const { finalUrl } = await limited('navigating', navigate(tab, textUrl()))
+          const navigation = await limited('navigating', navigate(tab, textUrl()))
           const { session } = tab.page
           const crash = () => void session.send('Page.crash').catch(() => {})
           watchSession(tab, crash)
-          await assert.rejects(limited('walking', walkTopFrame(session, prepared, finalUrl)), {
+          await assert.rejects(limited('walking', walkTopFrame(session, prepared, navigation)), {
             code: 'NAVIGATION',
-            message: /crashed/,
+            // Chrome may answer the walk's command with a lost context before the crash event arrives.
+            message: /crashed|gone before it was copied|lost/,
           })
         } finally {
           await prepared.release()

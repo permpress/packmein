@@ -21,13 +21,15 @@ const WALK = {
   flags: [],
 }
 const CONTEXT = 7
+const LOADER = 'loader-1'
+const EXPECTED = { loaderId: LOADER }
 
 const isInstall = (expression: string) => expression.startsWith('((PACKMEIN_MODE')
 const isKeep = (expression: string) => expression.includes("'the result is not text'")
 
 /** What a page's world answers to the setup commands of a walk. */
 const SETUP_ANSWERS = {
-  'Page.getFrameTree': { frameTree: { frame: { id: 'main' } } },
+  'Page.getFrameTree': { frameTree: { frame: { id: 'main', loaderId: LOADER } } },
   'Page.createIsolatedWorld': { executionContextId: CONTEXT },
 }
 
@@ -52,11 +54,9 @@ function pageWith(walk: unknown = WALK, extra: Parameters<typeof vmSession>[1] =
   return { page, prepared }
 }
 
-const _walked = (page: VmSession) => page.expressions.some(isKeep)
-
 test('the walk of the document that was waited for comes back with its records', async () => {
   const { page, prepared } = pageWith()
-  assert.deepEqual(await walkTopFrame(page.session, prepared, URL_A), WALK)
+  assert.deepEqual(await walkTopFrame(page.session, prepared, EXPECTED), WALK)
   assert.equal(page.holds(prepared.names.holder, CONTEXT), false)
 })
 
@@ -68,7 +68,7 @@ test('every evaluation goes to the context of the world that was asked for', asy
     sent.push({ method, params })
     return send(method, params, options)
   }
-  await walkTopFrame(page.session, prepared, URL_A)
+  await walkTopFrame(page.session, prepared, EXPECTED)
   assert.deepEqual(sent.find(({ method }) => method === 'Page.createIsolatedWorld')?.params, {
     frameId: 'main',
     worldName: prepared.names.world,
@@ -78,13 +78,13 @@ test('every evaluation goes to the context of the world that was asked for', asy
 
 test('walking twice with the same names asks for the same hook and gets the same answer', async () => {
   const { page, prepared } = pageWith()
-  assert.deepEqual(await walkTopFrame(page.session, prepared, URL_A), WALK)
-  assert.deepEqual(await walkTopFrame(page.session, prepared, URL_A), WALK)
+  assert.deepEqual(await walkTopFrame(page.session, prepared, EXPECTED), WALK)
+  assert.deepEqual(await walkTopFrame(page.session, prepared, EXPECTED), WALK)
 })
 
 test('the walk asks for the hook that the capture named, and passes the limits on', async () => {
   const { page, prepared } = pageWith()
-  await walkTopFrame(page.session, prepared, URL_A, { limits: { nodes: 5 } })
+  await walkTopFrame(page.session, prepared, EXPECTED, { limits: { nodes: 5 } })
   const text = page.expressions.join('\n')
   assert.ok(text.includes(prepared.names.hook))
   assert.ok(text.includes('{\\"limits\\":{\\"nodes\\":5}}'))
@@ -93,7 +93,7 @@ test('the walk asks for the hook that the capture named, and passes the limits o
 test("a world with no frozen hook is hook-missing, from the walk's own expression", async () => {
   const names = newCaptureNames()
   const page = vmSession(SETUP_ANSWERS)
-  await assert.rejects(walkTopFrame(page.session, { names, async release() {} }, URL_A), {
+  await assert.rejects(walkTopFrame(page.session, { names, async release() {} }, EXPECTED), {
     kind: 'hook-missing',
   })
   assert.equal(page.holds(names.holder, CONTEXT), false)
@@ -124,36 +124,51 @@ test('the walk expression refuses a missing, writable, configurable, listed or u
 test('a walk that did not read through the isolated hook is refused, with no records', async () => {
   for (const getters of ['late-unflagged', 'early', 'late-flagged']) {
     const { page, prepared } = pageWith({ ...WALK, getters })
-    await assert.rejects(walkTopFrame(page.session, prepared, URL_A), { kind: 'hook-missing' })
+    await assert.rejects(walkTopFrame(page.session, prepared, EXPECTED), { kind: 'hook-missing' })
   }
 })
 
 test('a refusal by the walk keeps its error code', async () => {
   const failure = { failure: { code: 'INVALID_INPUT', message: 'too many nodes' } }
   const { page, prepared } = pageWith(failure)
-  await assert.rejects(walkTopFrame(page.session, prepared, URL_A), {
+  await assert.rejects(walkTopFrame(page.session, prepared, EXPECTED), {
     code: 'INVALID_INPUT',
     message: 'too many nodes',
   })
   const unknown = pageWith({ failure: { code: 'EVIL', message: 'x'.repeat(500) } })
-  await assert.rejects(walkTopFrame(unknown.page.session, unknown.prepared, URL_A), {
+  await assert.rejects(walkTopFrame(unknown.page.session, unknown.prepared, EXPECTED), {
     kind: 'protocol',
   })
 })
 
-test('a document at another address than the one waited for is NAVIGATION, with no records', async () => {
-  const { page, prepared } = pageWith({ ...WALK, url: 'https://b.test/' })
-  await assert.rejects(walkTopFrame(page.session, prepared, URL_A), {
+test('a document with another loader than the one waited for is NAVIGATION, with nothing read', async () => {
+  const { page, prepared } = pageWith()
+  await assert.rejects(walkTopFrame(page.session, prepared, { loaderId: 'older' }), {
     code: 'NAVIGATION',
     message: /navigated away/,
   })
+  assert.equal(page.expressions.length, 0)
+})
+
+test('a document that changes while the world is made is NAVIGATION too', async () => {
+  const { page, prepared } = pageWith()
+  let asked = 0
+  const send = page.session.send.bind(page.session)
+  page.session.send = (method, params, options) => {
+    if (method !== 'Page.getFrameTree') return send(method, params, options)
+    asked += 1
+    const loaderId = asked === 1 ? LOADER : 'reloaded'
+    return Promise.resolve({ frameTree: { frame: { id: 'main', loaderId } } } as never)
+  }
+  await assert.rejects(walkTopFrame(page.session, prepared, EXPECTED), { code: 'NAVIGATION' })
+  assert.equal(page.expressions.length, 0)
 })
 
 test('a context that a navigation destroyed before the walk is NAVIGATION', async () => {
   const { page, prepared } = pageWith(WALK, {
     failOn: (expression) => (isKeep(expression) ? contextGone() : undefined),
   })
-  await assert.rejects(walkTopFrame(page.session, prepared, URL_A), { code: 'NAVIGATION' })
+  await assert.rejects(walkTopFrame(page.session, prepared, EXPECTED), { code: 'NAVIGATION' })
 })
 
 test('a page that is lost or silent during the walk is NAVIGATION with a reason', async () => {
@@ -164,7 +179,7 @@ test('a page that is lost or silent during the walk is NAVIGATION with a reason'
     const { page, prepared } = pageWith(WALK, {
       failOn: (expression) => (isKeep(expression) ? error : undefined),
     })
-    await assert.rejects(walkTopFrame(page.session, prepared, URL_A), {
+    await assert.rejects(walkTopFrame(page.session, prepared, EXPECTED), {
       code: 'NAVIGATION',
       message: reason,
     })
@@ -191,7 +206,7 @@ test('a crash during the walk ends it at once instead of waiting for a reply', {
 }, async () => {
   const { page, prepared } = pageWith()
   hangOnKeep(page, () => queueMicrotask(() => page.emit('Inspector.targetCrashed')))
-  await assert.rejects(walkTopFrame(page.session, prepared, URL_A), {
+  await assert.rejects(walkTopFrame(page.session, prepared, EXPECTED), {
     code: 'NAVIGATION',
     message: /crashed/,
   })
@@ -205,7 +220,7 @@ test('the walk listens for crashes before it asks for anything else', async () =
     methods.push(method)
     return send(method, params, options)
   }
-  await walkTopFrame(page.session, prepared, URL_A)
+  await walkTopFrame(page.session, prepared, EXPECTED)
   assert.equal(methods[0], 'Inspector.enable')
 })
 
@@ -215,7 +230,7 @@ test('a copy that is still running at the capture deadline is TIMEOUT_NO_SNAPSHO
   const { page, prepared } = pageWith()
   hangOnKeep(page)
   await assert.rejects(
-    walkTopFrame(page.session, prepared, URL_A, { deadlineAt: performance.now() + 20 }),
+    walkTopFrame(page.session, prepared, EXPECTED, { deadlineAt: performance.now() + 20 }),
     { code: 'TIMEOUT_NO_SNAPSHOT' },
   )
 })
@@ -224,7 +239,7 @@ test('the signal of the caller stops the walk with its own reason', async () => 
   const { page, prepared } = pageWith()
   const stop = new AbortController()
   stop.abort(new Error('stopped'))
-  await assert.rejects(walkTopFrame(page.session, prepared, URL_A, { signal: stop.signal }), {
+  await assert.rejects(walkTopFrame(page.session, prepared, EXPECTED, { signal: stop.signal }), {
     message: 'stopped',
   })
 })
@@ -232,14 +247,14 @@ test('the signal of the caller stops the walk with its own reason', async () => 
 test('an answer that is not a walk is a protocol failure', async () => {
   for (const walk of [null, 7, { url: URL_A }, { ...WALK, records: 'no' }, { ...WALK, url: 3 }]) {
     const { page, prepared } = pageWith(walk)
-    await assert.rejects(walkTopFrame(page.session, prepared, URL_A), { kind: 'protocol' })
+    await assert.rejects(walkTopFrame(page.session, prepared, EXPECTED), { kind: 'protocol' })
   }
 })
 
 test('a document loaded before the early script gets the install script in its world, and only then', async () => {
   for (const loadedDocument of [true, false]) {
     const { page, prepared } = pageWith()
-    await walkTopFrame(page.session, prepared, URL_A, { loadedDocument })
+    await walkTopFrame(page.session, prepared, EXPECTED, { loadedDocument })
     const installs = page.expressions.filter(isInstall)
     assert.equal(installs.length, loadedDocument ? 1 : 0)
   }
