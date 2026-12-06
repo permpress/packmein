@@ -21,6 +21,8 @@ Todos that can be claimed once everything in their `Depends on` is in `done/`. C
 | [B12c](B12c-srcset-and-picture.md) | `srcset` and `picture` |
 | [B12d](B12d-fonts.md) | Fonts: embed, local, omit; hoist out of shadow trees |
 | [B12e](B12e-media-option.md) | Video and audio by the `media` option; a video's current frame as its poster |
+| [B12f](B12f-list-refused-and-empty-resources.md) | Refused and empty resources appear in `Report.resources` with computed bytes and hash; a header hash must be 64 lowercase hex or `INVALID_INPUT` (D106, D109) |
+| [B12g](B12g-avif-and-heic-brand-sniffing.md) | AVIF and HEIC told apart from MP4 by their compatible brands, with a longer head (D108) |
 | [B13](B13-shadow-trees.md) | Open and closed shadow roots |
 | [B14](B14-frames.md) | Readable frames and the `captureFrame` hook |
 | [B15a](B15a-secret-fields-in-markup.md) | Remove secrets from form markup |
@@ -30,6 +32,7 @@ Todos that can be claimed once everything in their `Depends on` is in `done/`. C
 | [B17](B17-source-address-cleaning.md) | Remove credentials and token parameters from addresses |
 | [B18](B18-svg-and-mathml.md) | SVG and MathML by stages (D65); the umbrella, the first stage is B18a |
 | [B18a](B18a-sanitise-svg-images.md) | Sanitise SVG files so an `img` and a CSS image can embed them |
+| [C3a](C3a-scripts-off-empty-shell-note.md) | Chrome step: report a scripts-off page that shows an empty shell (D111) |
 | [C4](C4-cdp-scroll.md) | Chrome step: scroll for lazy content |
 | [C5a](C5a-cdp-capture-driver.md) | Chrome step: capture the top frame through the injected bundle |
 | [C5b](C5b-cdp-frames.md) | On hold: child frames, cross-origin frames |
