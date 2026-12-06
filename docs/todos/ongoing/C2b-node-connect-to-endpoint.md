@@ -3,11 +3,11 @@
 | Field | Value |
 |---|---|
 | ID | `C2b` |
-| Status | `ready` |
+| Status | `ongoing` |
 | Plan | [packmein v1](../../plans/packmein-v1.md), sections 5.1, 5.3, 5.5 and 9.4 (row C2b) |
 | Depends on | C2a, C1b |
 | ADRs | None |
-| Branch | `feat/c2b-node-endpoint` |
+| Branch | `feat/c2b-connect-endpoint` |
 | PR title | `feat(node): connect to a supplied DevTools WebSocket endpoint` |
 | Size | S (planned 150 lines with tests) |
 | PR | — |
