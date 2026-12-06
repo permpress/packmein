@@ -10,7 +10,7 @@ import type { Readable, Writable } from 'node:stream'
 import { setTimeout as sleep } from 'node:timers/promises'
 
 // Only a Chrome that is already installed is used; the harness downloads none.
-const CHROME_PATHS = [
+export const CHROME_PATHS = [
   '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   '/usr/bin/google-chrome',
 ]
@@ -22,7 +22,7 @@ const ERROR_OUTPUT_WAIT_MS = 500
 
 // Without these, WebRTC sends UDP packets past the proxy, the browser's own safety check connects
 // to a Google server, and on Linux it fetches a spelling dictionary from one.
-const PREFERENCES = {
+export const PREFERENCES = {
   browser: { enable_spellchecking: false },
   safebrowsing: { enabled: false },
   spellcheck: { dictionaries: [] },
@@ -32,14 +32,14 @@ const PREFERENCES = {
 // Chrome connects to Google on its own, even on an empty page. These features and switches stop
 // that, so that every connection left is one the opened page caused. Each one, removed alone,
 // brought a connection back in Chrome 158. The autofill one did so on a served page with a form.
-const OWN_TRAFFIC_FEATURES = [
+export const OWN_TRAFFIC_FEATURES = [
   'AimEnabled',
   'AutofillServerCommunication',
   'NetworkTimeServiceQuerying',
   'OptimizationHints',
   'PreconnectToSearch',
 ]
-const OWN_TRAFFIC_SWITCHES = [
+export const OWN_TRAFFIC_SWITCHES = [
   '--disable-background-networking',
   '--disable-component-update',
   // Chrome refuses to connect to port 9, so its account check goes nowhere.
@@ -204,7 +204,7 @@ function killGroup(leader: number): boolean {
 }
 
 // Chrome's helper processes can outlast its main process, so wait until the whole group is gone.
-async function stop(browser: ChildProcess): Promise<void> {
+export async function stop(browser: ChildProcess): Promise<void> {
   if (browser.pid === undefined) return
   const deadline = Date.now() + STOP_TIME_LIMIT_MS
   while (killGroup(browser.pid)) {

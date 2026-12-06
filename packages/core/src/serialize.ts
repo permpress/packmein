@@ -322,6 +322,12 @@ function keptAttributeValue(
     return undefined
   }
   if (typeof value !== 'string') {
+    // A handle holds no text to scan, so the name alone decides. Checked before the address is
+    // claimed, so a dropped handle takes no token.
+    if (isPresentationAttribute(name)) {
+      writer.log.note('attribute-dropped-by-policy', name)
+      return undefined
+    }
     return claimResourceAddress(writer, elementName, name, value.resource)
   }
 

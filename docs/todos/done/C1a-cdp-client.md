@@ -137,7 +137,7 @@ make ci
 ### Deviations and notes
 
 - The package has no `test` script, as `packages/browser` has none; the verification command is `node --test packages/cdp/test/client.test.ts`. `pnpm --filter @packmein/cdp test` from the acceptance criteria does not exist.
-- The limit `maxMessageChars` counts characters, not bytes, and the client can refuse a message only after the transport has built it. The README and `connection.ts` say the transport must bound its own frames. Decided 2026-12-05 (D49): the limit is counted in bytes and enforced by the transport ([C2a](../done/C2a-node-find-and-launch-chrome.md), [C2b](../ready/C2b-node-connect-to-endpoint.md)); `maxMessageChars` stays as a backstop and needs no change here.
+- The limit `maxMessageChars` counts characters, not bytes, and the client can refuse a message only after the transport has built it. The README and `connection.ts` say the transport must bound its own frames. Decided 2026-12-05 (D49): the limit is counted in bytes and enforced by the transport ([C2a](../done/C2a-node-find-and-launch-chrome.md), [C2b](../done/C2b-node-connect-to-endpoint.md)); `maxMessageChars` stays as a backstop and needs no change here.
 - Chrome's error `data` field is dropped, and a message that has neither an `id` nor a `method` is ignored without a count. Both are open for C1b if a use appears.
 - A connection that fails with an `Error` rejects waiting commands with that error unwrapped, as the todo's table says.
 - The client keeps no `cause` from a JSON parse error and copies Chrome's error text, because both keep the whole message alive.

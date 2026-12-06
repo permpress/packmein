@@ -28,7 +28,7 @@ The offline and live-page tests start the Google Chrome found at its usual macOS
 
 ## Node runs the browser tests, and Bun runs one of them
 
-Node runs the test files in parallel, so several browsers run at once. Bun skips the tests that start Chrome, except the browser test in `chrome.test.ts` and the one in `node-launch.test.ts`, which each check that the browser starts, answers through its pipes and is cleaned up. As of December 2026, with every test on both runtimes, the package tests took about as long on Bun as on Node: six minutes or more each on macOS. A new test that starts Chrome takes the `BROWSER_TEST` options from `offline-helpers.ts`.
+Node runs the test files in parallel, so several browsers run at once. Bun skips the tests that start Chrome, except the browser test in `chrome.test.ts`, the one in `node-launch.test.ts` (the browser starts, answers through its pipes and is cleaned up) and `node-endpoint.test.ts` (a Chrome started with a debugging port is connected to over a WebSocket, a context is made and disposed, and the browser keeps running). The last one starts its Chrome with `--remote-debugging-port=0`, the harness's own-traffic switches and a proxy that refuses connections, in a temporary profile. As of December 2026, with every test on both runtimes, the package tests took about as long on Bun as on Node: six minutes or more each on macOS. A new test that starts Chrome takes the `BROWSER_TEST` options from `offline-helpers.ts`.
 
 ## The page walker's hostile pages take about four minutes
 

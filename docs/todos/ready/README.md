@@ -6,7 +6,9 @@ Todos that can be claimed once everything in their `Depends on` is in `done/`. C
 |---|---|
 | [H1](H1-real-page-runner.md) | On hold: the real-page runner |
 | [H2](H2-scheduled-real-page-runs.md) | On hold: nightly and weekly real-page runs |
-| [B9i](B9i-handle-in-dropped-attribute-is-policy.md) | A resource handle in an attribute that B9h drops reports `attribute-dropped-by-policy` (D86) |
+| [E13](E13-page-crash-on-linux.md) | Research: why `Page.crash` on a frame's session shows no crash on Linux, and what the tree can rely on (D90) |
+| [E14](E14-sinkhole-handshake-race.md) | Research: whether a connection still in its handshake can read as refused by the harness sinkhole under load (D102) |
+| [B9k](B9k-iframe-presentation-attributes-are-policy.md) | Presentation attributes on an `iframe` are policy drops; a pack-level test that the file is `complete` (D95, D96) |
 | [B9j](B9j-control-characters-in-output.md) | Control characters in attribute values and text are replaced with a loss, so the file is not refused |
 | [B10c](B10c-snapshot-walk-test-never-settles.md) | `snapshot-walk.test.ts` fails with a message when a step never settles |
 | [B10d](B10d-chunked-transfer-from-the-page.md) | The page keeps the output and hands it out one chunk per evaluate (D55) |
@@ -29,7 +31,6 @@ Todos that can be claimed once everything in their `Depends on` is in `done/`. C
 | [B17](B17-source-address-cleaning.md) | Remove credentials and token parameters from addresses |
 | [B18](B18-svg-and-mathml.md) | SVG and MathML by stages (D65); the umbrella, the first stage is B18a |
 | [B18a](B18a-sanitise-svg-images.md) | Sanitise SVG files so an `img` and a CSS image can embed them |
-| [C2b](C2b-node-connect-to-endpoint.md) | Chrome step: connect to a supplied WebSocket endpoint |
 | [C3](C3-cdp-navigate-and-wait.md) | Chrome step: navigate, wait, scripts off, timeouts |
 | [C4](C4-cdp-scroll.md) | Chrome step: scroll for lazy content |
 | [C5a](C5a-cdp-capture-driver.md) | Chrome step: capture the top frame through the injected bundle |
@@ -50,3 +51,5 @@ Todos that can be claimed once everything in their `Depends on` is in `done/`. C
 | [C12](C12-fixtures-on-node-and-bun.md) | Chrome step gate: fixtures on Node 24, Node 26 and Bun |
 | [C13](C13-stated-page-sizes.md) | Chrome step gate: stated page sizes verified in Chrome |
 | [C14](C14-chrome-step-gate.md) | Chrome step gate: dated evidence, real pages (needs the owner's yes) |
+| [C2d](C2d-endpoint-requires-browser-path.md) | Chrome step: a supplied endpoint must use a `/devtools/browser/` path (D99) |
+| [C2c](C2c-node-launcher-follow-ups.md) | Launcher follow-ups: write backpressure and a piece cap, the next Chrome candidate, a deliberate close (D92). Sequenced after C14; ready to claim |

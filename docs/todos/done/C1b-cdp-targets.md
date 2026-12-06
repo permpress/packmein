@@ -117,7 +117,7 @@ make ci
 - Chrome attaches frames and dedicated workers through a page's auto-attach. It did not attach a popup (`window.open`) or a shared worker, and neither waits for a debugger. Service workers attach only from the browser session, which this tree never uses. So the tree lists none of these, and the todo's rows for a popup and for service and shared workers are met only in the sense that nothing of them pauses. The kinds `popup` and `other` stay for what a future Chrome attaches; a test fails when Chrome starts to attach a popup or shared worker. C8d needs another way to see popups.
 - `Inspector.enable` is not available on a worker's session, and `Inspector.targetCrashed` reaches a frame only after it, so the tree enables it on frames.
 - `IsolateSandboxedIframes` (the todo's open question): a request of a sandboxed frame is seen in both settings. With isolation off it arrives on the page's session; with it on, on the frame's own session, and the frame is a target. The test compares the request's address and the session, not response bytes, because `Fetch` and byte reads belong to C1c and C6a. Proposed, not decided: keep it on in the product and rely on sessions, which needs the same setup for every frame. The owner decides.
-- On Linux in CI, `Page.crash` on a frame's session neither set `crashed` nor ended the session within 20 s, though it works on macOS. The real-Chrome crash test therefore runs on macOS only; the fake-connection tests cover the crash handling everywhere. Why Linux differs was not examined, so a crash in a Linux Chrome may not reach the tree.
+- On Linux in CI, `Page.crash` on a frame's session neither set `crashed` nor ended the session within 20 s, though it works on macOS. The real-Chrome crash test therefore runs on macOS only; the fake-connection tests cover the crash handling everywhere. Why Linux differs was not examined, so a crash in a Linux Chrome may not reach the tree. Decided 2026-12-06 (D90, 'Yes, a research todo (Recommended)'): [E13](../ready/E13-page-crash-on-linux.md) examines it.
 - The Chrome version of each run is written as a test diagnostic.
 
 ### Deviations and notes
@@ -138,7 +138,7 @@ make ci
 
 ### Open
 
-- Owner: keep `IsolateSandboxedIframes` on in the product (above)?
-- How C8d sees popups, since Chrome 158 does not attach them through the page.
-- Whether `Target` should carry `waitingForDebugger` so that C5b can report a target that was set up late.
+- Owner: keep `IsolateSandboxedIframes` on in the product (above)? Decided 2026-12-06 (D87, 'Keep it on (Recommended)'): it stays on, and the product relies on sessions.
+- How C8d sees popups, since Chrome 158 does not attach them through the page. Decided 2026-12-06 (D88, 'Proxy covers it, tree ignores them (Recommended)'): the proxy of D35 refuses private addresses whatever opens the connection, and the tree ignores popups and shared workers. A test in C8d fails if Chrome starts to attach them.
+- Whether `Target` should carry `waitingForDebugger` so that C5b can report a target that was set up late. Decided 2026-12-06 (D89, 'Yes, add it (Recommended)'): C5b adds it.
 - `make ci` green on the first queued run, 2026-12-06: script tests 57 pass; Node 1,328 pass, 0 fail; Bun 901 pass, 427 skipped (the Chrome files run on Node only), 0 fail.
