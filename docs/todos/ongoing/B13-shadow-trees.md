@@ -5,11 +5,11 @@
 | Field | Value |
 |---|---|
 | ID | `B13` |
-| Status | `ready` |
+| Status | `ongoing` |
 | Plan | [packmein v1](../../plans/packmein-v1.md), sections 5.1, 5.7, 7.2 and 9.2 (row 11 onward, shadow trees); decision D22 |
 | Depends on | B10 |
 | ADRs | None |
-| Branch | `feat/b13-shadow-trees` |
+| Branch | `feat/b13-shadow-roots` |
 | PR title | `feat(browser): walk open shadow roots and track closed ones` |
 | Size | M planned (about 250 lines of source, 400 of tests); expect L |
 | PR | — |
@@ -21,17 +21,17 @@ Stop dropping shadow trees. The walker emits a `shadow` operation and the root's
 ## Context
 
 - [B9b](../done/B9b-serializer-shadow-and-frames.md): the serializer writes a root as `<template shadowrootmode="open">` first in the host, whatever the page's mode was. A closed root written open reports no loss (an open owner question). Hosts a parser cannot attach to lose the root with `element-dropped`.
-- [B10](B10-page-walker-and-bundle.md): the host is "recorded without it" and `shadow-root-dropped` is added. "The shadow todo adds a page-world hook for closed shadow roots, which must run before page code." `ClosedShadowRootOf` is typed there.
+- [B10](../done/B10-page-walker-and-bundle.md): the host is "recorded without it" and `shadow-root-dropped` is added. "The shadow todo adds a page-world hook for closed shadow roots, which must run before page code." `ClosedShadowRootOf` is typed there.
 - [E2](../../research/capture-engine/hostile-round-trip.md): the serializer cannot see a closed shadow root from page script; a closed root case ran its handler and made a request, so the verifier rejects closed roots.
-- [E1](../../research/capture-engine/offline-output.md): declarative shadow roots pass in three engines. The shadow-only `@font-face` failure is [B12d](B12d-fonts.md)'s.
+- [E1](../../research/capture-engine/offline-output.md): declarative shadow roots pass in three engines. The shadow-only `@font-face` failure is [B12d](../ready/B12d-fonts.md)'s.
 - Plan section 5.1: closed roots are resolved before the synchronous copy; the host supplies a hook that opens them.
-- `fixtures/shadow` carries a `style` in its root, whose capture is [B11d](B11d-walker-reads-stylesheets.md)'s. This todo uses its own fixtures without CSS.
+- `fixtures/shadow` carries a `style` in its root, whose capture is [B11d](../ready/B11d-walker-reads-stylesheets.md)'s. This todo uses its own fixtures without CSS.
 
 ## Scope
 
 **In scope:** `walk` of open roots (nested, on any host the serializer accepts); the page-world closed-root tracker in the install script for `new-document` mode; the hook call; the report for a root that cannot be read; fixtures `shadow-plain` and `shadow-closed`.
 
-**Out of scope:** stylesheets of a root ([B11d](B11d-walker-reads-stylesheets.md)); font hoisting ([B12d](B12d-fonts.md)); the Chrome host's route to closed roots through the debugging interface (the Chrome step); extension worlds (the extension step); a loss for closed roots written open (open question below).
+**Out of scope:** stylesheets of a root ([B11d](../ready/B11d-walker-reads-stylesheets.md)); font hoisting ([B12d](../ready/B12d-fonts.md)); the Chrome host's route to closed roots through the debugging interface (the Chrome step); extension worlds (the extension step); a loss for closed roots written open (open question below).
 
 ## Target files
 
@@ -41,7 +41,7 @@ Stop dropping shadow trees. The walker emits a `shadow` operation and the root's
 | `packages/core/src/report.ts`, `packages/browser/src/install.ts` | (D59) the optional report field `shadowRoots` (`tracked` or `open-only`, proposed name), set by the install mode; a closed root written open adds no loss |
 | `packages/browser/src/closed-roots.ts` | (new) the tracker: wraps `Element.prototype.attachShadow` in the page world, stores closed roots in a `WeakMap`, returns the original's result |
 | `packages/browser/src/install.ts`, `install-entry.ts` | in mode `new-document`, install the tracker before page scripts and expose the lookup on the frozen hook object |
-| `packages/browser/src/hooks.ts`, `snapshot.ts` | `closedShadowRoot` comes from the hook object, or from `SnapshotHooks` when the host gives one; add the `hooks` parameter if [B12b](B12b-page-fetch-and-images.md) has not |
+| `packages/browser/src/hooks.ts`, `snapshot.ts` | `closedShadowRoot` comes from the hook object, or from `SnapshotHooks` when the host gives one; add the `hooks` parameter if [B12b](../ready/B12b-page-fetch-and-images.md) has not |
 | `packages/harness/fixtures/shadow-plain/`, `shadow-closed/` | (new) pages, `saved.html`, `fixture.json` |
 | `packages/harness/test/snapshot-shadow.test.ts` | (new) |
 | `docs/agents/layout.md`, `packages/browser/README.md` | document the tracker and what it changes in the page |
@@ -87,7 +87,7 @@ Stop dropping shadow trees. The walker emits a `shadow` operation and the root's
 
 ## Tests
 
-The end-to-end tests above and unit tests for the walker rows (at least 15 cases). Measures: text (order), boxes, pixels, offline. (State of a control in a root is scored in [B16](B16-canvas-to-image.md), after [B15c](B15c-walk-form-state.md).) Planted fault: skip the root's children and show the text score fail inside the shadow tree.
+The end-to-end tests above and unit tests for the walker rows (at least 15 cases). Measures: text (order), boxes, pixels, offline. (State of a control in a root is scored in [B16](../ready/B16-canvas-to-image.md), after [B15c](../ready/B15c-walk-form-state.md).) Planted fault: skip the root's children and show the text score fail inside the shadow tree.
 
 ## Verification
 

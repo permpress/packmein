@@ -62,7 +62,7 @@ Make the `image` fixture work through the bundle. `walk` turns each `img` with a
 - [ ] Save the extra getters in `getters.ts` under E10's call rules.
 - [ ] Extend `walk.ts` to emit `{ resource }` attributes and the request list in the same synchronous copy; keep headers and bytes out of it.
 - [ ] Write `fetch-in-page.ts` and test it against a local server (Node `fetch` with fixtures, harness server for the browser case).
-- [ ] Add the `hooks` parameter to `snapshot`, with the default. Whichever of this todo, [B13](B13-shadow-trees.md) and [B14](B14-frames.md) lands first adds the parameter; the others add their own member to `SnapshotHooks`.
+- [ ] Add the `hooks` parameter to `snapshot`, with the default. Whichever of this todo, [B13](../ongoing/B13-shadow-trees.md) and [B14](B14-frames.md) lands first adds the parameter; the others add their own member to `SnapshotHooks`.
 - [ ] Write the end-to-end test; make the `image` fixture pass; add a second page for broken, oversized and repeated images.
 
 ## Edge cases (must be covered)

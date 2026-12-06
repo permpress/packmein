@@ -99,7 +99,7 @@ Plan sections 5.3 (the sentence on `formText` in a page), 5.6 and 9.2; B10's not
 
 ## Risks and open questions
 
-- **The full `state` fixture** also holds a canvas and a shadow checkbox; it passes end to end in [B16](B16-canvas-to-image.md) after [B13](B13-shadow-trees.md).
+- **The full `state` fixture** also holds a canvas and a shadow checkbox; it passes end to end in [B16](B16-canvas-to-image.md) after [B13](../ongoing/B13-shadow-trees.md).
 - **Modal dialogs** change layout when written non-modal; no top-layer fix is planned.
 - **Late injection** reads only the state at that moment; the copy is one instant.
 
