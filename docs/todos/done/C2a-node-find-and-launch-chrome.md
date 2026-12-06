@@ -149,8 +149,8 @@ make ci
 
 ### Open
 
-- Not done: write backpressure and a cap on the number of pieces of one message in `pipeConnection`; trying the next candidate when the first executable fails `--version`; ending a deliberate `close()` without a crash-style reason to the client.
-- Whether `close()` should wait longer than 2 s for a graceful exit: not decided, 2 s kept.
-- Whether the harness's own launcher should call this one: C8d decides.
+- Not done: write backpressure and a cap on the number of pieces of one message in `pipeConnection`; trying the next candidate when the first executable fails `--version`; ending a deliberate `close()` without a crash-style reason to the client. Decided 2026-12-06 (D92, 'Yes, one small todo (Recommended)'): [C2c](../ready/C2c-node-launcher-follow-ups.md) does all three.
+- Whether `close()` should wait longer than 2 s for a graceful exit: decided 2026-12-06 (D91, 'Keep 2 s (Recommended)'): 2 s stays.
+- Whether the harness's own launcher should call this one: decided 2026-12-06 (D93, 'Yes, in C8d (Recommended)'): it does, and [C8d](../ready/C8d-egress-proxy-and-launcher.md) builds it. The launcher here adds no `IsolateSandboxedIframes` switch and keeps the feature on (D87).
 - Windows is unsupported and unmeasured.
 - `make ci`: green on the first queued run, after B10b's run had ended (script tests 57 pass; Node 1,265 pass, 0 fail; Bun 851 pass, 0 fail).
