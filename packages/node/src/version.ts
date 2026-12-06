@@ -115,3 +115,14 @@ export function requireSupportedVersion(subject: string, version: ChromeVersion)
     `${subject} is ${version.name} ${version.full}; version ${MIN_CHROME_MAJOR} or newer is needed`,
   )
 }
+
+/** `<name>/<major>.<minor>.<build>.<patch>`, as in the "Chrome/158.0.8127.108" of `Browser.getVersion`. */
+const PRODUCT = /^([^/\s]+)\/(\d+)\.(\d+)\.(\d+)\.(\d+)$/
+
+/** The version that a browser's `product` names, or `undefined` when it is not in that form. */
+export function parseProduct(product: string): ChromeVersion | undefined {
+  const match = PRODUCT.exec(product)
+  if (!match) return undefined
+  const [, name = '', major = '', ...rest] = match
+  return { name, major: Number(major), full: [major, ...rest].join('.') }
+}
