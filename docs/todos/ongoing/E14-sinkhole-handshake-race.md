@@ -5,7 +5,7 @@
 | Field | Value |
 |---|---|
 | ID | `E14` |
-| Status | `ready` |
+| Status | `ongoing` |
 | Plan | [packmein v1](../../plans/packmein-v1.md), sections 9.1 and 9.2 (decision D102) |
 | Depends on | B10 |
 | ADRs | None |
