@@ -111,6 +111,16 @@ The plan table in section 5.7 (the B9h row names the handle, D86), the section 9
 - An SVG element is dropped whole as foreign content, so a handle in its `fill` reports `element-dropped`, as B9h does (B18 owns SVG).
 - The injected bundle changed, because it holds the serializer. It is regenerated in its own commit.
 
+### Open
+
+- On an `iframe` element itself, these names are not in `IFRAME_ATTRIBUTES`, so a handle or a `url(` text in `fill` there reports `attribute-dropped` (content). This predates B9i and also affects text values; a follow-up should send it to the policy code.
+- The tests check the loss list, not the report status; `pack` derives `complete` from a policy-only list (D27).
+
+### Reviews
+
+- Opus review: no blocking finding; the gaps above, and a missing trailing-space case (added).
+- Readability review (self-read by a subagent): a misleading comment, fixed in its own commit.
+
 ### Verification
 
 - `node --test packages/core/test/*.test.ts`: 607 pass. Typecheck passes.
