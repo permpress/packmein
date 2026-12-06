@@ -20,8 +20,18 @@ test('a skeleton over the limit is INVALID_INPUT, and Chrome is asked nothing', 
   const skeleton = `${START}${'x'.repeat(100)}</body></html>`
   await assert.rejects(verifier.verify(bytesOf(skeleton), INTENDED), {
     code: 'INVALID_INPUT',
-    message: /over the 100 that the Chrome verifier checks/,
+    message: /over the 100 that the Chrome verifier sends/,
   })
+  assert.equal(connection.written.length, 0)
+})
+
+test('a skeleton whose message is over the limit, though its text is not, is refused too', async () => {
+  const connection = new FakeConnection()
+  const verifier = chromeVerifier(new CdpClient(connection), { maxSkeletonChars: 1000 })
+  // 300 quotes are 300 characters of text and 1,200 of message: each is escaped into the call and again into the command.
+  const skeleton = `${START}${'"'.repeat(300)}</body></html>`
+  assert.ok(skeleton.length < 1000)
+  await assert.rejects(verifier.verify(bytesOf(skeleton), INTENDED), { code: 'INVALID_INPUT' })
   assert.equal(connection.written.length, 0)
 })
 

@@ -8,6 +8,14 @@ import { CdpError, type CdpSendOptions, type CdpSession } from './client.ts'
 export const SLICE_CHARS = 4 * 1024 * 1024
 /** A slice must hold at least one surrogate pair so that every read moves forward. */
 const MIN_SLICE_CHARS = 2
+/**
+ * The most characters of one result that the host reads. The host holds every slice, joins them and
+ * parses the text, so a result is several times its own size in memory; V8's longest string is
+ * about 512 Mi characters. A page is refused above this rather than failing with a bare RangeError.
+ */
+export const MAX_READ_CHARS = 128 * 1024 * 1024
+/** The text in a script error that says the hook was not there; `evaluateInContext` turns it into `hook-missing`. */
+export const HOOK_MISSING_MARK = 'packmein-hook-missing'
 /** Releasing the held text must not wait long: the context may already be gone. */
 const RELEASE_TIMEOUT_MS = 2_000
 
@@ -16,6 +24,8 @@ export interface ReadOptions {
   holder: string
   /** Characters per read; `SLICE_CHARS` if left out. */
   sliceChars?: number | undefined
+  /** `MAX_READ_CHARS` if left out; a longer result is refused before any slice is read. */
+  maxChars?: number | undefined
   signal?: AbortSignal | undefined
   timeoutMs?: number | undefined
 }
@@ -57,6 +67,12 @@ export async function evaluateInContext<Value>(
   const { exceptionDetails, result } = answer ?? {}
   if (exceptionDetails !== undefined) {
     const text = exceptionDetails.exception?.description ?? exceptionDetails.text
+    if (typeof text === 'string' && text.includes(HOOK_MISSING_MARK)) {
+      throw new CdpError(
+        'hook-missing',
+        'the install script left no frozen hook in the isolated world, so nothing was copied',
+      )
+    }
     throw new CdpError('protocol', `the walk threw in the page: ${quoted(text)}`)
   }
   return result?.value as Value
@@ -115,7 +131,7 @@ export async function readText(
   textExpression: string,
   options: ReadOptions,
 ): Promise<string> {
-  const { holder, signal, timeoutMs, sliceChars = SLICE_CHARS } = options
+  const { holder, signal, timeoutMs, sliceChars = SLICE_CHARS, maxChars = MAX_READ_CHARS } = options
   if (!Number.isInteger(sliceChars) || sliceChars < MIN_SLICE_CHARS) {
     throw new PackmeinError(
       'INVALID_INPUT',
@@ -132,6 +148,12 @@ export async function readText(
         sendOptions,
       ),
     )
+    if (total > maxChars) {
+      throw new PackmeinError(
+        'INVALID_INPUT',
+        `the page's copy is ${total} characters, over the ${maxChars} that the host reads`,
+      )
+    }
     const pieces: string[] = []
     for (let start = 0; start < total; ) {
       const answer = await evaluateInContext<unknown>(

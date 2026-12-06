@@ -1,6 +1,6 @@
 import { INJECTED_SCRIPT, INSTALL_SCRIPT } from '@packmein/browser'
 import { CdpError, type CdpSession } from './client.ts'
-import { evaluateInContext } from './walk-read.ts'
+import { evaluateInContext, HOOK_MISSING_MARK } from './walk-read.ts'
 
 /** The three names that a capture keeps from the page, each new for every capture. */
 export interface CaptureNames {
@@ -27,91 +27,66 @@ export function newCaptureNames(): CaptureNames {
 export const installSource = (hook: string): string =>
   `((PACKMEIN_MODE, PACKMEIN_HOOK) => {\n${INSTALL_SCRIPT}\n})("isolated-world", ${JSON.stringify(hook)})`
 
-/** An expression whose text is the walk, as JSON, read through the hook that the install script made. */
-export const walkSource = (hook: string, optionsJson: string): string =>
-  `JSON.stringify(((PACKMEIN_HOOK) => (${INJECTED_SCRIPT}))(${JSON.stringify(hook)}).walk(${JSON.stringify(optionsJson)}))`
-
-/** The context that the named world has in the page's main frame, kept up to date as documents come and go. */
-export interface WorldWatch {
-  readonly mainFrameId: string
-  /** The context of the current document's world, or undefined while the document has none. */
-  current(): number | undefined
-  stop(): void
-}
-
-interface ContextEvent {
-  context?: { id?: unknown; name?: unknown; auxData?: { frameId?: unknown } }
-  executionContextId?: unknown
-}
-
-/**
- * Follows the world's context in the main frame. A new document gets a new context, so a number
- * read before a navigation names nothing afterwards. Call it before the early script is
- * registered: `Runtime.enable` also reports the contexts that already exist.
- */
-export async function watchWorld(
-  session: CdpSession,
-  worldName: string,
-  signal?: AbortSignal,
-): Promise<WorldWatch> {
-  const { frameTree } = await session.send<{ frameTree?: { frame?: { id?: unknown } } }>(
-    'Page.getFrameTree',
-    undefined,
-    { signal },
-  )
-  const mainFrameId = frameTree?.frame?.id
-  if (typeof mainFrameId !== 'string') {
-    throw new CdpError('protocol', 'Page.getFrameTree answered without a main frame')
-  }
-  let contextId: number | undefined
-  const stop = session.on(({ method, params }) => {
-    const event = (params ?? {}) as ContextEvent
-    if (method === 'Runtime.executionContextCreated') {
-      const { context } = event
-      const isOurs = context?.name === worldName && context.auxData?.frameId === mainFrameId
-      if (isOurs && typeof context.id === 'number') contextId = context.id
-    } else if (method === 'Runtime.executionContextDestroyed') {
-      if (event.executionContextId === contextId) contextId = undefined
-    } else if (method === 'Runtime.executionContextsCleared') {
-      contextId = undefined
-    }
-  })
-  try {
-    await session.send('Runtime.enable', undefined, { signal })
-  } catch (error) {
-    stop()
-    throw error
-  }
-  return { mainFrameId, current: () => contextId, stop }
-}
-
-/** True when the property holds a frozen object that nothing can reassign, delete or list. */
-const hookIsFrozenExpression = (hook: string): string =>
+/** The test that the walk's own expression makes: a frozen object that nothing can reassign, delete or list. */
+const hookIsFrozenSource = (hook: string): string =>
   `(() => {
     const property = Object.getOwnPropertyDescriptor(window, ${JSON.stringify(hook)});
     return property !== undefined && !property.writable && !property.configurable && !property.enumerable
       && typeof property.value === 'object' && property.value !== null && Object.isFrozen(property.value);
   })()`
 
-/** Throws `CdpError('hook-missing')` unless the install script left its frozen hook in the context. */
-export async function requireHook(
+/**
+ * An expression whose text is the walk as JSON. It checks the hook in the very world it runs in,
+ * so that a context number that a navigation gave to another world cannot run the walk there: the
+ * bundle would fall back to the page's own getters. A refusal of the walk itself comes back as
+ * `{ failure: { code, message } }`, because a thrown error would lose its code on the way.
+ */
+export const walkSource = (hook: string, optionsJson: string): string =>
+  `(() => {
+    if (!${hookIsFrozenSource(hook)}) throw new Error(${JSON.stringify(HOOK_MISSING_MARK)});
+    try {
+      return JSON.stringify(((PACKMEIN_HOOK) => (${INJECTED_SCRIPT}))(${JSON.stringify(hook)}).walk(${JSON.stringify(optionsJson)}));
+    } catch (error) {
+      return JSON.stringify({ failure: { code: error && error.code, message: String(error && error.message) } });
+    }
+  })()`
+
+/**
+ * The context of the named isolated world in the page's main frame. Chrome gives the same name in
+ * the same frame the same world, so for a document that the early script ran in this is the world
+ * that holds the hook. The number belongs to the document that is on show now.
+ */
+export async function isolatedWorldOf(
+  session: CdpSession,
+  worldName: string,
+  signal?: AbortSignal,
+): Promise<number> {
+  const { frameTree } = await session.send<{ frameTree?: { frame?: { id?: unknown } } }>(
+    'Page.getFrameTree',
+    undefined,
+    { signal },
+  )
+  const frameId = frameTree?.frame?.id
+  if (typeof frameId !== 'string') {
+    throw new CdpError('protocol', 'Page.getFrameTree answered without a main frame')
+  }
+  const made = await session.send<{ executionContextId?: unknown }>(
+    'Page.createIsolatedWorld',
+    { frameId, worldName },
+    { signal },
+  )
+  if (typeof made?.executionContextId !== 'number') {
+    throw new CdpError('protocol', 'Page.createIsolatedWorld answered without a context')
+  }
+  return made.executionContextId
+}
+
+/** Runs the install script in a world that the early script did not reach: a document that was loaded before it was registered. */
+export async function installInto(
   session: CdpSession,
   contextId: number,
   hook: string,
   signal?: AbortSignal,
 ): Promise<void> {
-  const isFrozen = await evaluateInContext<unknown>(
-    session,
-    contextId,
-    hookIsFrozenExpression(hook),
-    {
-      signal,
-    },
-  )
-  if (isFrozen !== true) {
-    throw new CdpError(
-      'hook-missing',
-      'the install script left no frozen hook in the isolated world, so nothing was copied',
-    )
-  }
+  await evaluateInContext(session, contextId, installSource(hook), { signal })
 }

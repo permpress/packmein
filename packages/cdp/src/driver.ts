@@ -1,6 +1,7 @@
 import {
   type CaptureOptions,
   type CaptureRecord,
+  ERROR_CODES,
   type GettersSource,
   type Loss,
   PackmeinError,
@@ -14,23 +15,22 @@ import {
 import { CdpError, type CdpSession } from './client.ts'
 import { type CaptureTab, navigate } from './navigate.ts'
 import { chromeVerifier } from './verifier.ts'
-import type { Timeouts } from './wait.ts'
+import { resolveTimeouts, type Timeouts } from './wait.ts'
 import { readWalk } from './walk-read.ts'
 import {
   type CaptureNames,
+  installInto,
   installSource,
+  isolatedWorldOf,
   newCaptureNames,
-  requireHook,
-  type WorldWatch,
   walkSource,
-  watchWorld,
 } from './world.ts'
 
 export interface TopFrameOptions {
   timeouts?: Timeouts | undefined
   /** `performance.now()` at the start of the capture, as `navigate` takes it. */
   startedAt?: number | undefined
-  /** Only `limits` is read: the walk honors the node, text and attribute limits. */
+  /** The walk reads `limits.nodes` only; the text and attribute limits are the packer's. */
   limits?: CaptureOptions['limits'] | undefined
   signal?: AbortSignal | undefined
 }
@@ -47,51 +47,44 @@ export interface TopFrameCapture {
   losses: Loss[]
   getters: GettersSource
   flags: ReportFlag[]
-  /** Removes the early script and the page-side watch. Safe to call again. */
+  /** Removes the early script. Safe to call again. */
   release(): Promise<void>
 }
 
 /** What a capture keeps between registering the early script and the walk. */
 export interface PreparedTopFrame {
   names: CaptureNames
-  world: WorldWatch
   release(): Promise<void>
 }
 
+/** Chrome registers a script even when the caller stops waiting for the answer, so this one is not cut by the capture's signal. */
+const REGISTER_TIMEOUT_MS = 10_000
 const RELEASE_TIMEOUT_MS = 2_000
 
 /**
  * Registers the install script in a new isolated world, to run at the start of every document
  * that the page opens from now on. Call it before `navigate`, which then loads a document whose
- * hook was made before any page script ran.
+ * hook was made before any page script ran. A signal that aborts while Chrome registers the script
+ * does not leave it behind: the script is removed before the abort is thrown.
  */
 export async function prepareTopFrame(
   session: CdpSession,
   signal?: AbortSignal,
 ): Promise<PreparedTopFrame> {
   const names = newCaptureNames()
-  const world = await watchWorld(session, names.world, signal)
-  let identifier: unknown
-  try {
-    const registered = await session.send<{ identifier?: unknown }>(
-      'Page.addScriptToEvaluateOnNewDocument',
-      { source: installSource(names.hook), worldName: names.world, runImmediately: true },
-      { signal },
-    )
-    identifier = registered?.identifier
-  } catch (error) {
-    world.stop()
-    throw error
-  }
+  if (signal?.aborted) throw signal.reason
+  const registered = await session.send<{ identifier?: unknown }>(
+    'Page.addScriptToEvaluateOnNewDocument',
+    { source: installSource(names.hook), worldName: names.world, runImmediately: true },
+    { timeoutMs: REGISTER_TIMEOUT_MS },
+  )
+  const identifier = registered?.identifier
   let released = false
-  return {
+  const prepared: PreparedTopFrame = {
     names,
-    world,
     async release() {
-      if (released) return
+      if (released || typeof identifier !== 'string') return
       released = true
-      world.stop()
-      if (typeof identifier !== 'string') return
       // The page may be gone already, and then there is nothing left to remove.
       await session
         .send(
@@ -102,6 +95,11 @@ export async function prepareTopFrame(
         .catch(() => {})
     },
   }
+  if (signal?.aborted) {
+    await prepared.release()
+    throw signal.reason
+  }
+  return prepared
 }
 
 /** A crash ends the copy at once: Chrome never answers a command to a page that has crashed. */
@@ -115,31 +113,6 @@ function watchForCrash(session: CdpSession) {
   return { signal: crashed.signal, stop }
 }
 
-/** The world of a document that was loaded before the early script was registered. */
-async function worldOfLoadedDocument(
-  session: CdpSession,
-  prepared: PreparedTopFrame,
-  signal: AbortSignal | undefined,
-): Promise<number> {
-  const { names, world } = prepared
-  const made = await session.send<{ executionContextId?: unknown }>(
-    'Page.createIsolatedWorld',
-    { frameId: world.mainFrameId, worldName: names.world },
-    { signal },
-  )
-  const contextId = made?.executionContextId
-  if (typeof contextId !== 'number') {
-    throw new CdpError('protocol', 'Page.createIsolatedWorld answered without a context')
-  }
-  // The world is new, and so is its global: the script that a new document would have run runs now.
-  await session.send(
-    'Runtime.evaluate',
-    { expression: installSource(names.hook), contextId },
-    { signal },
-  )
-  return contextId
-}
-
 interface WalkAnswer {
   url: string
   records: CaptureRecord[]
@@ -148,9 +121,20 @@ interface WalkAnswer {
   flags: ReportFlag[]
 }
 
+/** Chrome's words and the page's go into a message only cut and printable. */
+const printable = (value: unknown): string =>
+  (typeof value === 'string' ? value : 'no message').slice(0, 200).replace(/[^\x20-\x7e]/g, '?')
+
 /** The answer is the bundle's own, but it crossed the protocol: check its shape, not its contents. */
 function walkAnswer(value: unknown): WalkAnswer {
-  const answer = (value ?? {}) as Partial<Record<keyof WalkAnswer, unknown>>
+  const answer = (value ?? {}) as Partial<Record<keyof WalkAnswer | 'failure', unknown>>
+  const { failure } = answer
+  if (typeof failure === 'object' && failure !== null) {
+    const { code, message } = failure as { code?: unknown; message?: unknown }
+    const known = ERROR_CODES.find((candidate) => candidate === code)
+    if (known !== undefined) throw new PackmeinError(known, printable(message))
+    throw new CdpError('protocol', `the walk failed in the page: ${printable(message)}`)
+  }
   const { url, records, losses, getters, flags } = answer
   const isShaped =
     typeof url === 'string' &&
@@ -160,6 +144,12 @@ function walkAnswer(value: unknown): WalkAnswer {
     Array.isArray(flags)
   if (!isShaped)
     throw new CdpError('protocol', 'the walk answered with something that is not a walk')
+  if (getters !== 'isolated') {
+    throw new CdpError(
+      'hook-missing',
+      'the walk did not read through the hook of the isolated world',
+    )
+  }
   return { url, records, losses, getters, flags } as WalkAnswer
 }
 
@@ -179,24 +169,43 @@ function namedFailure(error: unknown): unknown {
   return error
 }
 
+export interface WalkOptions extends Pick<TopFrameOptions, 'limits' | 'signal'> {
+  /** `performance.now()` by which the copy must be done; `TIMEOUT_NO_SNAPSHOT` after it. */
+  deadlineAt?: number | undefined
+  /**
+   * The document was loaded before the early script was registered, so the install script runs in
+   * the world now. Chrome's own isolated world keeps its own copies of the DOM, so the getters are
+   * still clean. Without it, a document that the script did not reach is `hook-missing`.
+   */
+  loadedDocument?: boolean | undefined
+}
+
 /**
  * Walks the document that is on show, in the world that the early script ran in, and reads the
- * result back in slices. The hook is checked first: with no frozen hook nothing runs. A document
- * whose address is not `expectedUrl` is a different document from the one that was waited for, and
- * its records are not returned.
+ * result back in slices. The walk's own expression checks the hook first: with no frozen hook in
+ * the world it lands in, nothing is read. A document whose address is not `expectedUrl` is a
+ * different document from the one that was waited for, and its records are not returned.
  */
 export async function walkTopFrame(
   session: CdpSession,
   prepared: PreparedTopFrame,
   expectedUrl: string,
-  options: Pick<TopFrameOptions, 'limits' | 'signal'> = {},
+  options: WalkOptions = {},
 ): Promise<WalkAnswer> {
-  const { names, world } = prepared
+  const { names } = prepared
   const crash = watchForCrash(session)
-  const signal = options.signal ? AbortSignal.any([options.signal, crash.signal]) : crash.signal
+  const deadline =
+    options.deadlineAt === undefined
+      ? undefined
+      : AbortSignal.timeout(Math.max(1, Math.ceil(options.deadlineAt - performance.now())))
+  const signal = AbortSignal.any(
+    [crash.signal, options.signal, deadline].filter((each) => each !== undefined),
+  )
   try {
-    const contextId = world.current() ?? (await worldOfLoadedDocument(session, prepared, signal))
-    await requireHook(session, contextId, names.hook, signal)
+    // Only a session that listens for it is told that its page crashed.
+    await session.send('Inspector.enable', undefined, { signal })
+    const contextId = await isolatedWorldOf(session, names.world, signal)
+    if (options.loadedDocument) await installInto(session, contextId, names.hook, signal)
     const walkOptions = JSON.stringify(
       options.limits === undefined ? {} : { limits: options.limits },
     )
@@ -212,6 +221,16 @@ export async function walkTopFrame(
     return answer
   } catch (error) {
     if (crash.signal.aborted) throw crash.signal.reason
+    const isLate = deadline?.aborted === true && options.signal?.aborted !== true
+    if (isLate) {
+      throw new PackmeinError(
+        'TIMEOUT_NO_SNAPSHOT',
+        "the capture's time limit ended while the page was copied",
+        {
+          cause: error,
+        },
+      )
+    }
     throw namedFailure(error)
   } finally {
     crash.stop()
@@ -245,8 +264,13 @@ export async function captureTopFrame(
     throw error
   })
   try {
-    const navigation = await navigate(tab, url, options)
-    const walk = await walkTopFrame(session, prepared, navigation.finalUrl, options)
+    const startedAt = options.startedAt ?? performance.now()
+    const navigation = await navigate(tab, url, { ...options, startedAt })
+    const deadlineAt = startedAt + resolveTimeouts(options.timeouts).totalMs
+    const walk = await walkTopFrame(session, prepared, navigation.finalUrl, {
+      ...options,
+      deadlineAt,
+    })
     return {
       items: itemsOf(walk.records),
       url,
@@ -317,6 +341,6 @@ export async function packTopFrame(
     throw verifierRefusal(error) ?? error
   } finally {
     await capture?.release()
-    await verifier.close()
+    await verifier.close().catch(() => {})
   }
 }

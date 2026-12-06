@@ -137,3 +137,27 @@ test('readWalk parses the text, and text that is not JSON is a protocol failure'
     kind: 'protocol',
   })
 })
+
+test('a result over the most that the host reads is refused before any slice is read', async () => {
+  const { session, expressions } = vmSession()
+  await assert.rejects(
+    readText(session, 1, textOf('x'.repeat(100)), { holder: HOLDER, maxChars: 99 }),
+    { code: 'INVALID_INPUT', message: /over the 99 that the host reads/ },
+  )
+  // The text was kept and released, and no slice was asked for.
+  assert.equal(
+    expressions.some((expression) => expression.includes('.slice(')),
+    false,
+  )
+  assert.equal(expressions.length, 2)
+})
+
+test('a script error that names the missing hook is hook-missing', async () => {
+  const { session } = vmSession()
+  await assert.rejects(
+    readText(session, 1, "(() => { throw new Error('packmein-hook-missing') })()", {
+      holder: HOLDER,
+    }),
+    { kind: 'hook-missing' },
+  )
+})

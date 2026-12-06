@@ -1,8 +1,15 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { CdpError, type CdpSession } from '../src/client.ts'
-import { type PreparedTopFrame, prepareTopFrame, walkTopFrame } from '../src/driver.ts'
-import { newCaptureNames } from '../src/world.ts'
+import {
+  captureTopFrame,
+  type PreparedTopFrame,
+  prepareTopFrame,
+  walkTopFrame,
+} from '../src/driver.ts'
+import type { CaptureTab } from '../src/navigate.ts'
+import { readText } from '../src/walk-read.ts'
+import { newCaptureNames, walkSource } from '../src/world.ts'
 import { contextGone, type VmSession, vmSession } from './vm-session.ts'
 
 const URL_A = 'https://a.test/'
@@ -13,50 +20,63 @@ const WALK = {
   getters: 'isolated',
   flags: [],
 }
+const CONTEXT = 7
 
-const isHookCheck = (expression: string) => expression.includes('isFrozen')
+const isInstall = (expression: string) => expression.startsWith('((PACKMEIN_MODE')
 const isKeep = (expression: string) => expression.includes("'the result is not text'")
 
-/** A prepared capture whose world has context 7, and a page that holds `walk` and a frozen hook. */
-function pageWith(
-  walk: unknown = WALK,
-  hookIsFrozen = true,
-  extra: Parameters<typeof vmSession>[1] = {},
-) {
-  const names = newCaptureNames()
-  const page = vmSession(
-    {},
-    {
-      ...extra,
-      rewrite: (expression) => {
-        if (isHookCheck(expression)) return String(hookIsFrozen)
-        if (isKeep(expression)) {
-          const text = JSON.stringify(JSON.stringify(walk))
-          const start = expression.indexOf('const text = ') + 'const text = '.length
-          const end = expression.indexOf(';\n    if (typeof text')
-          return `${expression.slice(0, start)}${text}${expression.slice(end)}`
-        }
-        return expression
-      },
+/** What a page's world answers to the setup commands of a walk. */
+const SETUP_ANSWERS = {
+  'Page.getFrameTree': { frameTree: { frame: { id: 'main' } } },
+  'Page.createIsolatedWorld': { executionContextId: CONTEXT },
+}
+
+/**
+ * A prepared capture and a page whose world answers the walk with `walk`: the walk's own text is
+ * swapped for a literal, because the bundle needs a DOM that a plain JavaScript context lacks.
+ */
+function pageWith(walk: unknown = WALK, extra: Parameters<typeof vmSession>[1] = {}) {
+  const page = vmSession(SETUP_ANSWERS, {
+    ...extra,
+    rewrite: (expression) => {
+      // The install script needs a real DOM; a plain context takes its place by saying nothing.
+      if (isInstall(expression)) return 'undefined'
+      if (!isKeep(expression)) return expression
+      const text = JSON.stringify(JSON.stringify(walk))
+      const start = expression.indexOf('const text = ') + 'const text = '.length
+      const end = expression.indexOf(';\n    if (typeof text')
+      return `${expression.slice(0, start)}${text}${expression.slice(end)}`
     },
-  )
-  const prepared: PreparedTopFrame = {
-    names,
-    world: { mainFrameId: 'main', current: () => 7, stop() {} },
-    async release() {},
-  }
+  })
+  const prepared: PreparedTopFrame = { names: newCaptureNames(), async release() {} }
   return { page, prepared }
 }
 
-const walked = (page: VmSession) => page.expressions.some(isKeep)
+const _walked = (page: VmSession) => page.expressions.some(isKeep)
 
 test('the walk of the document that was waited for comes back with its records', async () => {
   const { page, prepared } = pageWith()
   assert.deepEqual(await walkTopFrame(page.session, prepared, URL_A), WALK)
-  assert.equal(page.holds(prepared.names.holder), false)
+  assert.equal(page.holds(prepared.names.holder, CONTEXT), false)
 })
 
-test('a second walk in the same world finds the same hook', async () => {
+test('every evaluation goes to the context of the world that was asked for', async () => {
+  const { page, prepared } = pageWith()
+  const sent: Array<{ method: string; params: unknown }> = []
+  const send = page.session.send.bind(page.session)
+  page.session.send = (method, params, options) => {
+    sent.push({ method, params })
+    return send(method, params, options)
+  }
+  await walkTopFrame(page.session, prepared, URL_A)
+  assert.deepEqual(sent.find(({ method }) => method === 'Page.createIsolatedWorld')?.params, {
+    frameId: 'main',
+    worldName: prepared.names.world,
+  })
+  assert.deepEqual(new Set(page.contextIds), new Set([CONTEXT]))
+})
+
+test('walking twice with the same names asks for the same hook and gets the same answer', async () => {
   const { page, prepared } = pageWith()
   assert.deepEqual(await walkTopFrame(page.session, prepared, URL_A), WALK)
   assert.deepEqual(await walkTopFrame(page.session, prepared, URL_A), WALK)
@@ -70,14 +90,55 @@ test('the walk asks for the hook that the capture named, and passes the limits o
   assert.ok(text.includes('{\\"limits\\":{\\"nodes\\":5}}'))
 })
 
-test('a page with no frozen hook is hook-missing, and nothing is walked', async () => {
-  const { page, prepared } = pageWith(WALK, false)
-  await assert.rejects(walkTopFrame(page.session, prepared, URL_A), (error) => {
-    assert.ok(error instanceof CdpError)
-    assert.equal(error.kind, 'hook-missing')
-    return true
+test("a world with no frozen hook is hook-missing, from the walk's own expression", async () => {
+  const names = newCaptureNames()
+  const page = vmSession(SETUP_ANSWERS)
+  await assert.rejects(walkTopFrame(page.session, { names, async release() {} }, URL_A), {
+    kind: 'hook-missing',
   })
-  assert.equal(walked(page), false)
+  assert.equal(page.holds(names.holder, CONTEXT), false)
+})
+
+test('the walk expression refuses a missing, writable, configurable, listed or unfrozen hook', async () => {
+  const hook = 'pm_hook'
+  const defined = (descriptor: string, value = 'Object.freeze({})') =>
+    `Object.defineProperty(globalThis, ${JSON.stringify(hook)}, { value: ${value}, ${descriptor} })`
+  const cases: Array<[string, string, boolean]> = [
+    ['frozen, fixed and unlisted', defined(''), true],
+    ['missing', '', false],
+    ['writable', defined('writable: true'), false],
+    ['configurable', defined('configurable: true'), false],
+    ['listed', defined('enumerable: true'), false],
+    ['not frozen', defined('', '{}'), false],
+    ['not an object', defined('', '"text"'), false],
+  ]
+  for (const [name, setup, isAccepted] of cases) {
+    const { session } = vmSession({}, { setup })
+    // With the hook accepted, the bundle then fails in a context that has no DOM: the failure is the walk's.
+    const reading = readText(session, 3, walkSource(hook, '{}'), { holder: 'pm_holder' })
+    if (isAccepted) assert.match(await reading, /"failure"/, name)
+    else await assert.rejects(reading, { kind: 'hook-missing' }, name)
+  }
+})
+
+test('a walk that did not read through the isolated hook is refused, with no records', async () => {
+  for (const getters of ['late-unflagged', 'early', 'late-flagged']) {
+    const { page, prepared } = pageWith({ ...WALK, getters })
+    await assert.rejects(walkTopFrame(page.session, prepared, URL_A), { kind: 'hook-missing' })
+  }
+})
+
+test('a refusal by the walk keeps its error code', async () => {
+  const failure = { failure: { code: 'INVALID_INPUT', message: 'too many nodes' } }
+  const { page, prepared } = pageWith(failure)
+  await assert.rejects(walkTopFrame(page.session, prepared, URL_A), {
+    code: 'INVALID_INPUT',
+    message: 'too many nodes',
+  })
+  const unknown = pageWith({ failure: { code: 'EVIL', message: 'x'.repeat(500) } })
+  await assert.rejects(walkTopFrame(unknown.page.session, unknown.prepared, URL_A), {
+    kind: 'protocol',
+  })
 })
 
 test('a document at another address than the one waited for is NAVIGATION, with no records', async () => {
@@ -89,7 +150,7 @@ test('a document at another address than the one waited for is NAVIGATION, with 
 })
 
 test('a context that a navigation destroyed before the walk is NAVIGATION', async () => {
-  const { page, prepared } = pageWith(WALK, true, {
+  const { page, prepared } = pageWith(WALK, {
     failOn: (expression) => (isKeep(expression) ? contextGone() : undefined),
   })
   await assert.rejects(walkTopFrame(page.session, prepared, URL_A), { code: 'NAVIGATION' })
@@ -100,7 +161,7 @@ test('a page that is lost or silent during the walk is NAVIGATION with a reason'
     [new CdpError('detached', 'gone'), /lost/],
     [new CdpError('timeout', 'no reply'), /did not answer/],
   ] as const) {
-    const { page, prepared } = pageWith(WALK, true, {
+    const { page, prepared } = pageWith(WALK, {
       failOn: (expression) => (isKeep(expression) ? error : undefined),
     })
     await assert.rejects(walkTopFrame(page.session, prepared, URL_A), {
@@ -110,23 +171,53 @@ test('a page that is lost or silent during the walk is NAVIGATION with a reason'
   }
 })
 
-test('a crash during the walk ends it at once instead of waiting for a reply', async () => {
-  const { page, prepared } = pageWith()
-  const hangsAfterKeep = page.session.send.bind(page.session)
+/** The keep command never answers until its signal aborts, as a page that has stopped would not. */
+function hangOnKeep(page: VmSession, onKeep: () => void = () => {}) {
+  const original = page.session.send.bind(page.session)
   page.session.send = (method, params, options) => {
     const { expression = '' } = (params ?? {}) as { expression?: string }
-    if (!isKeep(expression)) return hangsAfterKeep(method, params, options)
-    queueMicrotask(() => page.emit('Inspector.targetCrashed'))
+    if (!isKeep(expression)) return original(method, params, options)
+    onKeep()
     return new Promise((_, reject) =>
       options?.signal?.addEventListener('abort', () => reject(options.signal?.reason), {
         once: true,
       }),
     )
   }
+}
+
+test('a crash during the walk ends it at once instead of waiting for a reply', {
+  timeout: 5_000,
+}, async () => {
+  const { page, prepared } = pageWith()
+  hangOnKeep(page, () => queueMicrotask(() => page.emit('Inspector.targetCrashed')))
   await assert.rejects(walkTopFrame(page.session, prepared, URL_A), {
     code: 'NAVIGATION',
     message: /crashed/,
   })
+})
+
+test('the walk listens for crashes before it asks for anything else', async () => {
+  const { page, prepared } = pageWith()
+  const methods: string[] = []
+  const send = page.session.send.bind(page.session)
+  page.session.send = (method, params, options) => {
+    methods.push(method)
+    return send(method, params, options)
+  }
+  await walkTopFrame(page.session, prepared, URL_A)
+  assert.equal(methods[0], 'Inspector.enable')
+})
+
+test('a copy that is still running at the capture deadline is TIMEOUT_NO_SNAPSHOT', {
+  timeout: 5_000,
+}, async () => {
+  const { page, prepared } = pageWith()
+  hangOnKeep(page)
+  await assert.rejects(
+    walkTopFrame(page.session, prepared, URL_A, { deadlineAt: performance.now() + 20 }),
+    { code: 'TIMEOUT_NO_SNAPSHOT' },
+  )
 })
 
 test('the signal of the caller stops the walk with its own reason', async () => {
@@ -145,53 +236,33 @@ test('an answer that is not a walk is a protocol failure', async () => {
   }
 })
 
-test('a document that was loaded first gets a world of its own and the install script', async () => {
-  const { page, prepared } = pageWith()
-  const sent: Array<{ method: string; params: unknown }> = []
-  const send = page.session.send.bind(page.session)
-  page.session.send = (method, params, options) => {
-    sent.push({ method, params })
-    if (method === 'Page.createIsolatedWorld')
-      return Promise.resolve({ executionContextId: 9 } as never)
-    return send(method, params, options)
+test('a document loaded before the early script gets the install script in its world, and only then', async () => {
+  for (const loadedDocument of [true, false]) {
+    const { page, prepared } = pageWith()
+    await walkTopFrame(page.session, prepared, URL_A, { loadedDocument })
+    const installs = page.expressions.filter(isInstall)
+    assert.equal(installs.length, loadedDocument ? 1 : 0)
   }
-  const noContext: PreparedTopFrame = {
-    ...prepared,
-    world: { ...prepared.world, current: () => undefined },
-  }
-  assert.deepEqual(await walkTopFrame(page.session, noContext, URL_A), WALK)
-  const world = sent.find(({ method }) => method === 'Page.createIsolatedWorld')
-  assert.deepEqual(world?.params, { frameId: 'main', worldName: prepared.names.world })
-  const install = sent.find(({ params }) => JSON.stringify(params).includes('isolated-world'))
-  assert.ok(install)
 })
 
 /** A page session that answers what `prepareTopFrame` asks, and keeps what it was sent. */
-function recordingPage(mainFrameId = 'main') {
+function recordingPage() {
   const sent: Array<{
     method: string
     params: { worldName?: string; runImmediately?: boolean; source?: string } | undefined
   }> = []
-  const listeners = new Set<(event: { method: string; params: unknown }) => void>()
   const session: CdpSession = {
     sessionId: 'page',
-    on(listener) {
-      listeners.add(listener as never)
-      return () => listeners.delete(listener as never)
-    },
+    on: () => () => {},
     async send(method, params) {
-      sent.push({ method, params })
-      if (method === 'Page.getFrameTree')
-        return { frameTree: { frame: { id: mainFrameId } } } as never
-      if (method === 'Page.addScriptToEvaluateOnNewDocument')
+      sent.push({ method, params: params as never })
+      if (method === 'Page.addScriptToEvaluateOnNewDocument') {
         return { identifier: `script-${sent.length}` } as never
+      }
       return {} as never
     },
   }
-  const emit = (method: string, params: unknown) => {
-    for (const listener of [...listeners]) listener({ method, params })
-  }
-  return { session, sent, emit }
+  return { session, sent }
 }
 
 test('each capture registers the install script in a world and a hook of its own names', async () => {
@@ -212,27 +283,8 @@ test('each capture registers the install script in a world and a hook of its own
   }
 })
 
-test('the world watch follows the main frame context of its own world only', async () => {
-  const { session, emit } = recordingPage()
-  const { names, world } = await prepareTopFrame(session)
-  const created = (id: number, name: string, frameId: string) =>
-    emit('Runtime.executionContextCreated', { context: { id, name, auxData: { frameId } } })
-  created(1, 'other-world', 'main')
-  created(2, names.world, 'child')
-  assert.equal(world.current(), undefined)
-  created(3, names.world, 'main')
-  assert.equal(world.current(), 3)
-  emit('Runtime.executionContextDestroyed', { executionContextId: 99 })
-  assert.equal(world.current(), 3)
-  emit('Runtime.executionContextDestroyed', { executionContextId: 3 })
-  assert.equal(world.current(), undefined)
-  created(4, names.world, 'main')
-  emit('Runtime.executionContextsCleared', {})
-  assert.equal(world.current(), undefined)
-})
-
-test('release removes the early script once and stops the watch', async () => {
-  const { session, sent, emit } = recordingPage()
+test('release removes the early script once', async () => {
+  const { session, sent } = recordingPage()
   const prepared = await prepareTopFrame(session)
   await prepared.release()
   await prepared.release()
@@ -240,8 +292,44 @@ test('release removes the early script once and stops the watch', async () => {
     sent.filter(({ method }) => method === 'Page.removeScriptToEvaluateOnNewDocument').length,
     1,
   )
-  emit('Runtime.executionContextCreated', {
-    context: { id: 5, name: prepared.names.world, auxData: { frameId: 'main' } },
+})
+
+test('a signal that aborts while Chrome registers the script does not leave the script behind', async () => {
+  const stop = new AbortController()
+  const sent: string[] = []
+  const session: CdpSession = {
+    sessionId: 'page',
+    on: () => () => {},
+    async send(method) {
+      sent.push(method)
+      if (method === 'Page.addScriptToEvaluateOnNewDocument') {
+        stop.abort(new Error('stopped'))
+        return { identifier: 'script-1' } as never
+      }
+      return {} as never
+    },
+  }
+  await assert.rejects(prepareTopFrame(session, stop.signal), { message: 'stopped' })
+  assert.ok(sent.includes('Page.removeScriptToEvaluateOnNewDocument'))
+})
+
+test('a capture that fails after the early script was registered removes it', async () => {
+  const { session, sent } = recordingPage()
+  const tab = { page: { session } } as unknown as CaptureTab
+  await assert.rejects(captureTopFrame(tab, 'ftp://a.test/'), { code: 'INVALID_INPUT' })
+  assert.equal(
+    sent.filter(({ method }) => method === 'Page.removeScriptToEvaluateOnNewDocument').length,
+    1,
+  )
+})
+
+test('an aborted signal ends a capture with ABORTED before Chrome is asked anything', async () => {
+  const { session, sent } = recordingPage()
+  const stop = new AbortController()
+  stop.abort()
+  const tab = { page: { session } } as unknown as CaptureTab
+  await assert.rejects(captureTopFrame(tab, 'https://a.test/', { signal: stop.signal }), {
+    code: 'ABORTED',
   })
-  assert.equal(prepared.world.current(), undefined)
+  assert.deepEqual(sent, [])
 })

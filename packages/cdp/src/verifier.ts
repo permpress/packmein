@@ -34,7 +34,7 @@ interface VerifierPage {
  * Judges a skeleton with the capture's own Chrome, in an empty page of a context of its own with
  * page scripts off, so that the page that was captured never reads the file that is judged against
  * it. The page opens at the first verdict. `parseTree` runs there on text that is sent in one
- * message, so a skeleton over `maxSkeletonChars` is refused with `INVALID_INPUT`.
+ * message, so a skeleton whose message is over `maxSkeletonChars` characters is refused with `INVALID_INPUT`.
  */
 export function chromeVerifier(
   client: CdpClient,
@@ -69,17 +69,22 @@ export function chromeVerifier(
   }
 
   const parse = async (text: string, depthLimit: number): Promise<TreeDocument> => {
-    if (text.length > maxSkeletonChars) {
-      throw new PackmeinError(
+    const refuse = (size: number) =>
+      new PackmeinError(
         'INVALID_INPUT',
-        `the page's skeleton is ${text.length} characters, over the ${maxSkeletonChars} that the Chrome verifier checks in one message`,
+        `the page's skeleton makes a message of ${size} characters, over the ${maxSkeletonChars} that the Chrome verifier sends in one message (larger output needs a later step)`,
       )
-    }
+    // The cheap test first: text that is over the limit by itself is never turned into a message.
+    if (text.length > maxSkeletonChars) throw refuse(text.length)
+    const call = `(${parseTree})(${JSON.stringify(text)}, ${depthLimit})`
+    const expression = `JSON.stringify(${call})`
+    // The text is escaped once into the call and again into the command, which can quadruple a quote or a backslash.
+    const wireChars = JSON.stringify({ expression }).length
+    if (wireChars > maxSkeletonChars) throw refuse(wireChars)
     opening ??= openVerifierPage()
     const { contextId, sessionId } = await opening
-    const call = `(${parseTree})(${JSON.stringify(text)}, ${depthLimit})`
     // `matchTrees` throws on a tree of the wrong shape, so a page cannot turn this cast into a pass.
-    return (await readWalk(client.session(sessionId), contextId, `JSON.stringify(${call})`, {
+    return (await readWalk(client.session(sessionId), contextId, expression, {
       holder: HOLDER,
       signal,
     })) as TreeDocument
