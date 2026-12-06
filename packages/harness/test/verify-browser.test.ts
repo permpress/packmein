@@ -2,18 +2,14 @@ import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 import { parseTree } from '@packmein/browser'
 import { encodeUtf8, type TreeDocument, type TreeElement, type VerifyResult } from '@packmein/core'
-import {
-  type ChromeSession,
-  chromeVerify,
-  evaluateInChrome,
-  openChromeSession,
-} from '../src/in-chrome.ts'
+import { type ChromeSession, chromeVerify, evaluateInChrome } from '../src/in-chrome.ts'
 import { BROWSER_TEST, leavesNothingBehind, serving } from './offline-helpers.ts'
+import { FILE_SESSION_LIMIT_MS, openLimitedSession } from './step-limit.ts'
 import { el, fiveDocuments, pageOf, type Written, writePages } from './verify-pages.ts'
 
 let session: ChromeSession
 before(async () => {
-  session = await openChromeSession()
+  session = await openLimitedSession({ timeLimitMs: FILE_SESSION_LIMIT_MS })
 }, BROWSER_TEST)
 after(() => session.close(), BROWSER_TEST)
 
@@ -215,7 +211,7 @@ test('fifty verdicts in one session are independent and use one page', BROWSER_T
 test('parsing a hostile page runs nothing and asks for nothing', BROWSER_TEST, async () => {
   await leavesNothingBehind(async (tempRoot) => {
     const hostile = `<img src="http://remote.invalid/a.png" onerror="globalThis.ran = 1"><script>globalThis.ran = 1</script><iframe srcdoc="<script>globalThis.ran = 2</script>"></iframe><link rel=stylesheet href="http://remote.invalid/s.css">`
-    const own = await openChromeSession({ tempRoot })
+    const own = await openLimitedSession({ tempRoot })
     await own.evaluate(`(${parseTree})(${JSON.stringify(hostile)}, 8)`)
     await new Promise((done) => setTimeout(done, 500))
     assert.equal(await own.evaluate('globalThis.ran'), undefined)
@@ -229,7 +225,7 @@ test(
   async () => {
     const head = `<meta http-equiv="content-security-policy" content="require-trusted-types-for 'script'">`
     await serving({ body: '<p>x</p>', head }, async (server, url) => {
-      const own = await openChromeSession({ url, localOrigins: server.origins })
+      const own = await openLimitedSession({ url, localOrigins: server.origins })
       try {
         await assert.rejects(chromeVerify(own)(text.bytes, text.tree), /Trusted|TrustedHTML/)
       } finally {
@@ -269,7 +265,7 @@ test('a page that asks for another host fails the open call', BROWSER_TEST, asyn
   await serving({ body: '<img src="http://remote.invalid/a.png">' }, async (server, url) => {
     await leavesNothingBehind(async (tempRoot) => {
       await assert.rejects(
-        openChromeSession({ url, localOrigins: server.origins, tempRoot }),
+        openLimitedSession({ url, localOrigins: server.origins, tempRoot }),
         /asked for more than the local origins: remote.invalid:80/,
       )
     })
@@ -287,7 +283,7 @@ test(
     }
   </script>`
     await serving({ body: script }, async (server, url) => {
-      const own = await openChromeSession({ url, localOrigins: server.origins })
+      const own = await openLimitedSession({ url, localOrigins: server.origins })
       try {
         const expression = `(${parseTree})(${JSON.stringify(text.html)}, 8)`
         const fooled = (await own.evaluate(expression)) as TreeDocument
@@ -317,7 +313,7 @@ test(
   BROWSER_TEST,
   async () => {
     await serving({ body: '<p>x</p>' }, async (server, url) => {
-      const own = await openChromeSession({ url, localOrigins: server.origins })
+      const own = await openLimitedSession({ url, localOrigins: server.origins })
       try {
         await own.evaluate('setTimeout(() => location.reload(), 10)')
         await new Promise((done) => setTimeout(done, 1500))

@@ -9,7 +9,7 @@
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 import { PackmeinError, type TreeDocument, type TreeElement, type TreeNode } from '@packmein/core'
-import { type ChromeSession, chromeVerify, openChromeSession } from '../src/in-chrome.ts'
+import { type ChromeSession, chromeVerify } from '../src/in-chrome.ts'
 import { documentOf, el, frameOf, type Piece, records } from './hostile-build.ts'
 import { faultsOf, isReleased, runPage, type SeedRun, type Tamper } from './hostile-fuzz-run.ts'
 import {
@@ -27,6 +27,7 @@ import { type Outcome, readTree, runPack, skeletonOf } from './hostile-run.ts'
 import { shrink } from './hostile-shrink.ts'
 import { POISONED } from './hostile-tamper.ts'
 import { BROWSER_TEST, isBrowserFinding, scratchPages } from './offline-helpers.ts'
+import { openLimitedSession } from './step-limit.ts'
 
 const DEFAULT_SEEDS = 300
 const DEFAULT_LOADS = 16
@@ -59,7 +60,7 @@ let session: ChromeSession
 before(async () => {
   // Bun skips the browser tests, so it needs no browser.
   if (BROWSER_TEST.skip) return
-  session = await openChromeSession({ timeLimitMs: 2 * RUN_LIMIT_MS })
+  session = await openLimitedSession({ timeLimitMs: 2 * RUN_LIMIT_MS })
   console.log(`Chrome: ${await session.evaluate('navigator.userAgent')}`)
 }, BROWSER_TEST)
 after(() => session?.close(), BROWSER_TEST)
