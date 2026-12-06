@@ -23,7 +23,6 @@ Todos that can be claimed once everything in their `Depends on` is in `done/`. C
 | [B16](B16-canvas-to-image.md) | Canvas as a background image; `state-dropped` back to informational |
 | [B17](B17-source-address-cleaning.md) | Remove credentials and token parameters from addresses |
 | [B18](B18-svg-and-mathml.md) | On hold: SVG and MathML, needs an owner decision |
-| [C1a](C1a-cdp-client.md) | Chrome step: `@packmein/cdp` protocol client over a supplied connection |
 | [C1b](C1b-cdp-targets.md) | Chrome step: attach to every frame and worker; isolated contexts |
 | [C1c](C1c-cdp-request-tracking.md) | Chrome step: request table across targets |
 | [C2a](C2a-node-find-and-launch-chrome.md) | Chrome step: `@packmein/node` finds and starts Chrome over pipes |

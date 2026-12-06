@@ -5,7 +5,7 @@
 | Field | Value |
 |---|---|
 | ID | `C1a` |
-| Status | `ready` |
+| Status | `done` |
 | Plan | [packmein v1](../../plans/packmein-v1.md), sections 5.1, 6 and 9.4 (row C1a) |
 | Depends on | None |
 | ADRs | [0004](../../decisions/0004-split-packages-under-packmein-scope.md) |
@@ -47,8 +47,8 @@ This todo has no dependency: the client reads no page, so it needs neither the w
 
 ## Steps
 
-- [ ] Copy the package shape from `packages/browser` (manifest, both tsconfigs, `smoke` script). Name it `@packmein/cdp`, `private: true`.
-- [ ] Write `CdpConnection` (shape is a proposal):
+- [x] Copy the package shape from `packages/browser` (manifest, both tsconfigs, `smoke` script). Name it `@packmein/cdp`, `private: true`.
+- [x] Write `CdpConnection` (shape is a proposal):
   ```ts
   interface CdpConnection {
     send(message: string): void                       // one whole JSON message; the connection frames it
@@ -57,15 +57,15 @@ This todo has no dependency: the client reads no page, so it needs neither the w
     close(): void
   }
   ```
-- [ ] Write `CdpClient`: `send<Result>(method, params, { sessionId?, timeoutMs?, signal? })`, `on(listener)` for events with `{ method, params, sessionId? }`, `session(sessionId)` returning a `CdpSession` that fills in the id, and `closed` (an `AbortSignal` that carries the reason).
-- [ ] Ids count up per client. A reply with an unknown id is ignored and counted (`unmatchedReplies`), not fatal: Chrome may answer after a timeout.
-- [ ] A command timeout rejects only that command with `CdpError('timeout')`. Default `timeoutMs` is 30,000 (proposal). A late reply is ignored.
-- [ ] An aborted `signal` rejects the command with the signal's reason and sends nothing more. The command already sent is left to finish; Chrome has no cancel.
-- [ ] Message handling never throws out of the listener. A message that is not JSON, or not an object, closes the client with a `CdpError('protocol')` that holds the first 200 characters. This fails closed, as the harness does.
-- [ ] A message longer than `maxMessageChars` (default 96 MiB; proposal from E3) is a protocol error. The limit is a constructor option so that Browser Run's 31 MiB can be set later.
-- [ ] `close()` and `onClose` reject every pending command with the same reason, once. Sending after close rejects at once.
-- [ ] Event listeners that throw do not stop other listeners or the reader; the error goes to an `onListenerError` option (default: ignore), so a page driver bug does not look like a protocol failure.
-- [ ] Write the fake connection and the tests; update the docs.
+- [x] Write `CdpClient`: `send<Result>(method, params, { sessionId?, timeoutMs?, signal? })`, `on(listener)` for events with `{ method, params, sessionId? }`, `session(sessionId)` returning a `CdpSession` that fills in the id, and `closed` (an `AbortSignal` that carries the reason).
+- [x] Ids count up per client. A reply with an unknown id is ignored and counted (`unmatchedReplies`), not fatal: Chrome may answer after a timeout.
+- [x] A command timeout rejects only that command with `CdpError('timeout')`. Default `timeoutMs` is 30,000 (proposal). A late reply is ignored.
+- [x] An aborted `signal` rejects the command with the signal's reason and sends nothing more. The command already sent is left to finish; Chrome has no cancel.
+- [x] Message handling never throws out of the listener. A message that is not JSON, or not an object, closes the client with a `CdpError('protocol')` that holds the first 200 characters. This fails closed, as the harness does.
+- [x] A message longer than `maxMessageChars` (default 96 MiB; proposal from E3) is a protocol error. The limit is a constructor option so that Browser Run's 31 MiB can be set later.
+- [x] `close()` and `onClose` reject every pending command with the same reason, once. Sending after close rejects at once.
+- [x] Event listeners that throw do not stop other listeners or the reader; the error goes to an `onListenerError` option (default: ignore), so a page driver bug does not look like a protocol failure.
+- [x] Write the fake connection and the tests; update the docs.
 
 ## Edge cases (must be covered)
 
@@ -114,10 +114,41 @@ make ci
 
 ## Definition of done
 
-- [ ] Claimed: first commit moved this file `ready/` -> `ongoing/`
-- [ ] Follows the applicable guidelines
-- [ ] Both `/code-review` rounds run per `AGENTS.md`; findings and fixes in commit messages
-- [ ] `/write-readable-code` run if code changed; findings fixed or explained, listed in commit messages
-- [ ] Prose drafted with `/writing` and reviewed with `/writing-review`
-- [ ] `make check` and `make test` green
-- [ ] Moved `ongoing/` -> `done/` in the last work commit; plan updated; Implementation Record added
+- [x] Claimed: first commit moved this file `ready/` -> `ongoing/`
+- [x] Follows the applicable guidelines
+- [x] Both `/code-review` rounds run per `AGENTS.md`; findings and fixes in commit messages
+- [x] `/write-readable-code` run if code changed; findings fixed or explained, listed in commit messages
+- [x] Prose drafted with `/writing` and reviewed with `/writing-review`
+- [x] `make check` and `make test` green
+- [x] Moved `ongoing/` -> `done/` in the last work commit; plan updated; Implementation Record added
+
+## Implementation Record (2026-12-05)
+
+### What was built
+
+- Private package `@packmein/cdp` (version 0.0.3, depends on `@packmein/core` only). `CdpConnection` is the transport interface. `CdpClient` numbers commands, matches replies by id, delivers events, gives flat sessions, times out each command (30,000 ms), honours abort and exposes `closed`. `CdpError` has the kinds `command`, `timeout`, `protocol` and `closed`.
+- `src/reexports.ts` re-exports the core names that `node` and `cli` need, as the todo proposed. The owner decision is still open: plan section 9.4 says "built that way, awaiting the owner".
+- Tests: 41 cases in `test/client.test.ts` with `test/fake-connection.ts`, offline, passing on Node and Bun. Every row of the edge-case table has a test. Added hostile cases: a reply delivered from inside the write, a listener that sends or closes during delivery, a connection that ends or aborts inside the write, `toJSON` that sends, aborts or closes, a connection whose `close()` echoes `onClose`, ids of the wrong type, duplicate replies, and a non-text message.
+- Planted fault: matching every reply to id 1 fails the reverse-order test.
+- No changeset (D23, private package). `docs/agents/layout.md` has the package row. No new command: the package follows the existing build, typecheck and smoke scripts.
+
+### Deviations and notes
+
+- The package has no `test` script, as `packages/browser` has none; the verification command is `node --test packages/cdp/test/client.test.ts`. `pnpm --filter @packmein/cdp test` from the acceptance criteria does not exist.
+- The limit `maxMessageChars` counts characters, not bytes, and the client can refuse a message only after the transport has built it. The README and `connection.ts` say the transport must bound its own frames.
+- Chrome's error `data` field is dropped, and a message that has neither an `id` nor a `method` is ignored without a count. Both are open for C1b if a use appears.
+- A connection that fails with an `Error` rejects waiting commands with that error unwrapped, as the todo's table says.
+- The client keeps no `cause` from a JSON parse error and copies Chrome's error text, because both keep the whole message alive.
+- Waiting commands hold a timer, so unanswered commands keep Node running up to `timeoutMs`.
+
+### Reviews
+
+- Readability: read by a reviewer that was not a fresh subagent with the skill alone (it read the skill and the diff, and said so). Findings fixed in their own commit.
+- Opus first round found a synchronous-reply bug (command registered after the write), a listener that closed the client but let later listeners run, an abort listener thrown out of `closed`, and options that rejected an explicit `undefined`. Fixed in separate commits. Opus second round found an id reuse during `toJSON`, and two ways an error kept a whole message alive. Fixed, with tests.
+- Prose: drafted with the writing guidelines; the `writing-review` pass was a self-review.
+
+### Open
+
+- Owner decision on the core re-exports (the todo's first line).
+- Whether to count unknown message shapes and keep `error.data`.
+- `make ci`: green on the third queued run (script tests 57 pass; Node 1,173 pass, 0 fail; Bun 759 pass, 0 fail). The first run hung in a harness Chrome test under load (that file passes alone in 24 s) and the second timed out 49 Chrome tests at a load average above 200; neither touched `@packmein/cdp`.
