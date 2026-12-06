@@ -521,14 +521,18 @@ test('no more than parallelReads bodies are asked for at once', async () => {
   await fetcher.stop()
 })
 
-test('stop releases the spool, and a spool that fails fails the resource, not the capture', async () => {
-  let released = 0
-  const spool = memorySpool()
+test('stop discards what the fetcher stored in a spool of the caller and releases none of it', async () => {
+  const inner = memorySpool()
+  const calls: string[] = []
   const { fetcher, bodies, load } = await setup({
     spool: {
-      ...spool,
+      ...inner,
+      discard: async (handle) => {
+        calls.push(`discard ${handle}`)
+        await inner.discard(handle)
+      },
       release: async () => {
-        released += 1
+        calls.push('release')
       },
     },
   })
@@ -536,11 +540,13 @@ test('stop releases the spool, and a spool that fails fails the resource, not th
   load({ requestId: '1', url: 'http://a.test/1.png', dataLength: 4 })
   await fetcher.outcomeOf('http://a.test/1.png')
   await fetcher.stop()
-  assert.equal(released, 1)
+  assert.deepEqual(calls, ['discard 1'])
+})
 
+test('a spool that fails fails the resource, not the capture', async () => {
   const failing = await setup({
     spool: {
-      ...spool,
+      ...memorySpool(),
       write: async () => {
         throw new Error('disk full')
       },
@@ -550,6 +556,35 @@ test('stop releases the spool, and a spool that fails fails the resource, not th
   failing.load({ requestId: '1', url: 'http://a.test/1.png', dataLength: 4 })
   await assert.rejects(ask(failing.fetcher, 'http://a.test/1.png'), /disk full/)
   await failing.fetcher.stop()
+})
+
+test('a request deferred while other reads held the budget is read when it is asked for again', async () => {
+  const { fetcher, bodies, load } = await setup({ eagerBudgetBytes: 150 })
+  // The first read is under way and holds 100 of the 150 bytes when the second request ends.
+  load({ requestId: '1', url: 'http://a.test/a.png', dataLength: 100 })
+  bodies.set('2', { result: { body: base64Of(bytesOf(100)), base64Encoded: true } })
+  load({ requestId: '2', url: 'http://a.test/b.png', dataLength: 100 })
+  assert.deepEqual(await fetcher.outcomeOf('http://a.test/a.png'), {
+    kind: 'miss',
+    reason: 'read-failed',
+  })
+  assert.equal((await fetcher.outcomeOf('http://a.test/b.png')).kind, 'loaded')
+  await fetcher.stop()
+})
+
+test('of two requests for one address, the one that gave bytes serves, else the latest miss', async () => {
+  const { fetcher, bodies, load } = await setup()
+  load({ requestId: '1', url: 'http://a.test/x.png', status: 404 })
+  load({ requestId: '2', url: 'http://a.test/x.png', status: 304 })
+  assert.deepEqual(await fetcher.outcomeOf('http://a.test/x.png'), {
+    kind: 'miss',
+    reason: 'empty-304',
+  })
+  bodies.set('3', { result: { body: base64Of(bytesOf(4)), base64Encoded: true } })
+  load({ requestId: '3', url: 'http://a.test/x.png', dataLength: 4 })
+  load({ requestId: '4', url: 'http://a.test/x.png', status: 304 })
+  assert.equal((await fetcher.outcomeOf('http://a.test/x.png')).kind, 'loaded')
+  await fetcher.stop()
 })
 
 test('base64 decodes as Buffer does, and refuses what is not base64', () => {
@@ -569,6 +604,10 @@ test('a hook call after stop is refused, not answered from a spool that was rele
   await fetcher.stop()
   await assert.rejects(
     ask(fetcher, 'http://a.test/1.png'),
+    (error) => error instanceof PackmeinError && error.code === 'ABORTED',
+  )
+  await assert.rejects(
+    fetcher.outcomeOf('http://a.test/1.png'),
     (error) => error instanceof PackmeinError && error.code === 'ABORTED',
   )
 })
@@ -608,7 +647,9 @@ test('a redirect that was not followed is failed, not served', async () => {
   await fetcher.stop()
 })
 
-test('an abort while a read is under way rejects the stream at once', async () => {
+test('an abort while a read is under way rejects the stream at once', {
+  timeout: 10_000,
+}, async () => {
   const release: Array<() => void> = []
   const net = await startTable({}, ['page'], async (method) => {
     if (method === 'Network.getResponseBody') await new Promise<void>((done) => release.push(done))

@@ -78,7 +78,7 @@ Not here: child frames, closed shadow roots, the resource methods that run after
 
 ## Resource bytes
 
-`createByteFetcher({ client, table })` returns the `fetchResource` hook for the Chrome route. It reads each response with `Network.getResponseBody` when the request ends, while Chrome still holds the body, and keeps the bytes in a core `Spool` (in memory unless the caller passes one). Create it before the page loads, so that it sees every request end, and call `stop()` when the capture is over: it waits for the reads under way and releases the spool.
+`createByteFetcher({ client, table })` returns the `fetchResource` hook for the Chrome route. It reads each response with `Network.getResponseBody` when the request ends, while Chrome still holds the body, and keeps the bytes in a core `Spool` (in memory unless the caller passes one). Create it before the page loads, so that it sees every request end, and call `stop()` when the capture is over: it waits for the reads under way, then releases the spool it made, or discards only what it stored in a spool that the caller passed.
 
 The hook looks the address up in the request table by the request's final address, then by any address of its redirects, in any frame. A frame number in the hook's call is the packer's, not Chrome's, so frames are not told apart. It answers with a `resource` record and chunks of at most 256 KiB, exactly one with `last: true`. The record carries `via: 'load'`, Chrome's `mimeType` and the byte count. It carries no `sha256` and its type is not checked: the packer hashes and sniffs every resource itself (D60). `outcomeOf(url)` and `outcomeOfRecord(record)` give what the read made of a request without handing the bytes on, which the methods that run after this one start from.
 
@@ -89,7 +89,7 @@ A request ends in one of these outcomes:
 | bytes, `status: 'loaded'`                | Chrome gave the body, and it passed the checks below                                             |
 | `oversized`                              | the decoded size (the sum of `dataReceived.dataLength`) is over `resourceBytes`; nothing is read |
 | `blocked`                                | the request failed with a `blockedReason` or `ERR_BLOCKED_BY_*`                                  |
-| `failed`                                 | the request failed, or answered 400 or more                                                      |
+| `failed`                                 | the request failed, or its last answer was not a 2xx (an error page, an unfollowed redirect)     |
 | a miss, `status: 'failed'` with a reason | the read gave no bytes, and a method that runs after it may still find them                      |
 
 A miss carries one reason. `not-network` is a `data:` or `blob:` address. `not-read-type` is a document, script or fetch, which are not read. `unfinished` and `not-requested` are a request still running and an address the page never asked for. `partial-206` and `empty-304` are not read at all, because their bodies are a slice and nothing. `size-unknown` is a response that sent no data events (a cache answer), refused because its size could not be checked against the message limit. `too-large-for-load` is over 64 MiB or over what one message of the client can hold. `empty-body`, `bad-body`, `text-recoded`, `read-failed` and `session-gone` are answers that Chrome gave and the checks refused, or a read that failed. `deferred` means that the eager budget was spent.
@@ -97,7 +97,7 @@ A miss carries one reason. `not-network` is a `data:` or `blob:` address. `not-r
 - **One reply must not end the client.** A body comes back as one message, and a message over the client's limit closes the client. The read limit is therefore the smaller of `resourceBytes`, 64 MiB (E3's bodies of 97 MiB lost the connection) and what the message can hold: four characters for three bytes for base64, and six characters for one byte for text, which JSON may escape that wide. With the default message limit of 96 MiB, a binary body of up to 64 MiB and a text body of up to 16 MiB are read.
 - **Text.** Chrome gives text as characters. It is kept only when its UTF-8 bytes are as many as arrived. Chrome 158 gave Latin-1 and UTF-16 stylesheets as base64 of the bytes that were sent, so the check did not fire on them in the real-Chrome test. The unit tests cover it.
 - **Budget and concurrency.** Eager reads stop at 1 GiB of spool in total (D82; the real-page run measures it), counted before each read from the decoded size. At most four bodies are asked for at once, because the host holds each reply whole while it decodes it. The base64 decoder writes into one array of the exact size.
-- **Same address twice.** If one address was requested twice, such as a revalidation, any request that gave bytes serves. If none did, the latest one says why.
+- **Same address twice.** If one address was requested twice, such as a revalidation, any request that gave bytes serves. If none did, the latest miss says why, so that a later method can try it.
 - **Memory.** A body is held as the reply string, then as bytes, then in the spool. Until a file spool exists, a page lives in memory.
 - A 304 answer inside one document arrives as a 200 with the cached body, and is read. A 304 for a second document has an empty body and is a miss.
 

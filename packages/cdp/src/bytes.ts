@@ -27,7 +27,7 @@ export interface ByteFetcherOptions {
   table: RequestTable
   /** `limits.resourceBytes`. Default `DEFAULT_RESOURCE_BYTES`. */
   resourceBytes?: number | undefined
-  /** Where bodies wait until the hook hands them on. Default: in memory. `stop()` releases it. */
+  /** Where bodies wait until the hook hands them on. Default: in memory, released by `stop()`. A spool passed in is the caller's: `stop()` discards only what the fetcher stored in it. */
   spool?: Spool | undefined
   /** Default `DEFAULT_EAGER_BUDGET_BYTES`. */
   eagerBudgetBytes?: number | undefined
@@ -104,13 +104,9 @@ function urlOf(request: ResourceRequest): string {
   return url
 }
 
-/** The requests that `url` asks for: those that ended on it first, then those that were redirected from it. */
+/** The requests that had `url` at any step of their redirects, in the order they began. */
 function findRequests(table: RequestTable, url: string): RequestRecord[] {
-  const found = table.byUrl(url)
-  return [
-    ...found.filter((record) => record.url === url),
-    ...found.filter((record) => record.url !== url),
-  ]
+  return table.byUrl(url)
 }
 
 /**
@@ -125,6 +121,7 @@ export class ByteFetcher {
   readonly #table: RequestTable
   readonly #resourceBytes: number
   readonly #spool: Spool
+  readonly #ownsSpool: boolean
   readonly #eagerBudgetBytes: number
   readonly #limiter: Limiter
   readonly #messageChars: number
@@ -139,6 +136,7 @@ export class ByteFetcher {
     this.#client = options.client
     this.#table = options.table
     this.#resourceBytes = options.resourceBytes ?? DEFAULT_RESOURCE_BYTES
+    this.#ownsSpool = options.spool === undefined
     this.#spool = options.spool ?? memorySpool()
     this.#eagerBudgetBytes = options.eagerBudgetBytes ?? DEFAULT_EAGER_BUDGET_BYTES
     requireWholeNumber('resourceBytes', this.#resourceBytes, 1)
@@ -163,18 +161,25 @@ export class ByteFetcher {
    * Chrome's id, so the requests of every frame are searched.
    */
   async outcomeOf(url: string): Promise<ByteOutcome> {
+    this.#refuseAfterStop()
     const records = findRequests(this.#table, url)
     if (records.length === 0) {
       return { kind: 'miss', reason: isNetworkUrl(url) ? 'not-requested' : 'not-network' }
     }
     // One address may have been asked for twice, a revalidation or another frame's load. Any
-    // request that gave bytes serves, and if none did, the latest one says what happened last.
+    // request that gave bytes serves. Failing that, the latest miss is what a later method can
+    // still rescue, and only then the latest outcome of any kind.
     const outcomes = await Promise.all(records.map((record) => this.outcomeOfRecord(record)))
-    return outcomes.find((outcome) => outcome.kind === 'loaded') ?? (outcomes.at(-1) as ByteOutcome)
+    return (
+      outcomes.find((outcome) => outcome.kind === 'loaded') ??
+      outcomes.findLast((outcome) => outcome.kind === 'miss') ??
+      (outcomes.at(-1) as ByteOutcome)
+    )
   }
 
   /** What the load-time read made of one request of the table. */
-  outcomeOfRecord(record: RequestRecord): Promise<ByteOutcome> {
+  async outcomeOfRecord(record: RequestRecord): Promise<ByteOutcome> {
+    this.#refuseAfterStop()
     return this.#start(record)
   }
 
@@ -182,8 +187,23 @@ export class ByteFetcher {
   async stop(): Promise<void> {
     this.#stopListening()
     this.#stopping.abort()
-    await Promise.allSettled(this.#outcomes.values())
-    await this.#spool.release()
+    const outcomes = await Promise.allSettled(this.#outcomes.values())
+    if (this.#ownsSpool) {
+      await this.#spool.release()
+      return
+    }
+    // A spool of the caller's also holds the packer's chunks, so only what was stored here goes.
+    for (const outcome of outcomes) {
+      if (outcome.status === 'fulfilled' && outcome.value.kind === 'loaded') {
+        await this.#spool.discard(outcome.value.key)
+      }
+    }
+  }
+
+  #refuseAfterStop(): void {
+    if (this.#stopping.signal.aborted) {
+      throw new PackmeinError('ABORTED', 'the byte fetcher was stopped')
+    }
   }
 
   #start(record: RequestRecord): Promise<ByteOutcome> {
@@ -193,7 +213,16 @@ export class ByteFetcher {
     // A failure of the spool is for the caller of the hook; one that nobody asked for yet is not unhandled.
     outcome.catch(() => {})
     // The table holds 50,000 requests at most, and a pending one is not stored, so it is asked again.
-    if (record.state !== 'pending') this.#outcomes.set(record, outcome)
+    if (record.state !== 'pending') {
+      this.#outcomes.set(record, outcome)
+      // The budget frees up when other reads miss, so a deferral is not kept.
+      void outcome.then(
+        (result) => {
+          if (result.kind === 'miss' && result.reason === 'deferred') this.#outcomes.delete(record)
+        },
+        () => {},
+      )
+    }
     return outcome
   }
 
@@ -249,11 +278,10 @@ export class ByteFetcher {
     }
     const url = urlOf(request)
     checkAborted()
-    if (this.#stopping.signal.aborted) {
-      throw new PackmeinError('ABORTED', 'the byte fetcher was stopped')
-    }
+    this.#refuseAfterStop()
     const outcome = await untilAborted(this.outcomeOf(url), signal)
     checkAborted()
+    this.#refuseAfterStop()
     const header = { kind: 'resource', handle: url, url } as const
     switch (outcome.kind) {
       case 'loaded':

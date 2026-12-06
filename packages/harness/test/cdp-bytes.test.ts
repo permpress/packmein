@@ -283,9 +283,12 @@ test('an audio answer of 206 is a miss, partial-206', BROWSER_TEST, async () => 
         body: Buffer.alloc(10, 1),
       },
     }),
-    async ({ site, fetcher }) => {
+    async ({ site, fetcher, tab }) => {
       const [a] = site.origins
-      assert.deepEqual(await fetcher.outcomeOf(`${a}/a.wav`), {
+      // Chrome may follow with more range requests; the first answer is the one to look at.
+      const [first] = tab.table.byUrl(`${a}/a.wav`)
+      assert.equal(first?.status, 206)
+      assert.deepEqual(await fetcher.outcomeOfRecord(first as never), {
         kind: 'miss',
         reason: 'partial-206',
       })
@@ -335,7 +338,7 @@ test(
 )
 
 test(
-  'an image over resourceBytes is oversized and none of it is read; a larger limit hands it on',
+  'an image over resourceBytes is oversized; a larger limit hands it on',
   BROWSER_TEST,
   async () => {
     const big = pngOfSize(26 * MEBIBYTE)
@@ -348,7 +351,7 @@ test(
       const record = await recordOf(fetcher, `${a}/big.png`)
       assert.equal(record.status, 'oversized')
     })
-    // Raised so that 26 MiB is within it, and the load limit is lowered by a small client message limit.
+    // Raised so that 26 MiB is within it.
     await withCapture(
       files,
       async ({ site, fetcher }) => {
