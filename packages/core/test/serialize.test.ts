@@ -13,17 +13,14 @@ import {
   bodyHtml,
   build,
   contextFor,
-  frameInput,
   frameRecord,
   h,
-  iframeOf,
   loadedResource,
   lossCodes,
   POLICY_LITERAL,
   SCAFFOLD_HEAD,
   serializePage,
   serializeRoot,
-  withFrames,
   withShadow,
 } from './helpers.ts'
 
