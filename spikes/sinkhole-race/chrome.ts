@@ -21,10 +21,15 @@ const server = createServer((req, res) => {
 await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
 const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
 let failures = 0
+// STALL_MS: block this process's event loop for that long at a random moment of each run, as a
+// process that is busy (or starved of CPU) does while Chrome carries on.
+const stallMs = Number(process.env.STALL_MS ?? 0)
+const stallSpan = Number(process.env.STALL_SPAN_MS ?? 4000)
 for (let i = 1; i <= runs; i++) {
   const load = loadavg()[0]?.toFixed(1)
   const started = Date.now()
   let outcome = 'ok'
+  const stall = stallMs > 0 ? setTimeout(() => { const end = Date.now() + stallMs; while (Date.now() < end); }, Math.random() * stallSpan) : undefined
   try {
     if (mode === 'live') await openLivePage(`${origin}/`, [origin])
     else {
@@ -36,6 +41,7 @@ for (let i = 1; i <= runs; i++) {
     outcome = String((error as Error).message).slice(0, 200)
     failures++
   }
+  clearTimeout(stall)
   console.log(JSON.stringify({ label, mode, run: i, load, ms: Date.now() - started, outcome }))
 }
 console.log(JSON.stringify({ label, summary: true, runs, failures, load: loadavg()[0]?.toFixed(1) }))
