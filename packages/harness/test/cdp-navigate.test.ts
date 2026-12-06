@@ -352,7 +352,7 @@ test(
   async () => {
     await withSite(
       () => ({ '/page.html': html('<body>x') }),
-      async (client, site) => {
+      async (client) => {
         const tab = await openTab(client)
         for (const url of [
           'data:text/html,<p>x',
