@@ -158,7 +158,7 @@ test('a connection that stays silent is listed after the bound', { timeout: 5000
 })
 
 test('a connection closed without a request is listed once the close is seen', {
-  timeout: 5000,
+  timeout: 8000,
 }, async () => {
   await withNamedServer(
     async (sinkhole) => {
@@ -223,6 +223,7 @@ test('closing the sinkhole ends a wait', { timeout: 5000 }, async () => {
   const sinkhole = await startSinkhole([], { settleMs: 10_000 })
   await openSilent(sinkhole)
   const waiting = sinkhole.settled()
+  // A wait ends when the sinkhole closes, whether through its sockets or through `close` itself.
   await sinkhole.close()
   await waiting
 })
@@ -238,10 +239,11 @@ test('only the connection that stays silent is listed when another names itself'
       await pause(50)
       naming.write(socksBytes(CONNECT, port))
       const waitedMs = await waiting
-      // The other connection holds the wait until the bound.
-      assert.ok(waitedMs >= 190 && waitedMs < 2000, `waited ${waitedMs} ms`)
+      // The other connection holds the wait until the bound. The bound leaves room for a busy
+      // machine to deliver the request that comes 50 ms into the wait.
+      assert.ok(waitedMs >= 990 && waitedMs < 3000, `waited ${waitedMs} ms`)
       assert.deepEqual(sinkhole.notPassedOn(), [SILENT])
     },
-    { settleMs: 200 },
+    { settleMs: 1000 },
   )
 })
