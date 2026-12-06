@@ -4,8 +4,11 @@ import { type CdpClient, CdpError, type CdpSession } from './client.ts'
 export interface CaptureContext {
   readonly browserContextId: string
   /**
-   * Closes the context with its pages. Safe to call again. Resolves when Chrome has already left,
-   * so that cleanup never hides the error that ended the capture; any other failure rejects.
+   * Closes the context with its pages. Safe to call again; a failed disposal may be retried.
+   * Resolves once the client has ended, because the connection's end disposes the context
+   * (`disposeOnDetach`), so cleanup never hides the error that ended the capture. Any other
+   * failure rejects. A page that `openPage` or `createContext` could not finish opening, because
+   * of an abort, goes with the context.
    */
   dispose(): Promise<void>
 }
@@ -45,7 +48,11 @@ export async function createContext(
   return {
     browserContextId,
     dispose: () => {
-      disposing ??= dispose()
+      disposing ??= dispose().catch((error: unknown) => {
+        // A failed disposal may be tried again.
+        disposing = undefined
+        throw error
+      })
       return disposing
     },
   }

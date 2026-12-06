@@ -15,9 +15,10 @@ function connectionOf(devTools: DevTools): CdpConnection {
     for (const listener of messageListeners) listener(text)
   }
   devTools.listen((event) => deliver(event))
-  devTools.closed.addEventListener('abort', () => {
+  const announceClose = () => {
     for (const listener of closeListeners) listener(devTools.closed.reason as Error)
-  })
+  }
+  devTools.closed.addEventListener('abort', announceClose)
   return {
     send(message) {
       const { id, method, params, sessionId } = JSON.parse(message) as {
@@ -32,7 +33,11 @@ function connectionOf(devTools: DevTools): CdpConnection {
       )
     },
     onMessage: (listener) => messageListeners.push(listener),
-    onClose: (listener) => closeListeners.push(listener),
+    onClose(listener) {
+      closeListeners.push(listener)
+      // A browser that left before the client existed has already aborted the signal.
+      if (devTools.closed.aborted) listener(devTools.closed.reason as Error)
+    },
     // The sealed Chrome ends when `withIsolatedChrome` returns.
     close() {},
   }

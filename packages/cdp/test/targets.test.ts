@@ -92,8 +92,8 @@ const kinds = (tree: TargetTree) =>
 test('auto-attach starts on the capture page and never on the browser', async () => {
   const chrome = fakeChrome()
   await startTree(chrome)
-  assert.deepEqual(chrome.methods(), ['Target.setAutoAttach@page'])
-  const [command] = chrome.sent
+  assert.deepEqual(chrome.methods(), ['Inspector.enable@page', 'Target.setAutoAttach@page'])
+  const command = chrome.sent[1]
   assert.equal(command?.params?.flatten, true)
   assert.equal(command?.params?.waitForDebuggerOnStart, true)
 })
@@ -107,8 +107,9 @@ test('a frame gets auto-attach, then its setup, then the resume, in that order',
   })
   chrome.attach('page', 'frame-1', 'iframe')
   await tree.settled()
-  assert.deepEqual(chrome.methods().slice(1), [
+  assert.deepEqual(chrome.methods().slice(2), [
     'Target.setAutoAttach@frame-1',
+    'Inspector.enable@frame-1',
     'Page.enable@frame-1',
     'Runtime.runIfWaitingForDebugger@frame-1',
   ])
@@ -216,7 +217,7 @@ test('events of a session outside the tree are ignored', async () => {
   chrome.emit('Target.attachedToTarget', { sessionId: 'x' }, undefined)
   await tree.settled()
   assert.deepEqual(kinds(tree), ['page:page'])
-  assert.equal(chrome.sent.length, 1)
+  assert.equal(chrome.sent.length, 2)
 })
 
 test('an attach event with missing fields is ignored', async () => {
@@ -248,6 +249,77 @@ test('a crash marks the target and rejects its commands', async () => {
   assert.equal(frame.crashed, true)
   await assert.rejects(frame.session.send('Runtime.evaluate'), { kind: 'detached' })
   assert.equal(tree.targets().length, 2)
+})
+
+test('every target is gone when the connection ends', async () => {
+  const chrome = fakeChrome()
+  const tree = await startTree(chrome)
+  chrome.attach('page', 'frame-1', 'iframe')
+  await tree.settled()
+  chrome.connection.end(new Error('Chrome left'))
+  assert.deepEqual(
+    tree.targets().map(({ gone }) => gone.aborted),
+    [true, true],
+  )
+})
+
+test('children of a target that detached first are gone too', async () => {
+  const chrome = fakeChrome()
+  const tree = await startTree(chrome)
+  chrome.attach('page', 'b', 'iframe')
+  chrome.attach('b', 'a2', 'iframe')
+  await tree.settled()
+  const inner = tree.targets()[2] as Target
+  chrome.emit('Target.detachedFromTarget', { sessionId: 'b' }, 'page')
+  assert.ok(inner.gone.aborted)
+  assert.deepEqual(kinds(tree), ['page:page'])
+})
+
+test('the capture page is gone when the browser says it detached', async () => {
+  const chrome = fakeChrome()
+  const tree = await startTree(chrome)
+  const root = tree.targets()[0] as Target
+  chrome.emit('Target.targetInfoChanged', {
+    targetInfo: { targetId: 't-page', url: 'http://a.test/' },
+  })
+  assert.equal(root.url, 'http://a.test/')
+  chrome.emit('Target.detachedFromTarget', { sessionId: 'page' })
+  assert.ok(root.gone.aborted)
+})
+
+test('a session announced twice is set up once', async () => {
+  const chrome = fakeChrome()
+  const setUp: string[] = []
+  const tree = await startTree(chrome, async (target) => {
+    setUp.push(target.sessionId)
+  })
+  chrome.attach('page', 'f', 'iframe')
+  chrome.attach('page', 'f', 'iframe')
+  await tree.settled()
+  assert.deepEqual(setUp, ['f'])
+  assert.equal(tree.targets().length, 2)
+})
+
+test('a target still in setup is not resumed once another setup has failed', async () => {
+  const chrome = fakeChrome()
+  const tree = await startTree(chrome, async (target) => {
+    if (target.sessionId === 'bad') throw new Error('setup broke')
+    await target.session.send('Page.enable')
+  })
+  chrome.hold('Page.enable')
+  chrome.attach('page', 'slow', 'iframe')
+  chrome.attach('page', 'bad', 'iframe')
+  await new Promise((resolve) => setImmediate(resolve))
+  chrome.release()
+  await assert.rejects(tree.settled(), /setup broke/)
+  assert.ok(!chrome.methods().includes('Runtime.runIfWaitingForDebugger@slow'))
+})
+
+test('a limit that is not a whole number is refused', async () => {
+  await assert.rejects(
+    startTree(fakeChrome(), async () => {}, 0),
+    { code: 'INVALID_INPUT' },
+  )
 })
 
 test('a changed address is recorded', async () => {

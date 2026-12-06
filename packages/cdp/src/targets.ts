@@ -158,13 +158,22 @@ export class TargetTree {
   readonly #admitting = new Set<Promise<void>>()
   readonly #failure = new AbortController()
   readonly #stopListening: () => void
+  #stopped = false
+  readonly #rootSessionId: string
 
   private constructor(client: CdpClient, page: TrackedTarget, options: TargetTreeOptions) {
     this.#client = client
     this.#onTarget = options.onTarget
-    this.#maxTargets = options.maxTargets ?? DEFAULT_MAX_TARGETS
+    const maxTargets = options.maxTargets ?? DEFAULT_MAX_TARGETS
+    if (!Number.isInteger(maxTargets) || maxTargets < 1) {
+      throw new PackmeinError('INVALID_INPUT', 'maxTargets must be a whole number of 1 or more')
+    }
+    this.#maxTargets = maxTargets
     this.#targets.set(page.sessionId, page)
+    this.#rootSessionId = page.sessionId
     this.#stopListening = client.on((event) => this.#handle(event))
+    // The browser's end takes every session with it, and no `detachedFromTarget` follows.
+    client.closed.addEventListener('abort', () => this.#endAll(), { once: true })
   }
 
   /**
@@ -186,6 +195,7 @@ export class TargetTree {
     })
     const tree = new TargetTree(client, root, options)
     try {
+      await page.session.send('Inspector.enable')
       await page.session.send('Target.setAutoAttach', AUTO_ATTACH)
     } catch (error) {
       tree.stop()
@@ -220,11 +230,15 @@ export class TargetTree {
 
   /** Stops listening. Targets stay attached until their context is disposed. */
   stop(): void {
+    this.#stopped = true
     this.#stopListening()
   }
 
   #handle({ method, params, sessionId }: CdpEvent): void {
-    if (sessionId === undefined) return
+    if (sessionId === undefined) {
+      this.#browserEvent(method, params)
+      return
+    }
     const owner = this.#targets.get(sessionId)
     if (owner === undefined) return
     switch (method) {
@@ -251,10 +265,22 @@ export class TargetTree {
     }
   }
 
+  /** Chrome tells of the capture's own page on the browser's session, with no session id. */
+  #browserEvent(method: string, params: unknown): void {
+    if (
+      method === 'Target.detachedFromTarget' &&
+      record(params).sessionId === this.#rootSessionId
+    ) {
+      this.#detached(this.#rootSessionId)
+    } else if (method === 'Target.targetInfoChanged') {
+      this.#infoChanged(record(record(params).targetInfo))
+    }
+  }
+
   #attached(parent: TrackedTarget, params: unknown): void {
     const attached = readAttached(params)
     // A target that attached after the capture failed stays paused until its context is disposed.
-    if (attached === undefined || this.#failure.signal.aborted) return
+    if (attached === undefined || this.#halted() || this.#targets.has(attached.sessionId)) return
     if (this.#targets.size >= this.#maxTargets) {
       this.#fail(
         new PackmeinError(
@@ -271,6 +297,8 @@ export class TargetTree {
       type: attached.type,
       parentSessionId: parent.sessionId,
     })
+    // A frame that moved to its own process is a target now, not a frame of its parent's.
+    this.#localFrames.delete(attached.targetId)
     // Registered before anything is sent: events of its own children can follow at once.
     this.#targets.set(target.sessionId, target)
     const work = this.#admit(target)
@@ -282,8 +310,14 @@ export class TargetTree {
     try {
       if (target.kind === 'frame' || target.kind === 'worker') {
         await target.session.send('Target.setAutoAttach', AUTO_ATTACH)
+        // Chrome tells of a crash only to a session that has enabled this domain, which a
+        // worker's session does not have.
+        if (target.kind === 'frame') await target.session.send('Inspector.enable')
+        if (this.#halted()) return
         await this.#onTarget(target)
       }
+      // A capture that has failed leaves what is still waiting paused.
+      if (this.#halted()) return
       await target.session.send('Runtime.runIfWaitingForDebugger')
     } catch (error) {
       // A target that went away while it was set up has nothing left to protect; the capture goes on.
@@ -296,6 +330,11 @@ export class TargetTree {
     if (target === undefined) return
     this.#targets.delete(target.sessionId)
     target.markGone('detached')
+    // Chrome may detach a parent before its children, and then the children's own events come on
+    // a session that is no longer listed.
+    for (const child of [...this.#targets.values()]) {
+      if (child.parentSessionId === target.sessionId) this.#detached(child.sessionId)
+    }
     for (const [frameId, frame] of this.#localFrames) {
       if (frame.sessionId === target.sessionId) this.#localFrames.delete(frameId)
     }
@@ -333,6 +372,14 @@ export class TargetTree {
   #isTargetId(id: string): boolean {
     for (const target of this.#targets.values()) if (target.targetId === id) return true
     return false
+  }
+
+  #halted(): boolean {
+    return this.#stopped || this.#failure.signal.aborted
+  }
+
+  #endAll(): void {
+    for (const target of this.#targets.values()) target.markGone('went with the connection')
   }
 
   #fail(error: unknown): void {

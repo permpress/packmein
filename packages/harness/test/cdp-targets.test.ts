@@ -8,10 +8,12 @@ import { BROWSER_TEST, serving } from './offline-helpers.ts'
 
 const FLAG_SCRIPT = 'window.__setUpBy = "setup"'
 // Runs as the page's own first script, and writes down what the setup left behind.
-const READ_FLAG = '<script>document.title = String(window.__setUpBy)</script>'
+const READ_FLAG = '<script>document.title = "flag:" + window.__setUpBy</script>'
 
 /** Runs the way a capture does: enable the page domain, plant the flag, add nothing else. */
 async function plantFlag(target: Target): Promise<void> {
+  // A slow setup: a target that Chrome let run early would load its document first.
+  await sleep(300)
   await target.session.send('Page.enable')
   await target.session.send('Page.addScriptToEvaluateOnNewDocument', { source: FLAG_SCRIPT })
 }
@@ -91,9 +93,10 @@ test('a script in the innermost frame sees the flag that setup planted', BROWSER
         assert.ok(inner, 'no target for the inner frame')
         await until(
           'the inner document',
-          async () => (await evaluate(inner, 'document.title')) !== 'unset',
+          async () =>
+            (await evaluate(inner, 'document.title'))?.toString().startsWith('flag:') === true,
         )
-        assert.equal(await evaluate(inner, 'document.title'), 'setup')
+        assert.equal(await evaluate(inner, 'document.title'), 'flag:setup')
       })
     },
   )
@@ -121,6 +124,9 @@ test('a dedicated worker is attached, set up and marked as a worker', BROWSER_TE
         assert.equal(worker?.type, 'worker')
         assert.ok(worker?.url.endsWith('/scratch/worker.js'))
         assert.deepEqual(commands, ['setup of the worker'])
+        assert.equal(worker?.parentSessionId, tree.targets()[0]?.sessionId)
+        // Resumed: a worker still waiting for the debugger answers nothing.
+        assert.equal(await evaluate(worker as Target, '1 + 1'), 2)
       })
     },
   )
@@ -147,9 +153,12 @@ test(
             assert.equal(frame?.kind, 'frame')
             await until(
               'the document',
-              async () => (await evaluate(frame as Target, 'document.title')) !== 'unset',
+              async () =>
+                (await evaluate(frame as Target, 'document.title'))
+                  ?.toString()
+                  .startsWith('flag:') === true,
             )
-            assert.equal(await evaluate(frame as Target, 'document.title'), 'setup')
+            assert.equal(await evaluate(frame as Target, 'document.title'), 'flag:setup')
           },
           { isolateSandboxedIframes: true },
         )
@@ -189,24 +198,14 @@ test('the context holds no cookie after it is disposed', BROWSER_TEST, async () 
       await page.session.send('Page.navigate', { url })
       await page.session.send('Network.enable')
       await page.session.send('Network.setCookie', { name: 'a', value: 'b', url })
-      const own = await page.session.send<{ cookies: unknown[] }>('Network.getCookies', {
-        urls: [url],
-      })
-      assert.equal(own.cookies.length, 1)
+      const cookiesOf = (browserContextId: string | undefined) =>
+        client.send<{ cookies: unknown[] }>('Storage.getCookies', { browserContextId })
+      assert.equal((await cookiesOf(first.browserContextId)).cookies.length, 1)
       await first.dispose()
       await first.dispose()
-      await assert.rejects(
-        client.send('Storage.getCookies', { browserContextId: first.browserContextId }),
-        /context/i,
-      )
-      const second = await createContext(client)
-      const fresh = await openPage(client, second)
-      await fresh.session.send('Network.enable')
-      const after = await fresh.session.send<{ cookies: unknown[] }>('Network.getCookies', {
-        urls: [url],
-      })
-      assert.deepEqual(after.cookies, [])
-      await second.dispose()
+      // The context is gone, and nothing of it reached the browser's default context.
+      await assert.rejects(cookiesOf(first.browserContextId), /context/i)
+      assert.deepEqual((await cookiesOf(undefined)).cookies, [])
     })
   })
 })
@@ -222,11 +221,9 @@ test('a popup and a shared worker are not attached through the page', BROWSER_TE
     },
     async (server, url) => {
       await withCdpClient(server.origins, async (client) => {
-        const setUp: string[] = []
-        const { page, tree } = await startCapture(client, async (target) => {
-          setUp.push(target.kind)
-        })
+        const { page, tree } = await startCapture(client, async () => {})
         await page.session.send('Page.navigate', { url })
+        await sleep(500)
         await page.session.send('Runtime.evaluate', {
           expression: 'window.open("popup.html")',
           userGesture: true,
@@ -248,7 +245,6 @@ test('a popup and a shared worker are not attached through the page', BROWSER_TE
           tree.targets().map(({ kind }) => kind),
           ['page'],
         )
-        assert.deepEqual(setUp, [])
         assert.equal(await evaluate(tree.targets()[0] as Target, '1 + 1'), 2)
       })
     },
@@ -263,9 +259,7 @@ test('a crashed frame is marked and rejects its commands', BROWSER_TEST, async (
     },
     async (server, url) => {
       await withCdpClient(server.origins, async (client) => {
-        const { page, tree } = await startCapture(client, async (target) => {
-          await target.session.send('Inspector.enable')
-        })
+        const { page, tree } = await startCapture(client, async () => {})
         await page.session.send('Page.navigate', { url })
         await until('the frame', () => tree.targets().length === 2)
         await tree.settled()
@@ -276,20 +270,22 @@ test('a crashed frame is marked and rejects its commands', BROWSER_TEST, async (
         await assert.rejects(frame.session.send('Runtime.evaluate', { expression: '1' }), {
           kind: 'detached',
         })
+        // The capture goes on: its page still answers.
+        assert.equal(await evaluate(tree.targets()[0] as Target, '1 + 1'), 2)
       })
     },
   )
 })
 
 /** The addresses that any attached session reports a request for, by `Network.requestWillBeSent`. */
-function watchRequests(client: CdpClient): string[] {
-  const urls: string[] = []
-  client.on(({ method, params }) => {
+function watchRequests(client: CdpClient): Array<{ url: string; sessionId: string | undefined }> {
+  const requests: Array<{ url: string; sessionId: string | undefined }> = []
+  client.on(({ method, params, sessionId }) => {
     if (method === 'Network.requestWillBeSent') {
-      urls.push((params as { request: { url: string } }).request.url)
+      requests.push({ url: (params as { request: { url: string } }).request.url, sessionId })
     }
   })
-  return urls
+  return requests
 }
 
 // Whether Chrome isolates sandboxed frames or not, the capture sees the frame's request: through
@@ -315,10 +311,13 @@ for (const isolateSandboxedIframes of [false, true]) {
               await page.session.send('Network.enable')
               await page.session.send('Page.navigate', { url })
               await until('the image request', () =>
-                requested.some((at) => at.endsWith('/pixel.png')),
+                requested.some(({ url: at }) => at.endsWith('/pixel.png')),
               )
               await tree.settled()
               assert.equal(tree.targets().length, isolateSandboxedIframes ? 2 : 1)
+              const seenBy = requested.find(({ url: at }) => at.endsWith('/pixel.png'))?.sessionId
+              const [root, frame] = tree.targets()
+              assert.equal(seenBy, (isolateSandboxedIframes ? frame : root)?.sessionId)
             },
             { isolateSandboxedIframes },
           )
@@ -338,13 +337,42 @@ test('two captures in two contexts do not see each other', BROWSER_TEST, async (
       await withCdpClient(server.origins, async (client) => {
         const first = await startCapture(client, plantFlag)
         const second = await startCapture(client, plantFlag)
-        await first.page.session.send('Page.navigate', { url })
-        await until('the frame', () => first.tree.targets().length === 2)
-        await sleep(500)
-        assert.equal(second.tree.targets().length, 1)
-        await first.context.dispose()
-        await second.context.dispose()
+        try {
+          await first.page.session.send('Page.navigate', { url })
+          await second.page.session.send('Page.navigate', { url })
+          for (const { tree } of [first, second]) {
+            await until('the frame', () => tree.targets().length === 2)
+            await tree.settled()
+          }
+          const own = (capture: typeof first) => capture.tree.targets()
+          assert.equal(own(first)[1]?.parentSessionId, first.page.session.sessionId)
+          assert.equal(own(second)[1]?.parentSessionId, second.page.session.sessionId)
+          const firstIds = new Set(own(first).map(({ targetId }) => targetId))
+          assert.ok(own(second).every(({ targetId }) => !firstIds.has(targetId)))
+        } finally {
+          await first.context.dispose()
+          await second.context.dispose()
+        }
       })
     },
   )
+})
+
+test('every target is gone when the sealed Chrome closes', BROWSER_TEST, async () => {
+  const server = await startFixtureServer()
+  try {
+    let tree: TargetTree | undefined
+    await withCdpClient(server.origins, async (client) => {
+      const capture = await startCapture(client, plantFlag)
+      tree = capture.tree
+      await capture.page.session.send('Page.navigate', {
+        url: `${server.origins[0]}/frames/page.html`,
+      })
+      await until('the frames', () => capture.tree.targets().length === 3)
+    })
+    assert.ok(tree)
+    await until('the end', () => tree?.targets().every(({ gone }) => gone.aborted) === true)
+  } finally {
+    await server.close()
+  }
 })

@@ -14,7 +14,7 @@ const COMMAND_MESSAGE_CHARS = 1000
 
 /**
  * `command`: Chrome answered with an error. `timeout`: no answer in time. `protocol`: the other
- * side broke the rules, so the client closed. `closed`: the client or the connection ended.
+ * side broke the rules, so the client closed, or answered one command with something unusable. `closed`: the client or the connection ended.
  * `detached`: one target's session ended while the connection went on.
  */
 export type CdpErrorKind = 'command' | 'timeout' | 'protocol' | 'closed' | 'detached'
