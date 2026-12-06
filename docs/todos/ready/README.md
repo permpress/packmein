@@ -51,4 +51,5 @@ Todos that can be claimed once everything in their `Depends on` is in `done/`. C
 | [C12](C12-fixtures-on-node-and-bun.md) | Chrome step gate: fixtures on Node 24, Node 26 and Bun |
 | [C13](C13-stated-page-sizes.md) | Chrome step gate: stated page sizes verified in Chrome |
 | [C14](C14-chrome-step-gate.md) | Chrome step gate: dated evidence, real pages (needs the owner's yes) |
+| [C2d](C2d-endpoint-requires-browser-path.md) | Chrome step: a supplied endpoint must use a `/devtools/browser/` path (D99) |
 | [C2c](C2c-node-launcher-follow-ups.md) | Launcher follow-ups: write backpressure and a piece cap, the next Chrome candidate, a deliberate close (D92). Sequenced after C14; ready to claim |

@@ -147,7 +147,7 @@ make ci
 
 ### Open
 
-1. Measure Bun's message ceiling above 40 MiB (C12).
-2. Should `connectEndpoint` insist on a `/devtools/browser/` path when the host is loopback? It accepts any path now.
-3. Should a server that never answers the close be handled by a socket built on `node:net` and `tls`, which can be destroyed?
+1. Measure Bun's message ceiling above 40 MiB (C12). Decided 2026-12-06 (D101, 'Measure it in C12 (Recommended)'): C12 has the step.
+2. Should `connectEndpoint` insist on a `/devtools/browser/` path when the host is loopback? It accepts any path now. Decided 2026-12-06 (D99, 'Require the browser path (Recommended)'): [C2d](../ready/C2d-endpoint-requires-browser-path.md) does it.
+3. Should a server that never answers the close be handled by a socket built on `node:net` and `tls`, which can be destroyed? Decided 2026-12-06 (D100, 'Not now, document it (Recommended)'): no; the built-in `WebSocket` stays, `close()` waits 2 s, the README says so, and a real run that hits it reopens the question.
 4. `make ci`: green on the first queued run, 2026-12-06: script tests 57 pass; Node 1,359 pass, 0 fail; Bun 932 pass, 427 skipped (the Chrome files run on Node only, except the three that start Chrome on both), 0 fail.
