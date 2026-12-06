@@ -28,7 +28,7 @@ Make `connectEndpoint` refuse a WebSocket address whose path is not `/devtools/b
 
 **In scope:** the path check for `ws:` on a loopback host and for `wss:`, its error, tests and the README note.
 
-**Out of scope:** hosted browsers whose address has another shape (the Workers step gives them their own route, and `wss:` is checked here only for the same path form, which a hosted Chrome that exposes the protocol also uses; if one does not, the Workers step changes the rule on purpose); the close wait (D100); credentials in the address (C2b already hides them).
+**Out of scope:** hosted browsers whose address has another shape (the Workers step gives them their own route); the close wait (D100); credentials in the address (C2b already hides them).
 
 ## Target files
 
