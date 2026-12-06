@@ -12,6 +12,7 @@ const page = `<!doctype html><meta charset=utf-8><title>clean</title><link rel=s
 <img src=/i.svg width=20 height=20><script src=/a.js></script><body><h1>Clean</h1><p>Text.</p>
 <a href="/other">other</a>`
 const server = createServer((req, res) => {
+  if (process.env.LOG_REQUESTS) console.log(JSON.stringify({ at: Date.now(), request: req.url, socket: req.socket.remotePort }))
   const type = req.url?.endsWith('.css') ? 'text/css' : req.url?.endsWith('.js') ? 'text/javascript'
     : req.url?.endsWith('.svg') ? 'image/svg+xml' : 'text/html'
   res.setHeader('content-type', type)

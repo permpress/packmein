@@ -6,7 +6,7 @@ import type { TreeDocument, Verifier } from '@packmein/core'
 import { type DevTools, withCleanUp, withIsolatedChrome } from './chrome.ts'
 import { attachNewPage, pageFailure, TIME_LIMIT_MS } from './open-offline.ts'
 import { fallQuiet, unlessAborted } from './quiet.ts'
-import { type Sinkhole, startSinkhole } from './sinkhole.ts'
+import { SETTLE_BOUND_MS, SETTLE_VARIANT, type Sinkhole, startSinkhole } from './sinkhole.ts'
 
 /** A script that Chrome runs at the start of every document, before the page's own scripts. */
 interface EarlyScript {
@@ -94,7 +94,8 @@ interface Evaluated {
   exceptionDetails?: { text: string; exception?: { description?: string } }
 }
 
-function refusedConnections(sinkhole: Sinkhole, strict = false): Error | undefined {
+async function refusedConnections(sinkhole: Sinkhole, strict = false): Promise<Error | undefined> {
+  if (SETTLE_VARIANT) await sinkhole.settled(SETTLE_BOUND_MS)
   const refused = sinkhole.notPassedOn({ strict })
   if (refused.length === 0) return undefined
   return new Error(`the page asked for more than the local origins: ${refused.join(', ')}`)
@@ -229,7 +230,7 @@ export async function openChromeSession(options: InChromeOptions = {}): Promise<
     await unlessAborted(lost, devTools.send('Page.enable', {}, sessionId))
     const worldContext = await prepareEarlyScripts(devTools, sessionId, lost, options)
     if (url !== 'about:blank') await navigate(devTools, sessionId, sinkhole, url, lost)
-    const refusedAtOpen = refusedConnections(sinkhole)
+    const refusedAtOpen = await refusedConnections(sinkhole)
     if (refusedAtOpen) throw refusedAtOpen
     const { frameTree } = await unlessAborted(
       lost,
@@ -257,7 +258,7 @@ export async function openChromeSession(options: InChromeOptions = {}): Promise<
     const evaluating = async (expression: string, contextId?: number) => {
       const value = await evaluateIn(devTools, sessionId, lost, expression, contextId)
       // A verdict is not released after a request that the sinkhole refused.
-      const refused = refusedConnections(sinkhole)
+      const refused = await refusedConnections(sinkhole)
       if (refused) throw refused
       return value
     }
@@ -284,7 +285,7 @@ export async function openChromeSession(options: InChromeOptions = {}): Promise<
       },
     })
     await unlessAborted(lost, closing.promise)
-    const refusedLater = refusedConnections(sinkhole, true)
+    const refusedLater = await refusedConnections(sinkhole, true)
     if (refusedLater) throw refusedLater
   }).finally(() => sinkhole.close())
   // Nothing else waits on `ended` until the caller closes, and a failure then must not go unhandled.

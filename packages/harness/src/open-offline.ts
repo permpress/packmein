@@ -24,7 +24,7 @@ import {
   scanFile,
   shortAddress,
 } from './scan.ts'
-import { startSinkhole } from './sinkhole.ts'
+import { SETTLE_BOUND_MS, SETTLE_VARIANT, startSinkhole } from './sinkhole.ts'
 
 // A first start of Chrome on a busy machine has taken 17 seconds.
 export const TIME_LIMIT_MS = 60_000
@@ -578,9 +578,12 @@ export async function watchIsolated(
     const chromeOptions = { proxyPort: sinkhole.port, timeLimitMs, tempRoot }
     const page = await withIsolatedChrome(chromeOptions, (devTools) => {
       if (listen) devTools.listen(listen)
-      return watchPage(devTools, url, sinkhole.arrivals, { readResources, readPixels })
+      const report = await watchPage(devTools, url, sinkhole.arrivals, { readResources, readPixels })
+      // SPIKE: let a connection that is still in its handshake finish before the browser is killed.
+      if (SETTLE_VARIANT) await sinkhole.settled(SETTLE_BOUND_MS)
+      return report
     })
-    return { page, notPassedOn: sinkhole.notPassedOn() }
+    return { page, notPassedOn: sinkhole.notPassedOn({ strict: true }) }
   } finally {
     await sinkhole.close()
   }

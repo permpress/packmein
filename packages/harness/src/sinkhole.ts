@@ -7,6 +7,10 @@ import { type AddressInfo, connect, createServer, type Socket } from 'node:net'
 // SPIKE E14: timing log and fix variant, switched by environment variables.
 const LOG = process.env.SINKHOLE_LOG
 const FIX = process.env.SINKHOLE_VARIANT === 'fix'
+const SETTLE = process.env.SINKHOLE_VARIANT === 'settle'
+const SETTLE_MS = Number(process.env.SINKHOLE_SETTLE_MS ?? 5000)
+export const SETTLE_VARIANT = SETTLE
+export const SETTLE_BOUND_MS = SETTLE_MS
 const GRACE_MS = Number(process.env.SINKHOLE_GRACE_MS ?? 1000)
 const log = (entry: object) => {
   if (LOG) appendFileSync(LOG, `${JSON.stringify({ at: Date.now(), pid: process.pid, ...entry })}\n`)
@@ -30,6 +34,8 @@ export interface Sinkhole {
   notPassedOn(options?: { strict?: boolean }): string[]
   /** How many connections have arrived so far, those passed on included; it never falls. */
   arrivals(): number
+  /** SPIKE: resolves once no open connection is silent, or after `maxMs`. */
+  settled(maxMs: number): Promise<void>
   close(): Promise<void>
 }
 
@@ -118,6 +124,7 @@ export async function startSinkhole(localOrigins: readonly string[] = []): Promi
   let arrived = 0
   const arrivedAt = new Map<number, number>()
   const named = new Set<number>()
+  const silentOpen = new Set<number>()
   const openSockets = new Set<Socket>()
   const server = createServer((socket) => {
     arrived += 1
@@ -125,6 +132,8 @@ export async function startSinkhole(localOrigins: readonly string[] = []): Promi
     // Counted on arrival, so a connection that never names a destination is not lost.
     notPassedOn.set(connection, 'a connection that named no destination')
     arrivedAt.set(connection, Date.now())
+    silentOpen.add(connection)
+    socket.on('close', () => silentOpen.delete(connection))
     log({ event: 'arrive', connection })
     openSockets.add(socket)
     socket.on('close', () => openSockets.delete(socket))
@@ -135,6 +144,7 @@ export async function startSinkhole(localOrigins: readonly string[] = []): Promi
     if (DELAY > 0) { socket.pause(); setTimeout(() => socket.resume(), DELAY) }
     readRequest(socket, ({ command, destination, early }) => {
       named.add(connection)
+      silentOpen.delete(connection)
       log({ event: 'request', connection, destination, waitedMs: Date.now() - (arrivedAt.get(connection) ?? 0) })
       const port = command === CONNECT ? passedPorts.get(destination) : undefined
       if (port === undefined) {
@@ -164,6 +174,10 @@ export async function startSinkhole(localOrigins: readonly string[] = []): Promi
       return listed.map(([, text]) => text)
     },
     arrivals: () => arrived,
+    settled: async (maxMs) => {
+      const deadline = Date.now() + maxMs
+      while (silentOpen.size > 0 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10))
+    },
     close: () =>
       new Promise((resolve) => {
         server.close(() => resolve())
