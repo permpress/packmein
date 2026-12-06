@@ -12,7 +12,9 @@
 | Size | S (planned 150 lines with tests) |
 | PR | — |
 
-> **C8a result (2026-12-05), recommended, awaiting owner:** a per-context proxy set with `Target.createBrowserContext({ proxyServer, proxyBypassList })` worked on a Chrome that the spike did not set a proxy flag on, for every case but WebRTC UDP, with the harness's other flags set and plain `http:` only; a Chrome without those flags was not tested. It needs a proxy that the supplied Chrome can reach, and a WebRTC fix the caller controls. Without a reachable proxy the endpoint route should say `UNSUPPORTED_OPTION` for `allowPrivateNetwork: false`. See the [C8a result](../../research/capture-engine/egress-policy.md).
+> **Decided 2026-12-05 (D36, D49).** A supplied Chrome may be captured only through a per-context proxy that it can reach, with a WebRTC fix that the caller controls (D36); otherwise `allowPrivateNetwork: false` raises `UNSUPPORTED_OPTION`. The message limit is counted in bytes and enforced by the transport (D49): `websocketConnection` takes `maxMessageBytes` and closes the socket with `message-too-large` when a message passes it, as early as the runtime lets it (the byte length of a text frame, measured before the message goes to the client). The client keeps `maxMessageChars` as a backstop.
+>
+> **C8a result (2026-12-05), accepted by the owner (D36):** a per-context proxy set with `Target.createBrowserContext({ proxyServer, proxyBypassList })` worked on a Chrome that the spike did not set a proxy flag on, for every case but WebRTC UDP, with the harness's other flags set and plain `http:` only; a Chrome without those flags was not tested. It needs a proxy that the supplied Chrome can reach, and a WebRTC fix the caller controls. Without a reachable proxy the endpoint route says `UNSUPPORTED_OPTION` for `allowPrivateNetwork: false`. See the [C8a result](../../research/capture-engine/egress-policy.md).
 
 ## Goal
 
@@ -47,6 +49,7 @@ Support `--endpoint ws://...`: the capture drives a Chrome that the caller alrea
 - [ ] `websocketConnection(socket)`: adapt the built-in `WebSocket` to `CdpConnection`. Text frames only; a binary frame is a protocol error. A close code of 1006 is reported with the note that a message may have been too large.
 - [ ] `connectEndpoint`: connect within `connectMs` (default 10,000), call `Browser.getVersion`, apply the same version floor as C2a (`NO_BROWSER` below it), and return. A refused connection, a wrong URL or a server that is not Chrome is `NO_BROWSER` naming the origin.
 - [ ] `close()` closes the socket only. The caller's context disposal (C1b) already removed what the capture made. It never sends `Browser.close`.
+- [ ] Byte limit (D49): `websocketConnection(socket, { maxMessageBytes })` measures each text frame with `Buffer.byteLength` (or a `TextEncoder`) before delivering it. A frame over the limit closes the socket and reports `message-too-large`; its text is not delivered or kept in an error. Record in the README which runtime refuses a frame before the adapter sees it (Node's `WebSocket` dropped at 129 MiB in E3; Bun is unmeasured).
 - [ ] `unsupportedForEndpoint`: `cookies: 'off'` and `cookies: { profile }` are returned by name. A cookie file works (C7b) and `isolated` works.
 - [ ] Tests: a fake WebSocket server in the test process answering `Browser.getVersion`; the real-Chrome test starts Chrome with `--remote-debugging-port=0` on loopback and reads its `DevToolsActivePort` file.
 
@@ -64,6 +67,7 @@ Support `--endpoint ws://...`: the capture drives a Chrome that the caller alrea
 | `cookies: 'off'` with an endpoint | `UNSUPPORTED_OPTION` naming `cookies: 'off'` |
 | `cookies: { profile }` with an endpoint | `UNSUPPORTED_OPTION` naming `cookies.profile` |
 | A 40 MiB message from the server | Arrives whole on Node; on Bun the result is recorded (see risks) |
+| A text frame over `maxMessageBytes` (set small in the test) | The socket closes with `message-too-large`; the text is not delivered (D49) |
 | Two captures on one endpoint at once | Two contexts; no cross-talk (C1b's test, repeated here over the socket) |
 
 ## Acceptance criteria
@@ -90,7 +94,7 @@ make ci
 ## Risks and open questions
 
 - **Bun's `WebSocket`.** Its maximum message size is unmeasured. If it is lower than Node's, the byte-retrieval chunks (8 MiB or less) still fit, but C12 must record it.
-- **Egress on a supplied Chrome.** The launcher can set a proxy on a Chrome it starts. An endpoint Chrome may be on another machine, which cannot reach a proxy on this host. C8a tests `Target.createBrowserContext` with `proxyServer`. Until C8d decides, an endpoint capture has no stated egress policy.
+- **Egress on a supplied Chrome (decided, D36).** The launcher can set a proxy on a Chrome it starts. An endpoint Chrome may be on another machine, which cannot reach a proxy on this host. C8a tested `Target.createBrowserContext` with `proxyServer`; the owner accepted it only for a proxy that the Chrome can reach and a WebRTC fix the caller controls. Without both, `allowPrivateNetwork: false` raises `UNSUPPORTED_OPTION`; C8d wires the proxy and C8c tests the refusal.
 - **A shared Chrome holds other pages.** The context isolates cookies and storage, not CPU or the user's tabs. The README says so.
 
 ## Definition of done

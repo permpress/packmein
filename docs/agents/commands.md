@@ -14,6 +14,8 @@
 | `make doctor` | Verifies Node, pnpm and Bun against the pinned versions, and that `git` and `gh` exist |
 | `make ci` | `install` + `check` + `test`: everything CI runs |
 
+Do not run two `make ci` at once; the harness suites start many Chrome processes and time out under load.
+
 `pnpm --filter @packmein/core build` emits a package's JavaScript and type declarations. `node --test` and `bun test` resolve `@packmein/*` imports to `dist/`, so on a fresh clone run `pnpm -r run build` before `make test` (`make ci` already builds in `check-code`).
 
 `pnpm --filter @packmein/browser bundle` rebuilds `packages/browser/src/generated/injected.ts`, the two scripts that a host injects into a page. Run it after any change under `packages/browser/src` that the scripts include (all but `snapshot`-only helpers), and commit the result: `test/bundle.test.ts` fails on a stale file. esbuild's install script is denied in `pnpm-workspace.yaml` (`allowBuilds`), because pnpm 12 fails the install on an unreviewed build script and esbuild runs from its `@esbuild/*` binary without it.

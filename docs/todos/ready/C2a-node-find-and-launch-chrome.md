@@ -1,6 +1,6 @@
 # C2a: Create `@packmein/node` and start a Chrome of our own over pipes
 
-> **Owner decision first.** `scripts/check-package-direction.mjs` lets `@packmein/node` import only `@packmein/cdp`. These todos assume the proposal in [C1a](../done/C1a-cdp-client.md): `cdp` re-exports the core names that `node` and `cli` need. If the owner prefers a core line in the `node` row of plan section 6, change this todo before claiming it.
+> **Decided 2026-12-05 (D39, D49).** `scripts/check-package-direction.mjs` lets `@packmein/node` import only `@packmein/cdp`, and the owner accepted that `cdp` re-exports the core names that `node` and `cli` need, as [C1a](../done/C1a-cdp-client.md) built it (D39). The message limit is counted in bytes and enforced by the transport (D49): `pipeConnection` counts the bytes of each message as the chunks arrive and closes the connection with a protocol reason once the count passes the limit, before it joins the pieces. The client's `maxMessageChars` stays as a backstop.
 
 | Field | Value |
 |---|---|
@@ -55,7 +55,7 @@ Create the private package `@packmein/node` and give it its first job. It finds 
 - [ ] After the spawn, send `Browser.getVersion` through the connection within `launchMs` (default 30,000, proposal). A browser that never answers, exits at once, or reports a major below the floor is closed and raises `NO_BROWSER` with the last 4,000 characters of its error output and the reason.
 - [ ] A browser that runs as root on Linux needs `--no-sandbox`. Do not add it. Raise `NO_BROWSER` that names this and the option `noSandbox: true`, which a caller may set on purpose. Never default it: the browser renders hostile pages.
 - [ ] `close()`: send `Browser.close`, wait up to 2 s, then kill the process group until none is left (the harness's `stop` loop, 10 s limit), then remove the profile. It is idempotent and reports a profile it could not remove.
-- [ ] `pipeConnection`: read descriptor 4 in chunks, split on NUL, join pieces per message (no repeated string concatenation: a message can be 90 MiB), write to descriptor 3 followed by NUL. `onClose` fires with Chrome's exit reason.
+- [ ] `pipeConnection`: read descriptor 4 in chunks, split on NUL, join pieces per message (no repeated string concatenation: a message can be 90 MiB), write to descriptor 3 followed by NUL. `onClose` fires with Chrome's exit reason. It takes a `maxMessageBytes` option (default 96 MiB, the number `maxMessageChars` had; D49) and counts the bytes of the pieces of the message in progress. Past the limit it drops the pieces, closes the pipe and reports the close reason `message-too-large`, so the text is never built.
 - [ ] Tests, then docs.
 
 ## Edge cases (must be covered)
@@ -72,6 +72,8 @@ Create the private package `@packmein/node` and give it its first job. It finds 
 | `close()` twice, or after Chrome crashed | No error the second time; nothing left behind |
 | The caller's process is killed | Chrome leaves when its pipes close; no profile cleanup is promised then (documented) |
 | A 90 MiB message from Chrome | Arrives whole in one `onMessage` |
+| A message of more than `maxMessageBytes` in bytes, in several chunks | The connection closes with `message-too-large` before the message is joined; no text of it reaches `onMessage` or an error (D49) |
+| A message under the byte limit whose text is over `maxMessageChars` | The client's backstop closes it as a protocol error |
 | A message split in the middle of a UTF-8 character across two chunks | Decoded correctly |
 | The environment holds `HTTPS_PROXY` or a token | Not passed to Chrome |
 | Bun | Same behaviour on the real-Chrome test |

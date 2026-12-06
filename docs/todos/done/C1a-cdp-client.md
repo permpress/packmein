@@ -1,5 +1,7 @@
 # C1a: Create `@packmein/cdp` with a protocol client over a supplied connection
 
+> **Decided 2026-12-05 (D39):** the owner accepted the re-exports as built. The note below is the question as first asked.
+>
 > **Owner decision first.** `scripts/check-package-direction.mjs` lets `@packmein/node` import only `@packmein/cdp`. This todo proposes that `cdp` re-exports the core names that `node` and `cli` need. If the owner prefers a core line in the `node` row of plan section 6, change this todo before claiming it.
 
 | Field | Value |
@@ -127,7 +129,7 @@ make ci
 ### What was built
 
 - Private package `@packmein/cdp` (version 0.0.3, depends on `@packmein/core` only). `CdpConnection` is the transport interface. `CdpClient` numbers commands, matches replies by id, delivers events, gives flat sessions, times out each command (30,000 ms), honours abort and exposes `closed`. `CdpError` has the kinds `command`, `timeout`, `protocol` and `closed`.
-- `src/reexports.ts` re-exports the core names that `node` and `cli` need, as the todo proposed. The owner decision is still open: plan section 9.4 says "built that way, awaiting the owner".
+- `src/reexports.ts` re-exports the core names that `node` and `cli` need, as the todo proposed. The owner accepted this on 2026-12-05 (D39).
 - Tests: 41 cases in `test/client.test.ts` with `test/fake-connection.ts`, offline, passing on Node and Bun. Every row of the edge-case table has a test. Added hostile cases: a reply delivered from inside the write, a listener that sends or closes during delivery, a connection that ends or aborts inside the write, `toJSON` that sends, aborts or closes, a connection whose `close()` echoes `onClose`, ids of the wrong type, duplicate replies, and a non-text message.
 - Planted fault: matching every reply to id 1 fails the reverse-order test.
 - No changeset (D23, private package). `docs/agents/layout.md` has the package row. No new command: the package follows the existing build, typecheck and smoke scripts.
@@ -135,7 +137,7 @@ make ci
 ### Deviations and notes
 
 - The package has no `test` script, as `packages/browser` has none; the verification command is `node --test packages/cdp/test/client.test.ts`. `pnpm --filter @packmein/cdp test` from the acceptance criteria does not exist.
-- The limit `maxMessageChars` counts characters, not bytes, and the client can refuse a message only after the transport has built it. The README and `connection.ts` say the transport must bound its own frames.
+- The limit `maxMessageChars` counts characters, not bytes, and the client can refuse a message only after the transport has built it. The README and `connection.ts` say the transport must bound its own frames. Decided 2026-12-05 (D49): the limit is counted in bytes and enforced by the transport ([C2a](../ready/C2a-node-find-and-launch-chrome.md), [C2b](../ready/C2b-node-connect-to-endpoint.md)); `maxMessageChars` stays as a backstop and needs no change here.
 - Chrome's error `data` field is dropped, and a message that has neither an `id` nor a `method` is ignored without a count. Both are open for C1b if a use appears.
 - A connection that fails with an `Error` rejects waiting commands with that error unwrapped, as the todo's table says.
 - The client keeps no `cause` from a JSON parse error and copies Chrome's error text, because both keep the whole message alive.
@@ -149,6 +151,6 @@ make ci
 
 ### Open
 
-- Owner decision on the core re-exports (the todo's first line).
+- Owner decision on the core re-exports (the todo's first line): decided 2026-12-05 (D39); the re-exports stay as built ([PR #61](https://github.com/permpress/packmein/pull/61)).
 - Whether to count unknown message shapes and keep `error.data`.
 - `make ci`: green on the third queued run (script tests 57 pass; Node 1,173 pass, 0 fail; Bun 759 pass, 0 fail). The first run hung in a harness Chrome test under load (that file passes alone in 24 s) and the second timed out 49 Chrome tests at a load average above 200; neither touched `@packmein/cdp`.

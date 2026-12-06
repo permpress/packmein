@@ -1,6 +1,6 @@
 # B11d: Read stylesheets from a live page into records
 
-> Research done: [E11](../done/E11-css-source-in-a-page.md) recommends the CSSOM text, as below. **Recommended, awaiting owner** ([results](../../research/capture-engine/css-source.md), 2026-12-05). The steps are unchanged except the additions under "What E11 found".
+> Research done: [E11](../done/E11-css-source-in-a-page.md) recommends the CSSOM text, as below. **Decided 2026-12-05 (D37):** the owner accepted the recommendation: each stylesheet is read as CSSOM text, with `url()` resolved against the sheet's address (E11 result 'RB'), and the synchronous copy refetches no served text ([results](../../research/capture-engine/css-source.md), 2026-12-05). The steps are unchanged except the additions under "What E11 found".
 
 | Field | Value |
 |---|---|
@@ -45,7 +45,7 @@ After this todo the `stylesheet` fixture, captured through the bundle in Chrome,
 | `packages/harness/fixtures/stylesheet/fixture.json`, `state/fixture.json` | policy losses expected on the `page` route |
 | `docs/agents/layout.md`, `packages/browser/README.md` | document it |
 
-## What E11 found (2026-12-05, recommended, awaiting owner)
+## What E11 found (2026-12-05, accepted by the owner: D37)
 
 Over 50 pages in Chrome 158, Firefox 159 and WebKit 27.2, the `cssText` of each rule with `url()` resolved against the sheet's base drew the live page's pixels on 45 pages in each engine. These additions follow from it:
 
@@ -67,7 +67,7 @@ Over 50 pages in Chrome 158, Firefox 159 and WebKit 27.2, the `cssText` of each 
 
 ## Steps
 
-- [ ] Check that the owner accepted the E11 recommendation (CSSOM text, base rule, the additions above). If the owner chose fetched text instead, replace "Text" below and depend on the fetch hook for sheets.
+- [x] The owner accepted the E11 recommendation on 2026-12-05 (D37): CSSOM text, the base rule and the additions above. Nothing to check; build it.
 - [ ] Add `base` to `StylesheetRecord`; update tests of core.
 - [ ] Write `walk-styles.ts` and the getters; add the call sites.
 - [ ] Write `resolveStylesheets` and connect it to the hook of B12b.

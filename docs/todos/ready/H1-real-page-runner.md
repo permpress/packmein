@@ -14,7 +14,9 @@
 | Size | L (about 600 changed lines with tests, the page list excluded; see the risks) |
 | PR | — |
 
-> **C8a result (2026-12-05), recommended, awaiting owner:** the live reference browser's proxy shape is confirmed by the [C8a result](../../research/capture-engine/egress-policy.md): Chrome sends every destination as a name, a single lookup with connect-to-the-checked-address was not rebound in the spike's stub setup, and the block list must judge mapped, NAT64 and 6to4 forms. The research did not test the port allow-list or real public pages. Import the address table from C8b once it exists.
+> **Decided 2026-12-05 (D35, D47, D48, D51):** the owner chose design P for a Chrome that packmein starts, refused the metadata addresses whatever the option, and set the route's port policy to Chrome's own list. The owner then answered 'Yes, same rule everywhere' (D51): this todo's own proxy for the live reference browser also uses Chrome's restricted-port list and has no allow-list of ours.
+>
+> **C8a result (2026-12-05), accepted by the owner (D35):** the live reference browser's proxy shape is confirmed by the [C8a result](../../research/capture-engine/egress-policy.md): Chrome sends every destination as a name, a single lookup with connect-to-the-checked-address was not rebound in the spike's stub setup, and the block list must judge mapped, NAT64 and 6to4 forms. The research did not test the port allow-list or real public pages. Import the address table from C8b once it exists.
 
 ## Goal
 
@@ -149,7 +151,7 @@ The harness's browser reaches only the sinkhole today (`withIsolatedChrome({ pro
 | Route's own Chrome | public internet | The route's own egress policy, plan 5.6; the runner passes no `--allow-private-network` and cannot weaken it |
 | Offline browser for saved files | nothing | The sinkhole with no local origins, unchanged |
 
-The proxy builds a `net.BlockList` from the IANA special-purpose registries. It holds at least loopback, `0.0.0.0/8`, `10/8`, `172.16/12`, `192.168/16`, `169.254/16` (cloud metadata), `100.64/10`, `192.0.0.0/24`, `198.18.0.0/15`, the documentation ranges, `224.0.0.0/4`, `240.0.0.0/4`, `255.255.255.255`, `168.63.129.16` (the Azure host service that GitHub's runners use), and IPv6 `::`, `::1`, `::/96`, `64:ff9b::/96`, `2001::/32`, `2002::/16`, `fc00::/7`, `fe80::/10`, `fec0::/10`, `ff00::/8` and addresses mapped from IPv4. It allows the ports 80, 443, 8080 and 8443 and refuses every SOCKS command except CONNECT. It records refused destinations as a count; a real page asking for one is not a failure. The robots check and redirect check use the same function, never Node's `fetch` directly.
+The proxy builds a `net.BlockList` from the IANA special-purpose registries. It holds at least loopback, `0.0.0.0/8`, `10/8`, `172.16/12`, `192.168/16`, `169.254/16` (cloud metadata), `100.64/10`, `192.0.0.0/24`, `198.18.0.0/15`, the documentation ranges, `224.0.0.0/4`, `240.0.0.0/4`, `255.255.255.255`, `168.63.129.16` (the Azure host service that GitHub's runners use), and IPv6 `::`, `::1`, `::/96`, `64:ff9b::/96`, `2001::/32`, `2002::/16`, `fc00::/7`, `fe80::/10`, `fec0::/10`, `ff00::/8` and addresses mapped from IPv4. It sets no port policy of its own, because Chrome applies its restricted-port list (D51), and it refuses every SOCKS command except CONNECT. It records refused destinations as a count; a real page asking for one is not a failure. The robots check and redirect check use the same function, never Node's `fetch` directly.
 
 `openLivePage` throws for any failed load and any request beyond the local origins, which suits fixtures and not real pages. This todo adds `real-live.ts`, which uses `watchPage` and `withIsolatedChrome` directly and records failed loads instead of throwing. It keeps one rule: the document itself must load, and no other document may replace it.
 
@@ -223,7 +225,8 @@ The proxy builds a `net.BlockList` from the IANA special-purpose registries. It 
 | A robots file names a `Crawl-delay` of 120 s | Outcome `robots` |
 | An address with shell characters in the route's argument | Passed as one argument; nothing runs |
 | The fake route starts a detached child, then hangs | Killed after 60 s with the child, found by its folder |
-| The page makes the proxy open port 22, or sends BIND | Refused |
+| The page asks for port 22 (restricted in Chrome) | Chrome refuses it with `ERR_UNSAFE_PORT`; the proxy sees no request (D51) |
+| A client sends BIND | Refused |
 | `fetchRobots` is told of a host that resolves to a private address | Refused, as the proxy would |
 | An environment variable or flag tries to add a loopback port | No effect |
 | A fixture whose text holds a unique canary string, and a fake route that prints it | The canary is nowhere in the result file, the error codes or the runner's output; the runner starts the route with `stdio: 'ignore'` and never reads it |
