@@ -5,11 +5,11 @@
 | Field | Value |
 |---|---|
 | ID | `B12a` |
-| Status | `ready` |
+| Status | `ongoing` |
 | Plan | [packmein v1](../../plans/packmein-v1.md), sections 5.1, 5.4, 5.7 and 9.2 (row 11 onward, resources) |
 | Depends on | B9c |
 | ADRs | None |
-| Branch | `feat/b12a-media-type-and-hash-in-packer` |
+| Branch | `feat/b12a-media-type-and-hash` |
 | PR title | `feat(core): the packer sniffs each resource's type and hashes its bytes` |
 | Size | M planned (about 250 lines of source, 350 of tests); expect L |
 | PR | — |
