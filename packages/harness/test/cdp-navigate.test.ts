@@ -7,59 +7,20 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import {
-  applyPageSettings,
-  type CaptureTab,
   type CdpClient,
-  createContext,
   type NavigateOptions,
   type NavigationResult,
   navigate,
-  openPage,
   type PageSettingsOptions,
-  RequestTable,
-  resolvePageSettings,
   type Target,
-  TargetTree,
 } from '@packmein/cdp'
-import { withCdpClient } from './cdp-helpers.ts'
+import { closeTab, openTab, type Tab, withCdpClient } from './cdp-helpers.ts'
 import { BROWSER_TEST } from './offline-helpers.ts'
 import { type Site, type SiteFile, startSite } from './request-site.ts'
 
 const html = (body: string, head = ''): SiteFile => ({
   body: `<!doctype html><meta charset="utf-8"><link rel="icon" href="data:,"><title></title>${head}${body}`,
 })
-const VERSION = '0.0.0-test'
-
-interface Tab extends CaptureTab {
-  tree: TargetTree
-}
-
-/** One capture in its own context: its settings applied to the page and every frame, its table watching. */
-async function openTab(
-  client: CdpClient,
-  settings: Omit<PageSettingsOptions, 'version'> = {},
-): Promise<Tab> {
-  const resolved = await resolvePageSettings(client, { version: VERSION, ...settings })
-  const table = new RequestTable(client)
-  const context = await createContext(client)
-  const page = await openPage(client, context)
-  await applyPageSettings({ kind: 'page', session: page.session }, resolved)
-  await table.watch(page.session)
-  const tree = await TargetTree.start(client, page, {
-    onTarget: async (target) => {
-      await applyPageSettings(target, resolved)
-      await table.watch(target.session, target.gone)
-    },
-  })
-  return { client, context, page, table, tree }
-}
-
-async function closeTab(tab: Tab): Promise<void> {
-  tab.table.stop()
-  tab.tree.stop()
-  await tab.context.dispose()
-}
-
 /** A site, a Chrome that may reach only it (and `more`), and the use of it. */
 async function withSite(
   files: (origins: [string, string]) => Record<string, SiteFile>,
