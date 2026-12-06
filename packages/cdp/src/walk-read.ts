@@ -13,7 +13,7 @@ const MIN_SLICE_CHARS = 2
  * parses the text, so a result is several times its own size in memory; V8's longest string is
  * about 512 Mi characters. A page is refused above this rather than failing with a bare RangeError.
  */
-export const MAX_READ_CHARS = 128 * 1024 * 1024
+const MAX_READ_CHARS = 128 * 1024 * 1024
 /** Releasing the held text must not wait long: the context may already be gone. */
 const RELEASE_TIMEOUT_MS = 2_000
 

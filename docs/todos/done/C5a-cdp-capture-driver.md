@@ -108,12 +108,12 @@ make ci
 ### What was built
 
 - `packages/cdp/src/driver.ts`: `prepareTopFrame` registers the install script with `Page.addScriptToEvaluateOnNewDocument`, a random world name and `runImmediately`, before the navigation. `walkTopFrame` walks the document on show and reads the result back. `captureTopFrame` runs both around C3's `navigate` and returns the records as an `AsyncIterable`, with the waits' and the walk's losses, `getters` and `flags`. `packTopFrame` adds `pack` on the route `chrome` with the Chrome verifier and releases what it made on success, failure and abort.
-- `packages/cdp/src/world.ts`, `walk-read.ts`: three random names per capture (world, hook, holder), the install and walk expressions, and `readText` and `readJson`, which keep the walk's text in the world and read it back in slices of at most 4 MiB characters, never cutting a surrogate pair. `MAX_READ_CHARS` (128 Mi) refuses a larger result before any slice is read.
+- `packages/cdp/src/world.ts`, `walk-read.ts`: three random names per capture (world, hook, holder), the install and walk expressions, and `readText` and `readJson`, which keep the walk's text in the world and read it back in slices of at most 4 MiB characters, never cutting a surrogate pair. the limit of 128 Mi characters refuses a larger result before any slice is read.
 - `packages/cdp/src/verifier.ts`: `chromeVerifier(client)` returns `{ verify, close }`. It opens an empty page in a context of its own with page scripts off, and runs `parseTree` there. A skeleton whose message is over 32 MiB (UTF-8, counted after the text is escaped twice) is `INVALID_INPUT`.
 - `NavigationResult` gained `loaderId`; `CdpErrorKind` gained `hook-missing`. `@packmein/cdp` now depends on `@packmein/browser` (the direction check already allowed it).
 - Tests: 12 on `readText` and `readJson`, 23 on the driver, and 6 on the verifier, all on a `node:vm` session or the fake connection (`packages/cdp/test`); 13 in real Chrome (`packages/harness/test/cdp-capture-text.test.ts`). The harness's `openTab`, `closeTab` and the `text` scoring moved to `cdp-helpers.ts` and `text-scores.ts` so that the new test and the old ones share them.
 - Planted fault, run once: the install script registered in the page's world and the walk evaluated there. The attack test failed, because a page that replaced `Object.getOwnPropertyDescriptor` broke even the hook check. The fault was removed.
-- Largest result measured: 68.5 million characters (45,000 small elements and sixty texts of one million characters), 92 records, read and parsed in about 7 seconds on a heavily loaded laptop. The 100,000-node default with 1 MiB texts could reach more; `MAX_READ_CHARS` is a proposal.
+- Largest result measured: 68.5 million characters (45,000 small elements and sixty texts of one million characters), 92 records, read and parsed in about 7 seconds on a heavily loaded laptop. The 100,000-node default with 1 MiB texts could reach more; the 128 Mi limit is a proposal.
 
 ### Deviations and notes
 
@@ -142,5 +142,5 @@ make ci
 - `pack` and the verifier have no deadline of their own (C9b may add one). A registration that times out at 10 s can leave its script on the caller's tab; it is isolated and frozen.
 - The abort test aborts before the keep command, so it shows the early script's removal, not an abort inside the verifier.
 - The public name of `hook-missing` (the owner's, as plan section 9.4 says).
-- `MAX_READ_CHARS` (128 Mi) and the 32 MiB message limit are proposals; C10 and C13 measure them.
+- The 128 Mi characters of a read and the 32 MiB message limit are proposals; C10 and C13 measure them.
 - `make ci`: see the pull request for the result of the full run with Bun.
