@@ -1,11 +1,11 @@
 # B10f: Make the sinkhole wait for silent connections before it reports them
 
-> Recommended by [E14](../done/E14-sinkhole-handshake-race.md), awaiting the owner. Do not claim this todo until the owner has said yes.
+> Recommended by [E14](../done/E14-sinkhole-handshake-race.md); approved by the owner on 2026-12-06 (see the Implementation Record).
 
 | Field | Value |
 |---|---|
 | ID | `B10f` |
-| Status | `ongoing` |
+| Status | `done` |
 | Plan | [packmein v1](../../plans/packmein-v1.md), section 9.2 (follow-up to row 10); decision D102 |
 | Depends on | E14 |
 | ADRs | None |
@@ -43,12 +43,12 @@ Stop a clean page from failing with `a connection that named no destination` whe
 
 ## Steps
 
-- [ ] Read the E14 page and the spike's `sinkhole.ts` on branch `spike/e14-sinkhole-handshake-race`. Reuse the idea, not the code: the spike polls every 10 ms and reads environment variables.
-- [ ] Keep a set of connection numbers that have arrived, are open and have not named a destination. Remove a number when its request is parsed or its socket closes.
-- [ ] Resolve waiters when the set empties, with an event, not a poll. Resolve them also at the bound and at `close()`, and clear the bound's timer when a wait ends early, so that no 5 s timer keeps the process alive.
-- [ ] Leave `notPassedOn` as it is: a closed silent connection stays listed as `a connection that named no destination`. `offline-lifecycle.test.ts` (line 123) reads it synchronously and keeps working.
-- [ ] Put the wait before the kill in `watchIsolated` and the engines' path, because the kill closes a half-open connection and leaves it silent. The wait is accepted for callers that discard the list (state, pixels, boxes, reference, resources) unless a cheap way to skip it exists.
-- [ ] Rerun the E14 delay run once for the record in the PR, with the hold-back switch on a scratch branch and not committed.
+- [x] Read the E14 page and the spike's `sinkhole.ts` on branch `spike/e14-sinkhole-handshake-race`. Reuse the idea, not the code: the spike polls every 10 ms and reads environment variables.
+- [x] Keep a set of connection numbers that have arrived, are open and have not named a destination. Remove a number when its request is parsed or its socket closes.
+- [x] Resolve waiters when the set empties, with an event, not a poll. Resolve them also at the bound and at `close()`, and clear the bound's timer when a wait ends early, so that no 5 s timer keeps the process alive.
+- [x] Leave `notPassedOn` as it is: a closed silent connection stays listed as `a connection that named no destination`. `offline-lifecycle.test.ts` (line 123) reads it synchronously and keeps working.
+- [x] Put the wait before the kill in `watchIsolated` and the engines' path, because the kill closes a half-open connection and leaves it silent. The wait is accepted for callers that discard the list (state, pixels, boxes, reference, resources) unless a cheap way to skip it exists.
+- [x] Rerun the E14 delay run once for the record in the PR, with the hold-back switch on a scratch branch and not committed.
 
 ## Edge cases (must be covered)
 
@@ -90,10 +90,24 @@ make ci
 
 ## Definition of done
 
-- [ ] Claimed: first commit moved this file `ready/` -> `ongoing/`
-- [ ] Follows the applicable guidelines
-- [ ] `/write-readable-code` run on the diff and its findings fixed in a separate commit
-- [ ] Both review rounds run (first on Opus, second independent, also Opus); findings and fixes in commit messages
-- [ ] Prose drafted with `/writing` and reviewed with `/writing-review`
-- [ ] `make ci` green
-- [ ] Moved `ongoing/` -> `done/` in the last work commit; plan updated; Implementation Record added
+- [x] Claimed: first commit moved this file `ready/` -> `ongoing/`
+- [x] Follows the applicable guidelines
+- [x] `/write-readable-code` run on the diff and its findings fixed in a separate commit
+- [x] Both review rounds run (first on Opus, second independent, also Opus); findings and fixes in commit messages
+- [x] Prose drafted with `/writing` and reviewed with `/writing-review`
+- [x] `make ci` green
+- [x] Moved `ongoing/` -> `done/` in the last work commit; plan updated; Implementation Record added
+
+## Implementation Record (2026-12-06)
+
+- **Owner decisions, 2026-12-06 (recorded as the owner's answers; the docs agent adds the D-rows):**
+  1. The bounded wait is 5 s, as proposed.
+  2. A connection that Chrome closes silent stays listed as `a connection that named no destination`.
+  3. Callers that discard the list (state, pixels, boxes, reference, resources) skip the wait.
+  4. `notPassedOn()` stays synchronous.
+- **Built:** `Sinkhole.settled()` and `startSinkhole(localOrigins, { settleMs })` in `packages/harness/src/sinkhole.ts`. The sinkhole keeps a set of open connections that have not named a destination. A connection leaves the set when its request is parsed or its socket closes. An event ends each wait: the set emptying, the bound, or `close()`. The bound's timer is cleared when a wait ends. `refusedConnections` in `in-chrome.ts` awaits `settled()` at all three reads. `watchIsolated` awaits it inside the browser callback after `watchPage`, and reads the list after the browser stops. `checkInEngine` awaits it before `browser.close()`.
+- **Decision 3, built as an option:** `IsolatedWatchOptions.waitsForSilentConnections`, true if left out. `state.ts`, `pixels.ts`, `boxes.ts`, `reference.ts` and `resources.ts` pass `false`. `checkInChrome` and `openLivePage` keep the wait.
+- **Tests:** 11 new cases in `sinkhole.test.ts` with raw sockets, covering every row of the edge-case table. A late greeting and request run at 300 ms plus 100 ms, and at 0, 10, 100 and 1000 ms between pieces, with a bound of 10 s. The two-connection case uses a bound of 1 s, not 200 ms, because review found that 150 ms of slack could fail on a loaded machine. No Chrome test was added, as the todo says. `offline-lifecycle.test.ts` (20 of 20) and `open-live.test.ts` (21 of 21) pass under a load above 100.
+- **Deviations:** none from the todo. The wait in `watchIsolated` counts against `timeLimitMs`. The wait in `checkInEngine` is not under its deadline, so a check can run up to `settleMs` past `timeLimitMs`.
+- **Open:** `settleMs` is not validated (a value above 2^31-1 fires after 1 ms). Every `evaluate` of a session with a connection that stays silent waits the bound once, then the first check throws, so the cost is paid once. The E14 delay rerun is described in the pull request.
+- **make ci:** see the pull request for the run (GitHub's `code` job with Bun is the gate) and for whether the local queue ran.
