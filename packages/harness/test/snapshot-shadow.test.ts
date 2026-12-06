@@ -1,0 +1,614 @@
+// The walker's shadow roots, in Chrome. Open roots are read in every mode. Closed roots are read
+// only in the page's own world (`new-document`), through the wrapper of `attachShadow` that the
+// install script made, or through a hook that the host passes to the walk.
+import assert from 'node:assert/strict'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { after, before, test } from 'node:test'
+import type { WalkResult } from '@packmein/browser'
+import type { NodeOp } from '@packmein/core'
+import { type ChromeSession, evaluateInChrome } from '../src/in-chrome.ts'
+import { loadManifest } from '../src/manifest.ts'
+import { checkOffline } from '../src/open-offline.ts'
+import { startFixtureServer } from '../src/server.ts'
+import { BROWSER_TEST } from './offline-helpers.ts'
+import {
+  type Attempt,
+  attempting,
+  bytesOf,
+  hookWalkExpression,
+  injectedExpression,
+  installScript,
+  type RunResult,
+  randomHookName,
+  runExpression,
+  type ServedPages,
+  servePages,
+} from './snapshot-helpers.ts'
+import { FILE_SESSION_LIMIT_MS, openLimitedSession } from './step-limit.ts'
+import { assertScoresLikeSavedFixture, readLiveMeasures } from './text-scores.ts'
+
+const SLOW_BROWSER_TEST = { ...BROWSER_TEST, timeout: 300_000 }
+const WORLD = 'packmein-walker'
+const HOOK = randomHookName()
+const PLAIN =
+  '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>plain</title></head><body><p>plain</p></body></html>'
+/** Makes a closed root on `#outer` and an open root on `#open` when the page loads. */
+const BUILT = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>built</title></head><body>
+<div id="outer"><p>Closed at load.</p></div><div id="open"><p>Open at load.</p></div>
+<script>
+  const closed = document.getElementById('outer').attachShadow({ mode: 'closed' })
+  closed.append(...document.getElementById('outer').childNodes)
+  const open = document.getElementById('open').attachShadow({ mode: 'open' })
+  open.append(...document.getElementById('open').childNodes)
+</script></body></html>`
+
+let pages: ServedPages
+let pageWorld: ChromeSession
+let isolated: ChromeSession
+let late: ChromeSession
+before(async () => {
+  pages = await servePages({ 'plain.html': PLAIN, 'built.html': BUILT })
+  const common = { timeLimitMs: FILE_SESSION_LIMIT_MS, localOrigins: pages.server.origins }
+  pageWorld = await openLimitedSession({
+    ...common,
+    url: pages.url('plain.html'),
+    earlyScripts: [{ source: installScript('new-document', HOOK) }],
+  })
+  isolated = await openLimitedSession({
+    ...common,
+    url: pages.url('plain.html'),
+    earlyScripts: [{ source: installScript('isolated-world', HOOK), worldName: WORLD }],
+    world: WORLD,
+  })
+  late = await openLimitedSession({ ...common, url: pages.url('plain.html') })
+}, BROWSER_TEST)
+after(async () => {
+  try {
+    await Promise.all([pageWorld?.close(), isolated?.close(), late?.close()])
+  } finally {
+    await pages?.close()
+  }
+}, BROWSER_TEST)
+
+/** Runs `setup` (page script that builds a body) in `session`, then `walk`, and gives the result or the refusal. */
+async function attemptWalk(
+  session: ChromeSession,
+  setup: string,
+  walk = hookWalkExpression(HOOK),
+): Promise<Attempt<WalkResult>> {
+  const expression = `(() => { ${setup}; return ${walk} })()`
+  return (await session.evaluate(attempting(expression))) as Attempt<WalkResult>
+}
+
+async function walked(session: ChromeSession, setup: string, walk?: string): Promise<WalkResult> {
+  const result = await attemptWalk(session, setup, walk)
+  assert.equal(result.ok, true, result.ok ? '' : `${result.code}: ${result.message}`)
+  if (!result.ok) throw new Error('unreachable')
+  return result.value
+}
+
+/** `document.body.innerHTML = html` and then the `attach` calls, as one setup script. */
+const body = (html: string, attach = ''): string =>
+  `document.body.innerHTML = ${JSON.stringify(html)}; ${attach}`
+
+const opsOf = (result: WalkResult): NodeOp[] =>
+  result.records.flatMap((record) => (record.kind === 'nodes' ? record.ops : []))
+
+/** The ops from `<body>` on, as `name#id<parent`, `shadow#id@host:mode` and `"text"<parent`. */
+function outline(result: WalkResult): string[] {
+  const ops = opsOf(result)
+  const start = ops.findIndex((op) => op.op === 'element' && op.name === 'body')
+  return ops.slice(start).map((op) => {
+    if (op.op === 'shadow') return `shadow#${op.id}@${op.host}:${op.mode}`
+    if (op.op === 'text') return `"${op.text}"<${op.parent}`
+    return `${op.name}#${op.id}<${op.parent}`
+  })
+}
+
+/** The text nodes of the walk, without the title of the page that the session opened. */
+const textsOf = (result: WalkResult): string[] =>
+  opsOf(result).flatMap((op) => (op.op === 'text' && op.text !== 'plain' ? [op.text] : []))
+
+test(
+  'a closed root made after the install is read, and written open with its text',
+  SLOW_BROWSER_TEST,
+  async () => {
+    const result = (await pageWorld.evaluate(`(() => {
+    document.body.innerHTML = '<div id="h"></div>'
+    document.getElementById('h').attachShadow({ mode: 'closed' }).innerHTML = '<p>Secret closed text.</p>'
+    return ${runExpression(HOOK)}
+  })()`)) as RunResult
+    const file = bytesOf(result).toString('utf8')
+    assert.match(
+      file,
+      /<div id="h"><template shadowrootmode="open"><p>Secret closed text\.<\/p><\/template><\/div>/,
+    )
+    assert.deepEqual(result.report.losses, [])
+    assert.equal(result.report.status, 'complete')
+    assert.equal(result.report.shadowRoots, 'tracked')
+    assert.equal(result.report.getters, 'early')
+  },
+)
+
+test(
+  "ids count in document order with a root before its host's light children",
+  BROWSER_TEST,
+  async () => {
+    const result = await walked(
+      pageWorld,
+      body(
+        '<div id="a"><span>light</span></div><div id="b"></div><x-card></x-card>',
+        `document.getElementById('a').attachShadow({ mode: 'open' }).innerHTML = '<p>inside</p>'
+       document.getElementById('b').attachShadow({ mode: 'closed' }).innerHTML = '<p>closed</p>'
+       document.querySelector('x-card').attachShadow({ mode: 'closed' })`,
+      ),
+    )
+    assert.deepEqual(outline(result), [
+      'body#6<1',
+      'div#7<6',
+      'shadow#8@7:open',
+      'p#9<8',
+      '"inside"<9',
+      'span#11<7',
+      '"light"<11',
+      'div#13<6',
+      'shadow#14@13:closed',
+      'p#15<14',
+      '"closed"<15',
+      'x-card#17<6',
+      'shadow#18@17:closed',
+    ])
+    assert.deepEqual(result.losses, [])
+  },
+)
+
+test(
+  'three nested roots, closed inside open inside closed, are all written in order',
+  BROWSER_TEST,
+  async () => {
+    const result = await walked(
+      pageWorld,
+      body(
+        '<div id="a"></div>',
+        `const one = document.getElementById('a').attachShadow({ mode: 'closed' })
+       one.innerHTML = '<p>one</p><section id="s"></section>'
+       const two = one.getElementById('s').attachShadow({ mode: 'open' })
+       two.innerHTML = '<p>two</p><article id="t"></article>'
+       two.getElementById('t').attachShadow({ mode: 'closed' }).innerHTML = '<p>three</p>'`,
+      ),
+    )
+    assert.deepEqual(textsOf(result), ['one', 'two', 'three'])
+    assert.deepEqual(
+      opsOf(result).flatMap((op) => (op.op === 'shadow' ? [`${op.id}@${op.host}:${op.mode}`] : [])),
+      ['8@7:closed', '12@11:open', '16@15:closed'],
+    )
+  },
+)
+
+test(
+  'a named slot and the default slot leave their content as light children of the host',
+  BROWSER_TEST,
+  async () => {
+    const result = await walked(
+      pageWorld,
+      body(
+        '<x-card><h2 slot="title">Title</h2><p>Body</p></x-card>',
+        `document.querySelector('x-card').attachShadow({ mode: 'closed' }).innerHTML =
+         '<header><slot name="title"></slot></header><slot></slot>'`,
+      ),
+    )
+    assert.deepEqual(outline(result).slice(1), [
+      'x-card#7<6',
+      'shadow#8@7:closed',
+      'header#9<8',
+      'slot#10<9',
+      'slot#11<8',
+      'h2#12<7',
+      '"Title"<12',
+      'p#14<7',
+      '"Body"<14',
+    ])
+  },
+)
+
+test(
+  'manual slot assignment is read as written: the light children stay with the host',
+  BROWSER_TEST,
+  async () => {
+    const result = await walked(
+      pageWorld,
+      body(
+        '<div id="h"><p id="p">Assigned by script</p></div>',
+        `const root = document.getElementById('h').attachShadow({ mode: 'closed', slotAssignment: 'manual' })
+       root.innerHTML = '<slot></slot>'
+       root.querySelector('slot').assign(document.getElementById('p'))`,
+      ),
+    )
+    assert.deepEqual(outline(result).slice(2), [
+      'shadow#8@7:closed',
+      'slot#9<8',
+      'p#10<7',
+      '"Assigned by script"<10',
+    ])
+  },
+)
+
+test('a root with no children and a root with a text node are read', BROWSER_TEST, async () => {
+  const result = await walked(
+    pageWorld,
+    body(
+      '<div id="a"><b>kept</b></div><div id="b"></div>',
+      `document.getElementById('a').attachShadow({ mode: 'closed' })
+       document.getElementById('b').attachShadow({ mode: 'open' }).append('only text')`,
+    ),
+  )
+  assert.deepEqual(outline(result).slice(1), [
+    'div#7<6',
+    'shadow#8@7:closed',
+    'b#9<7',
+    '"kept"<9',
+    'div#11<6',
+    'shadow#12@11:open',
+    '"only text"<12',
+  ])
+})
+
+test(
+  'a page that wraps attachShadow again still has its roots tracked, and the report says open-only',
+  BROWSER_TEST,
+  async () => {
+    const own = await openLimitedSession({
+      url: pages.url('plain.html'),
+      localOrigins: pages.server.origins,
+      earlyScripts: [{ source: installScript('new-document', HOOK) }],
+    })
+    try {
+      const result = (await own.evaluate(`(() => {
+      document.body.innerHTML = '<div id="a"></div><div id="b"></div>'
+      document.getElementById('a').attachShadow({ mode: 'closed' }).innerHTML = '<p>before</p>'
+      const original = Element.prototype.attachShadow
+      Element.prototype.attachShadow = function (init) { return original.call(this, init) }
+      document.getElementById('b').attachShadow({ mode: 'closed' }).innerHTML = '<p>after</p>'
+      return ${hookWalkExpression(HOOK)}
+    })()`)) as WalkResult
+      // The page's function calls ours, so both roots are kept; the report cannot know that, and is careful.
+      assert.deepEqual(textsOf(result), ['before', 'after'])
+      assert.equal(result.shadowRoots, 'open-only')
+      assert.deepEqual(result.losses, [])
+    } finally {
+      await own.close()
+    }
+  },
+)
+
+test(
+  'replaced getters and built-ins do not change which roots are read',
+  BROWSER_TEST,
+  async () => {
+    const result = await walked(
+      pageWorld,
+      `${body(
+        '<div id="a"></div><div id="b"></div>',
+        `document.getElementById('a').attachShadow({ mode: 'open' }).innerHTML = '<p>open</p>'
+       document.getElementById('b').attachShadow({ mode: 'closed' }).innerHTML = '<p>closed</p>'`,
+      )}
+    Object.defineProperty(Element.prototype, 'shadowRoot', { get() { return null }, configurable: true })
+    WeakMap.prototype.get = () => undefined
+    WeakMap.prototype.set = () => { throw new Error('page set') }
+    Reflect.apply = () => { throw new Error('page apply') }
+    Object.defineProperty(Object.prototype, 'get', { get() { throw new Error('page get') }, configurable: true })
+    Object.defineProperty(Object.prototype, 'closedShadowRoot', { get() { throw new Error('page hook') }, configurable: true })`,
+    )
+    assert.deepEqual(textsOf(result), ['open', 'closed'])
+    assert.equal(result.shadowRoots, 'tracked')
+  },
+)
+
+test(
+  'the wrapper keeps the name, the length, the descriptor and the native look of attachShadow',
+  BROWSER_TEST,
+  async () => {
+    const seen = (await pageWorld.evaluate(`(() => {
+    const method = Element.prototype.attachShadow
+    const descriptor = Object.getOwnPropertyDescriptor(Element.prototype, 'attachShadow')
+    return {
+      name: method.name,
+      length: method.length,
+      text: Function.prototype.toString.call(method),
+      own: Object.getOwnPropertyNames(method),
+      flags: [descriptor.writable, descriptor.enumerable, descriptor.configurable],
+      refuses: (() => { try { method.call(document.createElement('input'), { mode: 'open' }) } catch (error) { return error.name } })(),
+      noArgument: (() => { try { method.call(document.createElement('div')) } catch (error) { return error.name } })(),
+    }
+  })()`)) as Record<string, unknown>
+    assert.equal(seen.name, 'attachShadow')
+    assert.equal(seen.length, 1)
+    assert.match(String(seen.text), /\[native code\]/)
+    assert.deepEqual(seen.own, ['length', 'name'])
+    assert.deepEqual(seen.flags, [true, true, true])
+    assert.equal(seen.refuses, 'NotSupportedError')
+    assert.equal(seen.noArgument, 'TypeError')
+  },
+)
+
+test('the tracker leaves the tree of the page as it was', SLOW_BROWSER_TEST, async () => {
+  const read = `(() => ({
+    html: document.documentElement.outerHTML,
+    count: document.querySelectorAll('*').length,
+    open: document.getElementById('open').shadowRoot.innerHTML,
+    closed: document.getElementById('open').shadowRoot === null,
+    outer: document.getElementById('outer').shadowRoot,
+  }))()`
+  const [tracked, plain] = await Promise.all(
+    ['new-document', undefined].map(async (mode) => {
+      const [answer] = await evaluateInChrome([read], {
+        url: pages.url('built.html'),
+        localOrigins: pages.server.origins,
+        ...(mode === undefined
+          ? {}
+          : { earlyScripts: [{ source: installScript('new-document', randomHookName()) }] }),
+      })
+      return answer
+    }),
+  )
+  assert.deepEqual(tracked, plain)
+})
+
+test(
+  'a closed root made before a late install is not seen, and the report says open-only',
+  SLOW_BROWSER_TEST,
+  async () => {
+    const [result] = (await evaluateInChrome([runExpression(randomHookName())], {
+      url: pages.url('built.html'),
+      localOrigins: pages.server.origins,
+    })) as [RunResult]
+    const file = bytesOf(result).toString('utf8')
+    assert.match(file, /Open at load\./)
+    assert.doesNotMatch(file, /Closed at load\./)
+    assert.equal(result.report.shadowRoots, 'open-only')
+    assert.equal(result.report.getters, 'late-unflagged')
+    assert.deepEqual(
+      result.report.losses.map((loss) => loss.code),
+      ['getters-unverified', 'element-dropped-by-policy'],
+    )
+    assert.equal(result.report.status, 'complete')
+  },
+)
+
+test('in an isolated world open roots are read and closed ones are not', BROWSER_TEST, async () => {
+  const result = await walked(
+    isolated,
+    body(
+      '<div id="a"></div><div id="b"></div>',
+      `document.getElementById('a').attachShadow({ mode: 'open' }).innerHTML = '<p>open</p>'`,
+    ),
+  )
+  assert.deepEqual(textsOf(result), ['open'])
+  assert.equal(result.shadowRoots, 'open-only')
+  assert.equal(result.getters, 'isolated')
+})
+
+test(
+  'a host that gives a closedShadowRoot hook reads closed roots and the report says tracked',
+  BROWSER_TEST,
+  async () => {
+    const result = await walked(
+      isolated,
+      `${body('<div id="a"></div><div id="b"><i>light</i></div>')}
+     const rootA = document.getElementById('a').attachShadow({ mode: 'closed' })
+     rootA.innerHTML = '<p>from the hook</p>'`,
+      hookWalkExpression(HOOK, "{ closedShadowRoot: (host) => (host.id === 'a' ? rootA : null) }"),
+    )
+    assert.deepEqual(textsOf(result), ['from the hook', 'light'])
+    assert.equal(result.shadowRoots, 'tracked')
+    assert.deepEqual(result.losses, [])
+    assert.deepEqual(
+      opsOf(result).flatMap((op) => (op.op === 'shadow' ? [op.mode] : [])),
+      ['closed'],
+    )
+  },
+)
+
+test(
+  'a hook that throws, or answers with something that is no root of the host, is a loss',
+  BROWSER_TEST,
+  async () => {
+    const answers: Record<string, string> = {
+      throws: "(() => { throw new Error('no') })()",
+      'an element': "document.createElement('div')",
+      "another host's root": 'other',
+      'a forged root': '{ host: host, nodeType: 11, firstChild: null }',
+      'a proxy of a root': 'new Proxy(other, {})',
+      'a string': "'root'",
+      'a number': '42',
+    }
+    for (const [name, answer] of Object.entries(answers)) {
+      const result = await walked(
+        isolated,
+        `${body('<div id="a"><b>kept</b></div>')}
+       const other = document.createElement('div').attachShadow({ mode: 'closed' })`,
+        hookWalkExpression(
+          HOOK,
+          `{ closedShadowRoot: (host) => (host.id === 'a' ? ${answer} : null) }`,
+        ),
+      )
+      assert.deepEqual(
+        result.losses.map((loss) => loss.code),
+        ['shadow-root-dropped'],
+        name,
+      )
+      assert.match(result.losses[0]?.detail ?? '', /div \(1\)/, name)
+      assert.ok(textsOf(result).includes('kept'), name)
+    }
+  },
+)
+
+test(
+  'a hook that answers null or undefined means no root, with no loss',
+  BROWSER_TEST,
+  async () => {
+    for (const answer of ['null', 'undefined']) {
+      const result = await walked(
+        isolated,
+        body('<div id="a"></div>'),
+        hookWalkExpression(HOOK, `{ closedShadowRoot: () => ${answer} }`),
+      )
+      assert.deepEqual(result.losses, [], answer)
+      assert.equal(
+        opsOf(result).some((op) => op.op === 'shadow'),
+        false,
+      )
+      assert.equal(result.shadowRoots, 'tracked')
+    }
+  },
+)
+
+test(
+  'a function on Object.prototype is never taken for the hook of the host',
+  BROWSER_TEST,
+  async () => {
+    const result = await walked(
+      isolated,
+      `${body('<div id="a"></div>')}
+     Object.prototype.closedShadowRoot = () => { throw new Error('planted') }`,
+    )
+    assert.deepEqual(result.losses, [])
+    assert.equal(result.shadowRoots, 'open-only')
+    await isolated.evaluate('delete Object.prototype.closedShadowRoot')
+  },
+)
+
+test(
+  'every root counts toward limits.nodes, and one over the limit is refused',
+  BROWSER_TEST,
+  async () => {
+    const setup = body(
+      '<div id="a"></div><div id="b"></div>',
+      `document.getElementById('a').attachShadow({ mode: 'closed' }).innerHTML = '<p>x</p>'
+     document.getElementById('b').attachShadow({ mode: 'open' })`,
+    )
+    // html, head, meta, title, title text, body, 2 divs, 2 roots, p and its text.
+    const whole = opsOf(await walked(pageWorld, setup)).length
+    const exact = await attemptWalk(
+      pageWorld,
+      setup,
+      hookWalkExpression(HOOK, `{ limits: { nodes: ${whole} } }`),
+    )
+    assert.equal(exact.ok, true)
+    const over = await attemptWalk(
+      pageWorld,
+      setup,
+      hookWalkExpression(HOOK, `{ limits: { nodes: ${whole - 1} } }`),
+    )
+    assert.ok(!over.ok && over.code === 'INVALID_INPUT' && /limits\.nodes/.test(over.message))
+  },
+)
+
+test('a late walk with an open root is not flagged as replaced', BROWSER_TEST, async () => {
+  const result = await walked(
+    late,
+    body(
+      '<div id="a"><i>light</i></div>',
+      `document.getElementById('a').attachShadow({ mode: 'open' }).innerHTML = '<p>inside</p>'`,
+    ),
+    `(${injectedExpression(randomHookName())}).walk('{}')`,
+  )
+  assert.equal(result.getters, 'late-unflagged')
+  assert.deepEqual(
+    result.losses.map((loss) => loss.code),
+    ['getters-unverified'],
+  )
+  assert.deepEqual(textsOf(result).slice(-2), ['inside', 'light'])
+  assert.equal(result.shadowRoots, 'open-only')
+})
+
+/** The fixtures, saved by the bundle: the file scores like the hand-written one in every engine. */
+const FIXTURE_CASES = [
+  { fixture: 'shadow-plain', mode: 'new-document' },
+  { fixture: 'shadow-plain', mode: 'isolated-world' },
+  { fixture: 'shadow-closed', mode: 'new-document' },
+] as const
+
+let folder = ''
+before(async () => {
+  folder = await mkdtemp(join(tmpdir(), 'pm-shadow-'))
+})
+after(() => rm(folder, { recursive: true, force: true }))
+
+for (const { fixture, mode } of FIXTURE_CASES) {
+  test(
+    `the ${fixture} fixture, saved in ${mode} mode, scores like the hand-written file`,
+    SLOW_BROWSER_TEST,
+    async () => {
+      const server = await startFixtureServer()
+      try {
+        const url = `${server.origins[0]}/${fixture}/page.html`
+        const hook = randomHookName()
+        const isolatedMode = mode === 'isolated-world'
+        const [result] = (await evaluateInChrome([runExpression(hook)], {
+          url,
+          localOrigins: server.origins,
+          earlyScripts: [
+            { source: installScript(mode, hook), ...(isolatedMode ? { worldName: WORLD } : {}) },
+          ],
+          ...(isolatedMode ? { world: WORLD } : {}),
+        })) as [RunResult]
+
+        const path = join(folder, `${fixture}-${mode}.html`)
+        await writeFile(path, bytesOf(result))
+        for (const engine of ['chromium', 'firefox', 'webkit'] as const) {
+          assert.deepEqual(await checkOffline(path, { engine }), [], engine)
+        }
+        await assertScoresLikeSavedFixture(
+          fixture,
+          path,
+          await readLiveMeasures(url, server.origins),
+        )
+
+        assert.equal(result.report.status, 'complete')
+        const expected = (await loadManifest(fixture)).routes.page
+        assert.deepEqual(
+          result.report.losses.map((loss) => loss.code),
+          expected.losses,
+        )
+        assert.deepEqual(result.report.resources, expected.resources)
+        assert.equal(result.report.shadowRoots, mode === 'new-document' ? 'tracked' : 'open-only')
+      } finally {
+        await server.close()
+      }
+    },
+  )
+}
+
+test(
+  'a file that lost the children of its shadow roots fails the text score',
+  SLOW_BROWSER_TEST,
+  async () => {
+    const server = await startFixtureServer()
+    try {
+      const url = `${server.origins[0]}/shadow-plain/page.html`
+      const hook = randomHookName()
+      const [result] = (await evaluateInChrome([runExpression(hook)], {
+        url,
+        localOrigins: server.origins,
+        earlyScripts: [{ source: installScript('new-document', hook) }],
+      })) as [RunResult]
+      const emptied = bytesOf(result)
+        .toString('utf8')
+        .replace(/(<template shadowrootmode="open">)[\s\S]*?(<\/template>)/g, '$1$2')
+      const path = join(folder, 'emptied.html')
+      await writeFile(path, emptied)
+      await assert.rejects(
+        assertScoresLikeSavedFixture(
+          'shadow-plain',
+          path,
+          await readLiveMeasures(url, server.origins),
+        ),
+      )
+    } finally {
+      await server.close()
+    }
+  },
+)

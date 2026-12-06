@@ -4,7 +4,7 @@
 
 ## The walker copies the page in one synchronous step
 
-`walk(document, installed, options)` reads the light tree of a page and returns its records, its losses and how its getters were read. It never awaits and changes nothing. It reads only through DOM functions that `install` saved, calls them only through the saved `Reflect.apply`, and keeps its state in objects with no prototype, so a page that replaced a getter, an iterator or a built-in cannot change what is read or written. It records elements, text and attributes. It skips comments and processing instructions, a `template`'s content and closed shadow roots, and an open shadow root adds the loss `shadow-root-dropped`. It never records the `value` of an `input` or the text of a `textarea`. A link's `href` is the resolved address, unless it starts with `#`. `style` elements and attributes pass through for the serializer to drop. A tree over a limit (`limits.nodes`, `RECORD_LIMITS`) throws `INVALID_INPUT`. That includes a script (or any text node) over 1 MiB, which throws and is not cut.
+`walk(document, installed, options)` reads the light tree of a page and returns its records, its losses and how its getters were read. It never awaits and changes nothing. It reads only through DOM functions that `install` saved, calls them only through the saved `Reflect.apply`, and keeps its state in objects with no prototype, so a page that replaced a getter, an iterator or a built-in cannot change what is read or written. It records elements, text and attributes. It skips comments and processing instructions and a `template`'s content. It records each open shadow root as a `shadow` operation, then the root's children, then its host's light children, and each root takes an id and counts toward `limits.nodes`. A closed root is read through a lookup, from the early hook or from the `closedShadowRoot` hook that the host passes (see below), and is written open with no loss. A lookup that throws, or answers with something that is not the host's own root, adds the loss `shadow-root-dropped`. It never records the `value` of an `input` or the text of a `textarea`. A link's `href` is the resolved address, unless it starts with `#`. `style` elements and attributes pass through for the serializer to drop. A tree over a limit (`limits.nodes`, `RECORD_LIMITS`) throws `INVALID_INPUT`. That includes a script (or any text node) over 1 MiB, which throws and is not cut.
 
 `install(mode, document)` saves the getters and says how far they can be trusted. The mode sets the report's `getters` field:
 
@@ -24,6 +24,21 @@ console.log(report.status, report.getters)
 ```
 
 `snapshot(document, options)` is the whole page route. It checks the signal and `unsupportedInPage(options)` before it reads anything, then walks, packs and verifies. A page cannot honor `javascript: false`, `cookies`, `scroll: true`, `viewport`, `timeouts`, `allowPrivateNetwork: true` or `formText: true`, so `snapshot` rejects with `UNSUPPORTED_OPTION` and names them. It calls `install('late')`, so its report is always late.
+
+## Closed shadow roots need the page's own world
+
+A page cannot read a closed shadow root, so the report says whether the walk could: `shadowRoots` is `tracked` when closed roots were looked up and `open-only` when only open ones could be read.
+
+| How the walk ran                                                                    | `shadowRoots` | Closed roots                                                 |
+| ----------------------------------------------------------------------------------- | ------------- | ------------------------------------------------------------ |
+| `new-document` install, page's own world                                            | `tracked`     | Read, if made after the install                              |
+| The host passes `closedShadowRoot` (`walk` options, or `snapshot`'s third argument) | `tracked`     | Read as the hook answers                                     |
+| `isolated-world` or `late` install, no hook                                         | `open-only`   | Not seen, and no loss can name them                          |
+| `new-document`, but the page replaced `attachShadow` after the install              | `open-only`   | Roots made through the page's own replacement may be missing |
+
+What the tracker changes in the page: one function. `Element.prototype.attachShadow` becomes a `Proxy` of the native function, with the same name, length and `toString`, and the same flags on the property. Each call reaches the native function with its arguments, and the root it makes stays closed. When the host does not hand the root out, the tracker keeps it in a `WeakMap` under its host. The tracker adds no property to the page and changes no node. It reads through functions saved at install, so a page that later replaces `WeakMap`, `Reflect` or `shadowRoot` cannot change what it finds.
+
+The hook holds the lookup as `closedRoots.lookup`. A page that finds the hook's name can ask it for a closed root, just as it can ask `walk` for the text inside one. Known limits: a root that the HTML parser makes from `<template shadowrootmode="closed">` never passes through `attachShadow`, so it is not tracked; a root made through another realm's `attachShadow` (an `iframe`'s) is not tracked either; and manual slot assignment (`slot.assign`) is not read.
 
 ## Two scripts let a host read the page before page code runs
 

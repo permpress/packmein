@@ -45,9 +45,14 @@ const isOp = (record: CaptureRecord): record is Extract<CaptureRecord, { kind: '
 export function treeOfRecords(records: readonly CaptureRecord[]): TrueElement {
   const ops: NodeOp[] = records.filter(isOp).flatMap(({ ops: batch }) => batch)
   const nodes = new Map<number, TrueNode>()
+  // The light tree has no shadow root: the root, and everything below it, is left out.
+  const inShadow = new Set<number>()
   let root: TrueElement | undefined
   for (const op of ops) {
-    if (op.op === 'shadow') continue
+    if (op.op === 'shadow' || inShadow.has(op.parent)) {
+      inShadow.add(op.id)
+      continue
+    }
     const node: TrueNode =
       op.op === 'text'
         ? op.text

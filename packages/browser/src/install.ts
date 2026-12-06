@@ -5,6 +5,7 @@ import {
   RECORD_LIMITS,
   type ReportFlag,
 } from '@packmein/core'
+import type { ClosedRoots } from './closed-roots.ts'
 import { compareWithFrame } from './frame-check.ts'
 import { type SavedGetters, saveGetters } from './getters.ts'
 import type { Tree, WalkOptions, WalkResult } from './walk.ts'
@@ -43,7 +44,14 @@ export interface Installed {
    * Late installs only: judges the tree that `walk` read, so that the frame comparison covers the
    * very records that are returned. Always an own property, for the reason above.
    */
-  readonly judge: ((document: Document, read: Tree) => Judgement) | undefined
+  readonly judge:
+    | ((document: Document, read: Tree, closedRoots: ClosedRoots | undefined) => Judgement)
+    | undefined
+  /**
+   * The closed shadow roots that the page made after document start, when the install script wrapped
+   * `attachShadow` (`new-document` mode only). Always an own property, for the reason above.
+   */
+  readonly closedRoots: ClosedRoots | undefined
 }
 
 const REPLACED_NOTE =
@@ -82,6 +90,7 @@ function early(
     losses,
     walk: undefined,
     judge: undefined,
+    closedRoots: undefined,
   }
 }
 
@@ -97,8 +106,12 @@ function listed(names: readonly string[]): string {
  * a fresh frame's own getters that must give the same tree.
  */
 function late(saved: SavedGetters, suspects: readonly string[]): Installed {
-  const judge = (document: Document, read: Tree): Judgement => {
-    const verdict = compareWithFrame(document, saved, read, RECORD_LIMITS.nodes)
+  const judge = (
+    document: Document,
+    read: Tree,
+    closedRoots: ClosedRoots | undefined,
+  ): Judgement => {
+    const verdict = compareWithFrame(document, saved, read, RECORD_LIMITS.nodes, closedRoots)
     const differs = verdict === 'differs'
     const flagged = suspects.length > 0 || differs
     const flags: ReportFlag[] = []
@@ -118,6 +131,7 @@ function late(saved: SavedGetters, suspects: readonly string[]): Installed {
     losses: [],
     walk: undefined,
     judge,
+    closedRoots: undefined,
   }
 }
 

@@ -1,4 +1,5 @@
 import { type CaptureOptions, PackmeinError, pack, type Report, type Sink } from '@packmein/core'
+import type { SnapshotHooks } from './hooks.ts'
 import { type Installed, install } from './install.ts'
 import { verifyBytes } from './verify.ts'
 import { VERSION } from './version.ts'
@@ -103,6 +104,7 @@ export async function snapshotWith(
   document: Document,
   options: CaptureOptions,
   installedOf: () => Installed,
+  hooks: SnapshotHooks = {},
 ): Promise<SnapshotResult> {
   const read = readPageOptions(options)
   if (read.signal?.aborted === true) throw new PackmeinError('ABORTED', 'the capture was aborted')
@@ -115,7 +117,9 @@ export async function snapshotWith(
   }
   // `walk` checks that `nodes` is a count.
   const limits = read.nodes === undefined ? {} : { limits: { nodes: read.nodes as number } }
-  const walked = walk(document, installedOf(), limits)
+  const { closedShadowRoot } = hooks
+  const hook = closedShadowRoot === undefined ? {} : { closedShadowRoot }
+  const walked = walk(document, installedOf(), { ...limits, ...hook })
   // A report with nothing to flag leaves `flags` out.
   const flags = walked.flags.length > 0 ? { flags: walked.flags } : {}
   const output = collectingSink()
@@ -126,6 +130,7 @@ export async function snapshotWith(
     version: VERSION,
     losses: walked.losses,
     getters: walked.getters,
+    shadowRoots: walked.shadowRoots,
     ...flags,
     url: walked.url,
     options,
@@ -138,12 +143,15 @@ export async function snapshotWith(
  * after the page's scripts ran, so the report says `late-unflagged` or `late-flagged` and carries
  * `getters-unverified`. A host that can run a script at document start gets `early` or `isolated`
  * from `INSTALL_SCRIPT` instead.
+ * `hooks.closedShadowRoot` supplies the closed shadow roots that a page cannot read, and then the report says
+ * `shadowRoots: 'tracked'`.
  * Rejects with `UNSUPPORTED_OPTION` for an option a page cannot honor, `ABORTED` for an aborted
  * signal, and `INVALID_INPUT` for a document that is not HTML or breaks a limit.
  */
 export function snapshot(
   document: Document,
   options: CaptureOptions = {},
+  hooks: SnapshotHooks = {},
 ): Promise<SnapshotResult> {
-  return snapshotWith(document, options, () => install('late'))
+  return snapshotWith(document, options, () => install('late'), hooks)
 }

@@ -1,0 +1,44 @@
+{
+  "entry": "page.html",
+  "routes": {
+    "page": {
+      "text": [
+        "Plain shadow roots",
+        "Text inside the shadow tree.",
+        "Text slotted from the page.",
+        "Text inside a nested shadow tree.",
+        "Text three roots deep.",
+        "Title in a named slot.",
+        "Text in the default slot."
+      ],
+      "resources": [],
+      "losses": []
+    },
+    "chrome": {
+      "text": [
+        "Plain shadow roots",
+        "Text inside the shadow tree.",
+        "Text slotted from the page.",
+        "Text inside a nested shadow tree.",
+        "Text three roots deep.",
+        "Title in a named slot.",
+        "Text in the default slot."
+      ],
+      "resources": [],
+      "losses": []
+    },
+    "static": {
+      "text": [
+        "Plain shadow roots",
+        "Text inside the shadow tree.",
+        "Text slotted from the page.",
+        "Text inside a nested shadow tree.",
+        "Text three roots deep.",
+        "Title in a named slot.",
+        "Text in the default slot."
+      ],
+      "resources": [],
+      "losses": []
+    }
+  }
+}
