@@ -153,3 +153,12 @@ make ci
 - The defaults (30 s, 3 s, 500 ms, 25%, 60 s) are ours; C13 measures them.
 - Whether the report should say that a scripts-off single-page app shows an empty shell (risk 5 of the todo) is still the owner's.
 - `make ci`: see the pull request for the result of the full run with Bun.
+
+### Later decisions (2026-12-06)
+
+- D111: 'Yes, add a note (Recommended)'. [C3a](../ready/C3a-scripts-off-empty-shell-note.md) reports a scripts-off page that shows an empty shell. This answers risk 5.
+- D112: 'Acceptable (Recommended)'. A popup, a shared worker and a service worker get no user-agent token (D88), which still meets plan 5.6's rule that the route identifies itself.
+- D113: 'Fold into C5b (Recommended)'. The viewport of a prerendered page that becomes the shown document is a step of [C5b](../ready/C5b-cdp-frames.md).
+- D114: 'Leave it to B17 (Recommended)'. `finalUrl` stays as Chrome reports it; [B17](../ready/B17-source-address-cleaning.md) cleans it where the report is built.
+- D115: 'Yes, keep as proposals (Recommended)'. The defaults of 30 s, 3 s, 500 ms, 25% and 60 s stay proposals until C13 measures them.
+- D116: 'Only if it shows again (Recommended)'. The `open-live` test timeout seen once has no todo.

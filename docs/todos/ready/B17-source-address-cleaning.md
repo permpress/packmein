@@ -2,6 +2,8 @@
 
 > **Decided 2026-12-05 (D56, D57, D64).** D56: the owner chose 'B17 for addresses, B15a for the rest (Recommended)', so this todo takes resolved-link credentials (the user and password that `href` resolution brings in from a base URL), token parameters, and the frame URL. D57: the owner chose 'Leave them out (Recommended)', so `code`, `key` and `state` stay off the list, and a caller may add names with an option (see below). D64: the owner chose 'Accept both (Recommended)', so `address-cleaned` is a new informational loss.
 
+> **Decided 2026-12-06 (D114).** The owner chose 'Leave it to B17 (Recommended)': [C3](../done/C3-cdp-navigate-and-wait.md)'s `navigate` returns `finalUrl` as Chrome reports it, and this todo cleans it where the report is built.
+
 | Field | Value |
 |---|---|
 | ID | `B17` |
@@ -60,7 +62,7 @@ Meet the one 5.6 rule that no todo owns: "credentials and known token parameters
 
 - [ ] Research the list: RFC 6749 and 6750 names, AWS Signature Version 4 query names, Google Cloud signed URLs, Azure shared access signatures, Rails, Django, ASP.NET. Record sources in the PR, and drop names with no source. Read lists from copyleft projects for ideas only (ADR 0003), and write our own.
 - [ ] Write `cleanAddress` and the list as data; test each member and the near misses.
-- [ ] Apply it in the serializer and the packer.
+- [ ] Apply it in the serializer and the packer. `finalUrl` from C3's `navigate` reaches the report uncleaned (D114), so clean it where the report takes it.
 - [ ] Add planted tokens to the harness; show them absent from files and reports.
 - [ ] Update docs.
 
