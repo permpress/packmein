@@ -331,7 +331,7 @@ function keptAttributeValue(
     return claimResourceAddress(writer, elementName, name, value.resource)
   }
 
-  const text = cleanText(value)
+  const { text, hadControlCharacter } = cleanText(value)
   // Before any token claim below: a dropped attribute must not take one.
   if (isPresentationAttribute(name) && needsCssReading(text)) {
     writer.log.note('attribute-dropped-by-policy', name)
@@ -343,6 +343,7 @@ function keptAttributeValue(
     writer.log.note('reference-dropped', name)
     return undefined
   }
+  if (hadControlCharacter) writer.log.note('control-character-replaced', name)
   return isKeptLink ? linkAddress(writer, text) : text
 }
 
@@ -415,7 +416,9 @@ function judgeElement(op: ElementOp): ElementFate {
 
 function writeChild(writer: Writer, child: SourceChild, parent: TreeElement): void {
   if (!isElement(child)) {
-    appendText(writer, parent, cleanText(child.text))
+    const { text, hadControlCharacter } = cleanText(child.text)
+    if (hadControlCharacter) writer.log.note('control-character-replaced', 'text')
+    appendText(writer, parent, text)
     return
   }
   if (TEXT_ONLY_ELEMENTS.has(parent.name)) {
@@ -588,6 +591,12 @@ function writeFrame(writer: Writer, source: SourceElement, parent: TreeElement):
   closeElement(writer, element)
 }
 
+function keptRootValue(writer: Writer, name: string, value: string): string {
+  const { text, hadControlCharacter } = cleanText(value)
+  if (hadControlCharacter) writer.log.note('control-character-replaced', name)
+  return text
+}
+
 /** Only `lang` and `dir` stay on `html`, and short, so the charset stays in the first 1,024 bytes. */
 function rootAttributes(writer: Writer, attributes: readonly Attribute[]): [string, string][] {
   const limits = new Map([
@@ -603,7 +612,7 @@ function rootAttributes(writer: Writer, attributes: readonly Attribute[]): [stri
       limit !== undefined &&
       value.length <= limit &&
       !kept.some(([keptName]) => keptName === name)
-    if (isKept) kept.push([name, cleanText(value)])
+    if (isKept) kept.push([name, keptRootValue(writer, name, value)])
     else writer.log.note('attribute-dropped-by-policy', name)
   }
   return kept

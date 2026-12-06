@@ -49,6 +49,9 @@ export const LOSS_DROPS_CONTENT: Readonly<Record<LossCode, boolean>> = {
   'getters-unverified': false,
   // A repair keeps every text node in order. A retag that removes an `href` adds `reference-dropped`.
   'nesting-repaired': false,
+  // A control character in an attribute value or a text node became U+FFFD. It carries no visible
+  // text, and a browser replaces or ignores most of them, so the file stays complete.
+  'control-character-replaced': false,
 }
 
 function isKnownCode(code: string): code is LossCode {

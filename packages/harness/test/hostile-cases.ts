@@ -339,6 +339,12 @@ function attributeCase(
 const SVG_LINK = 'http://www.w3.org/1999/xlink'
 const ATTRIBUTE_NAMES: HostileCase[] = [
   attributeCase(
+    'attr-control-characters',
+    el('p', { title: 'a\fb\v', lang: 'e\x01', alt: '\x7f\x85' }, 'c\fd\0\x9f'),
+    [/(?![\t\n\r])\p{Cc}/u],
+    ['control-character-replaced'],
+  ),
+  attributeCase(
     'attr-case',
     el('img', [
       { name: 'ONERROR', value: PWN },

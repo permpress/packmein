@@ -382,6 +382,7 @@ const CONTENT_LOSSES = LOSS_CODES.filter((code) => LOSS_DROPS_CONTENT[code])
 test('adding a code that keeps a report complete needs this list updated', () => {
   assert.deepEqual(INFORMATIONAL_LOSSES.slice().sort(), [
     'attribute-dropped-by-policy',
+    'control-character-replaced',
     'element-dropped-by-policy',
     'getters-unverified',
     'nesting-repaired',

@@ -78,4 +78,5 @@ export const LOSS_CODES = [
   'shadow-root-dropped',
   'getters-replaced',
   'getters-unverified',
+  'control-character-replaced',
 ] as const
