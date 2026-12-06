@@ -144,7 +144,8 @@ make ci
 
 - Readability: a cold read by a reviewer that was not a fresh subagent given only the skill (it read the skill and the diff and said so). Fixed in its own commit, except a shared minimal-environment helper and the position of `parseAnswer`.
 - Opus first round (three single-area reviews, after two broad ones stalled): cleanup errors masking `NO_BROWSER`, a late group kill after the pid could be reused, throwing listeners, `launchMs` above the timer maximum, id clash with the client's commands, a startup listener parsing every message, an unchecked `maxMessageBytes`, an unchecked protocol version, a late `onClose` never firing, a `--version` that could hang on a forking wrapper, relative `PATH` entries. Fixed with tests.
-- Opus second round: see the pull request.
+- Opus second round (two single-area reviews of the fixed diff): two kill loops could overlap and signal a group seen empty (now one shared loop); a failed start plus a failed clean up lost the `NO_BROWSER` code; the end of the pipe could beat the exit and hide the exit code and error output; the `--version` child was signalled twice; a very large `maxMessageBytes` could crash on decode. All fixed with tests. Left: the profile may be written to again by helpers that outlive a failed kill (the error then names the profile).
+- Prose: drafted with the writing rules and read through by me against `writing-review` (a self-review, not independent).
 
 ### Open
 
