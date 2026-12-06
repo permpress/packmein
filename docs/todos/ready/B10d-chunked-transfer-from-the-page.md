@@ -22,7 +22,7 @@ Keep every message that leaves a page under the 31 MiB that [E6](../../research/
 - `packages/browser/src/inject.ts`: `CHUNK_RAW_BYTES`, `base64Of` and the `run` method of the injected object.
 - D18: binary data moves in separate small chunks. D55 fixes the size: 8 MiB raw, about 10.7 MiB of base64 text, a quarter of the limit.
 - [C10](C10-chrome-verification-of-large-output.md) moves a large skeleton into Chrome in bounded pieces. This todo is its counterpart for output that leaves a page.
-- [C5a](C5a-cdp-capture-driver.md) reads the result of `run`; it adapts to the new shape, as its risks section says.
+- [C5a](../done/C5a-cdp-capture-driver.md) reads the result of `run`; it adapts to the new shape, as its risks section says.
 
 ## Scope
 
@@ -81,7 +81,7 @@ make ci
 
 ## Docs to update
 
-Plan section 9.2 (the B10d row); `packages/browser/README.md`; `docs/agents/layout.md`; [C5a](C5a-cdp-capture-driver.md)'s note on B10's hand-off shape.
+Plan section 9.2 (the B10d row); `packages/browser/README.md`; `docs/agents/layout.md`; [C5a](../done/C5a-cdp-capture-driver.md)'s note on B10's hand-off shape.
 
 ## Risks and open questions
 
