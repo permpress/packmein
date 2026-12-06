@@ -140,4 +140,4 @@ make ci
 - Owner: keep `IsolateSandboxedIframes` on in the product (above)?
 - How C8d sees popups, since Chrome 158 does not attach them through the page.
 - Whether `Target` should carry `waitingForDebugger` so that C5b can report a target that was set up late.
-- `make ci`: see the pull request.
+- `make ci` green on the first queued run, 2026-12-06: script tests 57 pass; Node 1,328 pass, 0 fail; Bun 901 pass, 427 skipped (the Chrome files run on Node only), 0 fail.
