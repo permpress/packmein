@@ -4,7 +4,12 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { INJECTED_SCRIPT, INSTALL_SCRIPT, type InstallMode } from '@packmein/browser'
+import {
+  INJECTED_SCRIPT,
+  INSTALL_SCRIPT,
+  type InstallMode,
+  type WalkResult,
+} from '@packmein/browser'
 import type { CaptureRecord, NodeOp, Report } from '@packmein/core'
 import type { TrueElement, TrueNode } from '../src/in-chrome.ts'
 import { type FixtureServer, startFixtureServer } from '../src/server.ts'

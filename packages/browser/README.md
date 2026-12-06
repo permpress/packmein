@@ -4,7 +4,9 @@
 
 ## The walker copies the page in one synchronous step
 
-`walk(document, installed, options)` reads the light tree of a page and returns its records, its losses and how its getters were read. It never awaits and changes nothing. It reads only through DOM functions that `install` saved, calls them only through the saved `Reflect.apply`, and keeps its state in objects with no prototype, so a page that replaced a getter, an iterator or a built-in cannot change what is read or written. It records elements, text and attributes. It skips comments and processing instructions and a `template`'s content. It records each open shadow root as a `shadow` operation, then the root's children, then its host's light children, and each root takes an id and counts toward `limits.nodes`. A closed root is read through a lookup, from the early hook or from the `closedShadowRoot` hook that the host passes (see below), and is written open with no loss. A lookup that throws, or answers with something that is not the host's own root, adds the loss `shadow-root-dropped`. It never records the `value` of an `input` or the text of a `textarea`. A link's `href` is the resolved address, unless it starts with `#`. `style` elements and attributes pass through for the serializer to drop. A tree over a limit (`limits.nodes`, `RECORD_LIMITS`) throws `INVALID_INPUT`. That includes a script (or any text node) over 1 MiB, which throws and is not cut.
+`walk(document, installed, options)` reads the light tree and the shadow trees of a page and returns its records, its losses and how its getters were read. It never awaits and changes nothing. It reads only through DOM functions that `install` saved, calls them only through the saved `Reflect.apply`, and keeps its state in objects with no prototype, so a page that replaced a getter, an iterator or a built-in cannot change what is read or written. It records elements, text and attributes. It skips comments, processing instructions and a `template`'s content. It never records the `value` of an `input` or the text of a `textarea`. A link's `href` is the resolved address, unless it starts with `#`. `style` elements and attributes pass through for the serializer to drop. A tree over a limit (`limits.nodes`, `RECORD_LIMITS`) throws `INVALID_INPUT`. That includes a script (or any text node) over 1 MiB, which throws and is not cut.
+
+Each open shadow root becomes a `shadow` operation, then the root's children, then its host's light children. A root takes an id and counts toward `limits.nodes`. A closed root is found through a lookup, from the early hook or from the `closedShadowRoot` function that the embedding program passes, and is serialized as an open declarative root with no loss. The walk adds the loss `shadow-root-dropped` for a root it found but could not read: a lookup that throws or answers with something that is not that element's root, or a late page whose `shadowRoot` getter answers falsely.
 
 `install(mode, document)` saves the getters and says how far they can be trusted. The mode sets the report's `getters` field:
 
@@ -25,7 +27,7 @@ console.log(report.status, report.getters)
 
 `snapshot(document, options)` is the whole page route. It checks the signal and `unsupportedInPage(options)` before it reads anything, then walks, packs and verifies. A page cannot honor `javascript: false`, `cookies`, `scroll: true`, `viewport`, `timeouts`, `allowPrivateNetwork: true` or `formText: true`, so `snapshot` rejects with `UNSUPPORTED_OPTION` and names them. It calls `install('late')`, so its report is always late.
 
-## Closed shadow roots need the page's own world
+## Closed shadow roots need the early hook in the page's world, or a lookup from the embedding program
 
 A page cannot read a closed shadow root, so the report says whether the walk could: `shadowRoots` is `tracked` when closed roots were looked up and `open-only` when only open ones could be read.
 
@@ -36,9 +38,19 @@ A page cannot read a closed shadow root, so the report says whether the walk cou
 | `isolated-world` or `late` install, no hook                                         | `open-only`   | Not seen, and no loss can name them                          |
 | `new-document`, but the page replaced `attachShadow` after the install              | `open-only`   | Roots made through the page's own replacement may be missing |
 
-What the tracker changes in the page: one function. `Element.prototype.attachShadow` becomes a `Proxy` of the native function, with the same name and length, a `toString` that shows `[native code]` (without the name), and the same flags on the property. An error that the native function throws carries one extra stack frame, so a page that looks hard can tell the wrapper apart. Each call reaches the native function with its arguments, and the root it makes stays closed. When the host does not hand the root out, the tracker keeps it in a `WeakMap` under its host. The tracker adds no property to the page and changes no node. It reads through functions saved at install, so a page that later replaces `WeakMap`, `Reflect` or `shadowRoot` cannot change what it finds.
+The install script's tracker changes one function in the page, `Element.prototype.attachShadow`. The function becomes a `Proxy` of the native one, with the same name, length and property flags. Its `toString` shows `[native code]` (V8 leaves out the name). Each call reaches the native function with its arguments, and the root it makes stays closed.
 
-The lookup stays inside the hook's own `walk`; the frozen hook object does not carry it, so a page that finds the hook's name cannot ask it for live closed roots (it can still call `walk` and read their text). `tracked` means that the lookup was there, not that it found every closed root. Known limits: a root that the HTML parser makes from `<template shadowrootmode="closed">` never passes through `attachShadow`, nor does a root made by `setHTMLUnsafe` or by cloning a host with a clonable root, so none of them is tracked; a root made through another realm's `attachShadow` (an `iframe`'s) is not tracked either; and manual slot assignment (`slot.assign`) is not read.
+When the element's `shadowRoot` getter returns `null`, the tracker keeps the root in a `WeakMap` under that element. It adds no property to the page and changes no node. It reads through functions saved at install, so a page that later replaces `WeakMap`, `Reflect` or `shadowRoot` cannot change what it finds. An error that the native function throws carries one extra stack frame, so a page that inspects stack traces can tell the wrapper from the native function.
+
+The frozen hook object does not carry the lookup, so a page that finds the hook's name cannot get live closed roots. It can still call `walk` and read their text.
+
+`tracked` means that the lookup was there, not that it found every closed root. The tracker does not see:
+
+- a root that the HTML parser makes from `<template shadowrootmode="closed">`, which never passes through `attachShadow`;
+- a root made by `setHTMLUnsafe`, or by cloning a host with a clonable root;
+- a root made through another realm's `attachShadow`, such as an `iframe`'s;
+- a root made before a late install;
+- manual slot assignment (`slot.assign`), which the walk does not read.
 
 ## Two scripts let a host read the page before page code runs
 
@@ -50,4 +62,4 @@ The host wraps `INSTALL_SCRIPT` in a function with two parameters, `PACKMEIN_MOD
 
 ## Only Chrome has been tested
 
-The tests in `packages/harness` run the scripts in Chrome. Firefox and WebKit, Content Security Policy that forbids injected scripts, extension worlds and frames that the hook does not cover (`srcdoc`, `document.write`, popups) are untested. `dist/` declarations of `walk`, `snapshot` and the hook types name DOM types, so a package that compiles against them needs `lib: dom` or `skipLibCheck`.
+The tests in `packages/harness` run the scripts in Chrome only. Saved files are also opened offline in Firefox and WebKit. These are untested: the scripts in those engines, a Content Security Policy that forbids injected scripts, extension worlds, and frames that the hook does not cover (`srcdoc`, `document.write`, popups). `dist/` declarations of `walk`, `snapshot` and the hook types name DOM types, so a package that compiles against them needs `lib: dom` or `skipLibCheck`.
