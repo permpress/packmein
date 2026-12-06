@@ -4,7 +4,11 @@ import type { CaptureItem } from '@packmein/core'
 import { documentOf, el, frameOf, type Piece, records, resourceItems } from './hostile-build.ts'
 import { type HostileCase, IMG, PWN } from './hostile-cases.ts'
 
-const IMAGE_BYTES = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4, 5])
+const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
+const IMAGE_BYTES = Uint8Array.from([...PNG_SIGNATURE, 1, 2, 3, 4, 5])
+/** Bytes that the packer takes for a PNG, whatever follows the signature. */
+const afterSignature = (rest: ArrayLike<number>): Uint8Array =>
+  Uint8Array.from([...PNG_SIGNATURE, ...Array.from(rest)])
 const A300 = 'A'.repeat(300)
 const BYPASS_1 = `<a=;base64,${A300}/onmouseover=x()>hi`
 const BYPASS_2 = `<a=;base64,${A300}/onclick=x()>hi</a=><p><b title=";base64,${A300}">1</p>2`
@@ -141,12 +145,12 @@ const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'imag
 const PLAYABLE_TYPES = ['audio/mpeg', 'audio/ogg', 'audio/wav', 'video/mp4', 'video/webm']
 
 /** One element per allowed type and slot: each resource holds markup, and each use is one resource. */
-function everySlot(bytes: Uint8Array, label: string): CaptureItem[] {
+function everySlot(bytesOf: (type: string) => Uint8Array, label: string): CaptureItem[] {
   const resources: CaptureItem[] = []
   const elements: Piece[] = []
   const use = (type: string, element: string, attribute: string): void => {
     const handle = `${label}-${resources.length}`
-    resources.push(...resourceItems(handle, type, bytes))
+    resources.push(...resourceItems(handle, type, bytesOf(type)))
     elements.push(el(element, { [attribute]: { resource: handle } }))
   }
   for (const type of IMAGE_TYPES) {
@@ -174,9 +178,9 @@ const WRONG_LABELS = [
   'font/woff2',
 ]
 
-const labelled = (types: string[]): CaptureItem[] => [
+const labelled = (types: string[], bytes: Uint8Array = SVG_BYTES): CaptureItem[] => [
   ...records(documentOf(types.map((_, index) => el('img', { src: { resource: `w${index}` } })))),
-  ...types.flatMap((type, index) => resourceItems(`w${index}`, type, SVG_BYTES)),
+  ...types.flatMap((type, index) => resourceItems(`w${index}`, type, bytes)),
 ]
 
 /** Resources used where the serializer writes no resource: the loss says why, the file holds no data address. */
@@ -256,28 +260,68 @@ const resourceCase = (
   ...rest,
 })
 
+const ascii = (text: string): number[] => Array.from(text, (character) => character.charCodeAt(0))
+const SIZE = [0x24, 0, 0, 0]
+/** How a file of each allowed type starts, as the packer's sniffer reads it. */
+const SIGNATURES: Record<string, number[]> = {
+  'image/png': PNG_SIGNATURE,
+  'image/jpeg': [0xff, 0xd8, 0xff],
+  'image/gif': ascii('GIF89a'),
+  'image/webp': [...ascii('RIFF'), ...SIZE, ...ascii('WEBP')],
+  'image/avif': [...SIZE, ...ascii('ftypavif')],
+  'audio/mpeg': ascii('ID3'),
+  'audio/ogg': ascii('OggS'),
+  'audio/wav': [...ascii('RIFF'), ...SIZE, ...ascii('WAVE')],
+  'video/mp4': [...SIZE, ...ascii('ftypisom')],
+  'video/webm': [0x1a, 0x45, 0xdf, 0xa3],
+}
+const polyglot = (markup: Uint8Array) => (type: string) =>
+  Uint8Array.from([...(SIGNATURES[type] ?? []), ...markup])
+
 export const RESOURCES: HostileCase[] = [
+  // Markup behind a real signature is a file of that type to the packer, so it reaches every slot
+  // of its family and Chrome judges what it does there.
+  ...[
+    ['svg', SVG_BYTES],
+    ['html', HTML_BYTES],
+  ].map(([label, markup]) =>
+    resourceCase(
+      `${label as string}-bytes-behind-a-signature-under-every-allowed-type-and-slot`,
+      () => everySlot(polyglot(markup as Uint8Array), `${label as string}-signed`),
+      {
+        by: 'escaping',
+        present: ['data:image/png;base64,', 'data:audio/ogg;base64,', 'data:video/webm;base64,'],
+      },
+    ),
+  ),
   ...[
     ['svg', SVG_BYTES],
     ['html', HTML_BYTES],
   ].map(([label, bytes]) =>
     resourceCase(
       `${label as string}-bytes-under-every-allowed-type-and-slot`,
-      () => everySlot(bytes as Uint8Array, label as string),
+      () => everySlot(() => bytes as Uint8Array, label as string),
       {
-        // The serializer cannot see what the bytes are; only the media type is checked.
-        by: 'escaping',
-        present: [`data:image/png;base64,${base64Of((bytes as Uint8Array).slice(0, 6))}`],
+        // The packer finds the type from the bytes: markup has none, whatever the label says.
+        losses: ['media-type-refused'],
+        absent: [/data:[a-z]+\/[a-z]/],
       },
     ),
   ),
-  // `IMAGE/PNG` is the one label that is a real image type in other letters, and the serializer
-  // writes it as `image/png`; the other eleven are refused.
-  resourceCase('wrong-media-type-labels-on-img', () => labelled(WRONG_LABELS), {
+  resourceCase('markup-bytes-under-wrong-media-type-labels-on-img', () => labelled(WRONG_LABELS), {
     losses: ['media-type-refused'],
-    present: ['data:image/png;base64,'],
-    absent: [/data:image\/svg/, /data:text/, /data:application/, /data:font/, /onerror/, /<svg/],
+    absent: [/data:[a-z]+\/[a-z]/, /onerror/, /<svg/],
   }),
+  // The bytes decide, so a lying label opens no slot and shuts none: all twelve are image/png.
+  resourceCase(
+    'image-bytes-under-wrong-media-type-labels-on-img',
+    () => labelled(WRONG_LABELS, IMAGE_BYTES),
+    {
+      by: 'escaping',
+      present: [`data:image/png;base64,${base64Of(IMAGE_BYTES)}`],
+      absent: [/data:image\/svg/, /data:text/, /data:application/, /data:font/, /onerror/, /<svg/],
+    },
+  ),
   resourceCase(
     'resources-on-slots-that-are-not-allowed',
     () => [
@@ -341,7 +385,7 @@ export const RESOURCES: HostileCase[] = [
       ...resourceItems(
         'r1',
         'image/png',
-        Uint8Array.from({ length: 4096 }, (_, i) => (i * 7 + (i >> 3)) & 255),
+        afterSignature(Array.from({ length: 4096 }, (_, i) => (i * 7 + (i >> 3)) & 255)),
       ),
     ],
     { by: 'escaping' },
@@ -353,7 +397,7 @@ export const RESOURCES: HostileCase[] = [
       ...resourceItems(
         'r1',
         'image/png',
-        Uint8Array.from(Buffer.from('\0\0/onerror=x()//onload=x()/ onclick=a b="', 'latin1')),
+        afterSignature(Buffer.from('\0\0/onerror=x()//onload=x()/ onclick=a b="', 'latin1')),
       ),
     ],
     { by: 'escaping' },

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { test } from 'node:test'
 import {
   type CaptureItem,
@@ -22,6 +23,7 @@ import {
   sampleBytes,
   setupFor,
   TOKEN_PATTERN,
+  zeroedImageBytes,
 } from './pack-helpers.ts'
 
 const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes)
@@ -67,7 +69,7 @@ test('an image of 700,000 bytes in 3 chunks is written as the base64 of its byte
     ...pageItems(IMAGE_PAGE),
     ...resourceItems('a', bytes, RECORD_LIMITS.chunkBytes, {
       bytes: bytes.length,
-      sha256: 'ab',
+      sha256: createHash('sha256').update(bytes).digest('hex'),
       via: 'fetch',
     }),
   ]
@@ -81,7 +83,7 @@ test('an image of 700,000 bytes in 3 chunks is written as the base64 of its byte
       url: 'https://example.test/a',
       outcome: 'embedded',
       bytes: 700_000,
-      sha256: 'ab',
+      sha256: createHash('sha256').update(bytes).digest('hex'),
       via: 'fetch',
     },
   ])
@@ -347,7 +349,7 @@ test('a resource of 200 MiB in 800 chunks, with limits.resourceBytes raised, is 
         kind: 'chunk',
         handle: 'a',
         index,
-        data: new Uint8Array(RECORD_LIMITS.chunkBytes),
+        data: zeroedImageBytes(RECORD_LIMITS.chunkBytes),
         last: index === chunkCount - 1,
       }
     }

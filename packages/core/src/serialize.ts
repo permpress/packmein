@@ -262,7 +262,7 @@ function claimResourceAddress(
   const declaredType = typeof record.mediaType === 'string' ? record.mediaType : undefined
   const mediaType = (declaredType ?? '').toLowerCase()
   if (!allowedTypes.has(mediaType)) {
-    writer.log.note('media-type-refused', declaredType ?? 'none')
+    writer.log.note('media-type-refused', declaredType ?? 'unknown')
     return undefined
   }
   const counter = writer.context.nextToken()

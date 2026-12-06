@@ -97,10 +97,11 @@ export interface ResourceRecord {
   handle: ResourceHandle
   url: string
   status: 'loaded' | 'failed' | 'blocked' | 'oversized'
+  /** What the route says. The packer ignores it and uses the type that the first bytes show. */
   mediaType?: string
-  /** Size of the raw resource. */
+  /** Size of the raw resource. The packer counts the bytes itself; a different value fails the resource. */
   bytes?: number
-  /** Hex SHA-256 digest of the raw resource. */
+  /** Hex SHA-256 digest of the raw resource. The packer hashes the bytes itself; a different value fails the resource. */
   sha256?: string
   /** The route or hook that fetched the bytes. */
   via?: string

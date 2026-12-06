@@ -5,11 +5,11 @@
 | Field | Value |
 |---|---|
 | ID | `B12a` |
-| Status | `ready` |
+| Status | `done` |
 | Plan | [packmein v1](../../plans/packmein-v1.md), sections 5.1, 5.4, 5.7 and 9.2 (row 11 onward, resources) |
 | Depends on | B9c |
 | ADRs | None |
-| Branch | `feat/b12a-media-type-and-hash-in-packer` |
+| Branch | `feat/b12a-media-type-and-hash` |
 | PR title | `feat(core): the packer sniffs each resource's type and hashes its bytes` |
 | Size | M planned (about 250 lines of source, 350 of tests); expect L |
 | PR | — |
@@ -53,10 +53,10 @@ Stop trusting a route for two facts about a resource. The packer reads the type 
 
 ## Steps
 
-- [ ] Write `sha256.ts` and its vector tests (empty, `abc`, the million-`a` vector, chunk splits at 1, 63, 64 and 65 bytes).
-- [ ] Write `sniff.ts` and the signature table with a test per row.
-- [ ] Change `stream.ts` and `pack.ts`; keep the spool order and the abort rules.
-- [ ] Update the tests that label bytes by header: `packages/core/test/pack-helpers.ts` labels `sampleBytes` (not PNG) as `image/png`, and `packages/harness/test/hostile-cases-resources.ts` uses every playable type. Give them real signatures or expect `media-type-refused`, and update the tests of header `bytes` and `sha256`.
+- [x] Write `sha256.ts` and its vector tests (empty, `abc`, the million-`a` vector, chunk splits at 1, 63, 64 and 65 bytes).
+- [x] Write `sniff.ts` and the signature table with a test per row.
+- [x] Change `stream.ts` and `pack.ts`; keep the spool order and the abort rules.
+- [x] Update the tests that label bytes by header: `packages/core/test/pack-helpers.ts` labels `sampleBytes` (not PNG) as `image/png`, and `packages/harness/test/hostile-cases-resources.ts` uses every playable type. Give them real signatures or expect `media-type-refused`, and update the tests of header `bytes` and `sha256`.
 
 ## Edge cases (must be covered)
 
@@ -99,10 +99,45 @@ Plan sections 5.4 and 9.2; B8's open question on `sha256` (note the answer in th
 
 ## Definition of done
 
-- [ ] Claimed: first commit moved this file `ready/` -> `ongoing/`
-- [ ] Follows the applicable guidelines
-- [ ] Both `/code-review` rounds run per `AGENTS.md`; findings and fixes in commit messages
-- [ ] `/write-readable-code` run if code changed; findings fixed or explained, listed in commit messages
-- [ ] Prose drafted with `/writing` and reviewed with `/writing-review`
-- [ ] `make check` and `make test` green
-- [ ] Moved `ongoing/` -> `done/` in the last work commit; plan updated; Implementation Record added
+- [x] Claimed: first commit moved this file `ready/` -> `ongoing/`
+- [x] Follows the applicable guidelines
+- [x] Both `/code-review` rounds run per `AGENTS.md`; findings and fixes in commit messages
+- [x] `/write-readable-code` run if code changed; findings fixed or explained, listed in commit messages
+- [x] Prose drafted with `/writing` and reviewed with `/writing-review`
+- [x] `make check` and `make test` green
+- [x] Moved `ongoing/` -> `done/` in the last work commit; plan updated; Implementation Record added
+
+## Implementation Record (2026-12-06)
+
+### What was built
+
+- `packages/core/src/sha256.ts`: an incremental SHA-256 written from FIPS 180-4, with no Node or DOM import. Its constants were computed from the square and cube roots of the primes, and the tests check them against the standard vectors and `node:crypto`.
+- `packages/core/src/sniff.ts`: `sniffMediaType` reads at most 16 bytes and knows the signatures in the todo. `fingerprint.ts` (new, not in the todo) keeps the hash, the count and the first 16 bytes while the chunks arrive, so a signature split across chunks is joined.
+- `stream.ts` hashes and counts each kept chunk and, when the stream ends, gives every loaded record the sniffed type, the computed `bytes` and the computed `sha256`. A header `bytes` or `sha256` that differs fails the resource (`resource-unreadable`) and discards its spool. A header hash in upper case counts as equal.
+- The report and the serializer read the record, so a wrong label opens no slot. `media-type-refused` now names `unknown` when no signature matched. `core` exports nothing new.
+- Tests: 54 new core cases across `sha256`, `sniff` and `pack-resources`, plus one for a chunk that tries to keep its buffer. The 200 MiB check of 800 chunks matches `node:crypto`. One harness case packs the `image` fixture's PNG with a lying label and no hash and shows the report's hash equals the one `readSavedResources` finds. The planted fault (`RIFF` alone as WebP) fails five tests.
+- Size: about 290 lines of source and 630 of tests, against 250 and 350 planned.
+
+### Answer to B8's open question
+
+[B8](B8-record-and-report-types.md) asked where `sha256` comes from. The packer computes it (D60), so core carries its own SHA-256, and a route's value is only checked.
+
+### Deviations and additions
+
+- **Header values for resources that were not loaded.** A `blocked`, `failed` or `oversized` header's `bytes` and `sha256` are dropped, because the packer never saw bytes to check them against. An oversized resource that sent chunks reports the bytes counted and no hash. The todo is silent here.
+- **A loaded resource refused for its type is not listed in the report**, as in B9c, so the edge row "0 bytes: report `bytes: 0`" holds for the record, which the test reads, and not for `Report.resources`.
+- **MPEG frames:** the sync check also needs a valid version, a layer of II or III and a valid bitrate and sample-rate index. Layer I and AAC in ADTS are not taken for audio, and UTF-16 text with a byte order mark is not either (review finding).
+- **A chunk is copied without asking its own `constructor`** (`items.ts`). `slice` honoured `Symbol.species`, which let a producer keep the buffer and change it after the hash (review finding, pre-existing code).
+- **Harness cases:** the hostile cases that put markup under an image or playable label now expect `media-type-refused`. New cases put markup behind a real signature in every slot, so Chrome still judges it. `sampleBytes` in the core tests starts with a PNG signature.
+
+### Open
+
+- An AVIF file with `mif1` as its major brand, and a HEIC file, are read as `video/mp4`, as the todo's `....ftyp` rule says. They are refused on `img`. A compatible-brand scan needs more than 16 bytes.
+- Hashing is pure JavaScript at about 80 to 150 MB/s on a laptop (200 MiB took 1.3 to 3.2 s unloaded). Every loaded resource is hashed, used or not. On Workers it is unmeasured; `crypto.subtle` is the fallback the todo names.
+- Fonts have a type but no slot yet; B12d and B11b add the slots.
+
+### Checks
+
+- `pnpm run check-code` passes locally. Core tests: 662 pass. `hostile.test.ts` (all topics), `hostile-fuzz.test.ts` (300 seeds) and the new harness case pass on Node with Chrome 158, run one file at a time.
+- `make ci` ran on GitHub's `code` job (Node and Bun); see the PR. The shared local queue was not used.
+- Prose was drafted with the `writing` skill and reviewed by the author only (a self-review).

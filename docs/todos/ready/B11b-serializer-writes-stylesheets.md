@@ -61,7 +61,7 @@ Replace the drop of D24 for `style` elements and stylesheet records. `serializeF
 
 ## Steps
 
-- [ ] Write `CSS_RESOURCE_SLOTS` (the font signatures and types come from [B12a](B12a-media-type-and-hash-in-packer.md)) and a test that every type it allows is on B11c's list, and tests that each context takes only its types (E8: a `video/webm` label was accepted on a poster).
+- [ ] Write `CSS_RESOURCE_SLOTS` (the font signatures and types come from [B12a](../done/B12a-media-type-and-hash-in-packer.md)) and a test that every type it allows is on B11c's list, and tests that each context takes only its types (E8: a `video/webm` label was accepted on a poster).
 - [ ] Check (D80, from B11a's open item) that each resource segment's `context` fits the place where `rewriteSegments` leaves its reference: a `font` handle only in an `@font-face` `src`, an image handle only where an image is valid. A handle in the wrong place is neutralized, noted as `style-dropped`, and never written as a live `url()`. Add the rows below.
 - [ ] Teach `source.ts` to attach stylesheet records to their scope and owner; teach `serialize.ts` to write them; remove them from `ignored`.
 - [ ] Change B9e's style rows to the new expectation, each naming the layer that stops it (rewriter, anchor, verifier scan).

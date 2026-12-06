@@ -23,6 +23,7 @@ import {
   sampleBytes,
   setupFor,
   TOP,
+  zeroedImageBytes,
 } from './pack-helpers.ts'
 
 function codeOf(error: unknown): string | undefined {
@@ -205,7 +206,7 @@ test('an abort ends a stream that never yields, a verifier that never answers, a
   }
   const items = [
     ...pageItems(pageOf(h('img', { src: { resource: 'a' } }))),
-    ...resourceItems('a', sampleBytes(3)),
+    ...resourceItems('a', sampleBytes(10)),
   ]
   await assert.rejects(
     pack(
@@ -343,7 +344,7 @@ function sizedResource(bytes: number): { items: () => AsyncIterable<CaptureItem>
         kind: 'chunk',
         handle: 'a',
         index,
-        data: new Uint8Array(length),
+        data: zeroedImageBytes(length),
         last: index === chunkLengths.length - 1,
       }
     }
@@ -351,7 +352,7 @@ function sizedResource(bytes: number): { items: () => AsyncIterable<CaptureItem>
   const spool: Spool = {
     async write() {},
     async *read() {
-      for (const length of chunkLengths) yield new Uint8Array(length)
+      for (const length of chunkLengths) yield zeroedImageBytes(length)
     },
     async discard() {},
     async release() {},
