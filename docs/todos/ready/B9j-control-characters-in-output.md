@@ -1,6 +1,6 @@
 # B9j: Replace control characters in attribute values and text, with a loss
 
-> **Decided 2026-12-06 (D94).** The owner chose 'Accept both (Recommended)': the loss name `control-character-replaced` (informational, U+FFFD) stands, with `getters-unverified` of B10b.
+> **Decided 2026-12-06 (D94).** The owner chose 'Accept both (Recommended)': the loss name `control-character-replaced` (informational, U+FFFD) stands, with `getters-unverified` of B10b. Also decided 2026-12-06: D97, 'Keep U+FFFD (Recommended)': text gets U+FFFD too, not a space, though a form feed in a `pre` was whitespace. D98, 'Drop it, `partial` (Recommended)': a link whose `href` starts with a control character stays dropped as `reference-dropped` (`partial`), and leading control characters are not stripped before the scheme check.
 
 | Field | Value |
 |---|---|
