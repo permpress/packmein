@@ -3,11 +3,11 @@
 | Field | Value |
 |---|---|
 | ID | `C5a` |
-| Status | `ready` |
+| Status | `ongoing` |
 | Plan | [packmein v1](../../plans/packmein-v1.md), sections 5.1, 6, 7.1 and 9.4 (row C5a) |
 | Depends on | B10, C3 |
 | ADRs | None |
-| Branch | `feat/c5a-cdp-capture-driver` |
+| Branch | `feat/c5a-snapshot-handoff` |
 | PR title | `feat(cdp): copy a page's top frame through the injected bundle` |
 | Size | M (planned 350 lines with tests; B10's hand-off to the host is the unknown) |
 | PR | — |
