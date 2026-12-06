@@ -136,12 +136,13 @@ test('close is idempotent and tells the listeners once, without a reason', () =>
 test('a message listener that throws closes the connection and the host survives', () => {
   const { browser, answers } = fakeBrowser()
   const connection = pipeConnection(browser)
-  const { closes } = collect(connection)
+  const { closes, messages: seen } = collect(connection)
   connection.onMessage(() => {
     throw new Error('listener broke')
   })
   answers.write('{"a":1}\0{"b":2}\0')
   assert.equal((closes[0] as PipeCloseError).reason, 'listener-failed')
+  assert.deepEqual(seen, ['{"a":1}'])
 })
 
 test('a close listener that throws does not stop the others', () => {
@@ -169,21 +170,31 @@ test('a listener added after the close hears of it, even one that throws', async
   assert.equal((reasons[0] as PipeCloseError).reason, 'browser-exited')
 })
 
-test('the end of the answer pipe closes the connection while the process lives', () => {
-  const { browser, answers } = fakeBrowser()
-  const { closes } = collect(pipeConnection(browser))
-  answers.end()
-  return new Promise<void>((done) =>
-    setImmediate(() => {
-      assert.equal(closes.length, 1)
-      done()
-    }),
-  )
-})
-
 test('a byte limit that is not a whole number above 0 is INVALID_INPUT', () => {
   const { browser } = fakeBrowser()
   for (const maxMessageBytes of [0, -1, Number.NaN, 1.5, '9' as never]) {
     assert.throws(() => pipeConnection(browser, { maxMessageBytes }), { code: 'INVALID_INPUT' })
   }
+})
+
+test('the end of the pipe before the exit still reports the exit and the error output', async () => {
+  const { browser, emitter, answers } = fakeBrowser()
+  const connection = pipeConnection(browser)
+  const { closes } = collect(connection)
+  emitter.stderr.write('it broke')
+  answers.end()
+  await new Promise((done) => setImmediate(done))
+  emitter.emit('exit', 3, null)
+  emitter.emit('close', 3, null)
+  assert.equal(closes.length, 1)
+  assert.match(String(closes[0]?.message), /exited \(3\)/)
+  assert.equal(connection.errorOutput(), 'it broke')
+})
+
+test('the end of the answer pipe closes the connection while the process lives', async () => {
+  const { browser, answers } = fakeBrowser()
+  const { closes } = collect(pipeConnection(browser))
+  answers.end()
+  await new Promise((done) => setTimeout(done, 700))
+  assert.equal((closes[0] as PipeCloseError).reason, 'browser-exited')
 })

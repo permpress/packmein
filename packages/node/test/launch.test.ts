@@ -162,7 +162,11 @@ test('two close calls at once end the browser once and both settle', async () =>
   await withScratch(async ({ scratch, profileHome }) => {
     const chrome = await fakeChrome(scratch)
     const launched = await launchChrome({ browser: chrome.path })
+    const { helper } = await readInfo(profileHome)
+    const pid = Number(await readFile(chrome.pidFile, 'utf8'))
     await Promise.all([launched.close(), launched.close()])
+    assert.equal(isAlive(pid), false)
+    assert.equal(isAlive(helper), false)
     assert.deepEqual(await readdir(profileHome), [])
   })
 })

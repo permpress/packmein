@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
 import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, relative } from 'node:path'
 import { test } from 'node:test'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { candidateBrowserPaths, findChrome } from '../src/find.ts'
 import { chromeVersion, parseVersionLine } from '../src/version.ts'
+import { isAlive } from './fake-chrome.ts'
 
 async function withFolder(use: (folder: string) => Promise<void>): Promise<void> {
   const folder = await mkdtemp(join(tmpdir(), 'pm-find-'))
@@ -128,10 +130,14 @@ test('--version runs without the caller secrets', async () => {
 
 test('a hung --version is ended with its forked children', async () => {
   await withFolder(async (folder) => {
-    const path = await script(join(folder, 'hang'), 'sleep 300 &\nsleep 300')
+    const childPid = join(folder, 'child-pid')
+    const path = await script(join(folder, 'hang'), `sleep 300 &\necho $! > ${childPid}\nsleep 300`)
     const started = Date.now()
     await assert.rejects(chromeVersion(path, 500), NO_BROWSER)
     assert.ok(Date.now() - started < 5000)
+    const forked = Number(await readFile(childPid, 'utf8'))
+    for (let tries = 0; tries < 40 && isAlive(forked); tries += 1) await sleep(50)
+    assert.equal(isAlive(forked), false)
   })
 })
 
@@ -139,7 +145,7 @@ test('relative PATH entries are not searched, and a named browser is made absolu
   assert.ok(!candidateBrowserPaths('.:bin::/usr/bin').some((place) => !place.startsWith('/')))
   await withFolder(async (folder) => {
     const path = await script(join(folder, 'chrome'), 'true')
-    assert.equal(await findChrome({ browser: path }), path)
+    assert.equal(await findChrome({ browser: relative(process.cwd(), path) }), path)
   })
 })
 

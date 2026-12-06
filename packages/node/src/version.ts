@@ -60,24 +60,28 @@ function readVersionOutput(path: string, timeLimitMs: number): Promise<string> {
     })
     const pieces: Buffer[] = []
     let bytes = 0
-    const fail = (why: string) => {
+    let timer: NodeJS.Timeout | undefined
+    let settled = false
+    // The group is signalled once: after that its id may belong to another group.
+    const settle = (outcome: () => void) => {
+      if (settled) return
+      settled = true
       clearTimeout(timer)
       killGroupQuietly(child.pid)
-      reject(new Error(why))
+      outcome()
     }
-    const timer = setTimeout(() => fail(`no answer within ${timeLimitMs} ms`), timeLimitMs)
-    child.stdout.on('data', (chunk: Buffer) => {
+    const fail = (why: string) => settle(() => reject(new Error(why)))
+    child.stdout?.on('data', (chunk: Buffer) => {
       bytes += chunk.length
       if (bytes > MAX_OUTPUT_BYTES) fail('it printed too much')
       else pieces.push(chunk)
     })
     child.on('error', (error) => fail(error.message))
     child.on('close', (code, signal) => {
-      clearTimeout(timer)
-      killGroupQuietly(child.pid)
-      if (code === 0) resolve(Buffer.concat(pieces).toString('utf8'))
-      else reject(new Error(`it exited with ${signal ?? code}`))
+      if (code === 0) settle(() => resolve(Buffer.concat(pieces).toString('utf8')))
+      else fail(`it exited with ${signal ?? code}`)
     })
+    timer = setTimeout(() => fail(`no answer within ${timeLimitMs} ms`), timeLimitMs)
   })
 }
 

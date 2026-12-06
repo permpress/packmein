@@ -5,7 +5,13 @@ import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { type CdpConnection, PackmeinError } from '@packmein/cdp'
 import { findChrome } from './find.ts'
-import { MAX_TIMER_MS, type PipeConnection, pipeConnection, requireWholeNumber } from './pipe.ts'
+import {
+  MAX_MESSAGE_BYTES_LIMIT,
+  MAX_TIMER_MS,
+  type PipeConnection,
+  pipeConnection,
+  requireWholeNumber,
+} from './pipe.ts'
 import { type ChromeVersion, chromeVersion, MIN_CHROME_MAJOR } from './version.ts'
 
 /** A first start of Chrome has taken 17 s, so the limit leaves room. */
@@ -106,7 +112,7 @@ function requireValidOptions(options: LaunchChromeOptions): void {
   }
   if (launchMs !== undefined) requireWholeNumber('launchMs', launchMs, MAX_TIMER_MS)
   if (maxMessageBytes !== undefined) {
-    requireWholeNumber('maxMessageBytes', maxMessageBytes, Number.MAX_SAFE_INTEGER)
+    requireWholeNumber('maxMessageBytes', maxMessageBytes, MAX_MESSAGE_BYTES_LIMIT)
   }
   if (noSandbox !== undefined && typeof noSandbox !== 'boolean') {
     throw new PackmeinError('INVALID_INPUT', 'noSandbox must be true or false')
@@ -143,14 +149,22 @@ function signalGroup(leader: number): boolean {
  */
 function groupEnder(leader: number | undefined): () => Promise<void> {
   let seenEmpty = false
-  return async () => {
-    if (leader === undefined || seenEmpty) return
+  let running: Promise<void> | undefined
+  const killUntilEmpty = async () => {
+    if (leader === undefined) return
     const deadline = Date.now() + GROUP_KILL_LIMIT_MS
-    while (signalGroup(leader)) {
+    while (!seenEmpty && signalGroup(leader)) {
       if (Date.now() > deadline) throw new Error(`Chrome's process group ${leader} did not end`)
       await sleep(KILL_RETRY_MS)
     }
     seenEmpty = true
+  }
+  // Callers that overlap share one loop, so that no call signals a group another has seen empty.
+  return () => {
+    running ??= killUntilEmpty().finally(() => {
+      running = undefined
+    })
+    return running
   }
 }
 
@@ -228,13 +242,10 @@ function requireProductMajor(
 
 /** The error to throw when the launch failed and cleaning up failed too. */
 function failedCleanUp(error: unknown, cleanUpError: unknown): unknown {
-  const cause = new AggregateError([error, cleanUpError])
-  if (!(error instanceof PackmeinError)) return cause
-  return new PackmeinError(
-    'NO_BROWSER',
-    `${error.message} Then the clean up failed: ${cleanUpError}`,
-    { cause },
-  )
+  const message = error instanceof Error ? error.message : String(error)
+  return new PackmeinError('NO_BROWSER', `${message} Then the clean up failed: ${cleanUpError}`, {
+    cause: new AggregateError([error, cleanUpError]),
+  })
 }
 
 /** Resolves with the product Chrome reports, or rejects as `NO_BROWSER`. */
@@ -311,6 +322,7 @@ function closeOnce(endGroup: () => Promise<void>, connection: PipeConnection, pr
     }
     connection.close()
     // The profile is removed even when a process would not end.
+    // Helpers that outlive a failed kill may write into the profile, so it is removed last.
     await runAll([endGroup, () => removeProfile(profile)])
   }
   return (): Promise<void> => {

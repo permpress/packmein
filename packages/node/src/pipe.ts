@@ -1,3 +1,4 @@
+import { constants } from 'node:buffer'
 import type { ChildProcess } from 'node:child_process'
 import type { Readable, Writable } from 'node:stream'
 import { type CdpConnection, PackmeinError } from '@packmein/cdp'
@@ -36,6 +37,9 @@ export function requireWholeNumber(name: string, value: unknown, max: number): v
   }
 }
 
+/** The most a message can be: a longer one cannot become a string. */
+export const MAX_MESSAGE_BYTES_LIMIT = constants.MAX_STRING_LENGTH
+
 export interface PipeConnectionOptions {
   /** Longest accepted message in bytes. Default `DEFAULT_MAX_MESSAGE_BYTES`. */
   maxMessageBytes?: number | undefined
@@ -55,7 +59,7 @@ export function pipeConnection(
   browser: ChildProcess,
   { maxMessageBytes = DEFAULT_MAX_MESSAGE_BYTES }: PipeConnectionOptions = {},
 ): PipeConnection {
-  requireWholeNumber('maxMessageBytes', maxMessageBytes, Number.MAX_SAFE_INTEGER)
+  requireWholeNumber('maxMessageBytes', maxMessageBytes, MAX_MESSAGE_BYTES_LIMIT)
   const commands = browser.stdio[3] as Writable
   const answers = browser.stdio[4] as Readable
   const messageListeners: Array<(message: string) => void> = []
@@ -101,7 +105,15 @@ export function pipeConnection(
   }
 
   const completeMessage = () => {
-    const message = Buffer.concat(pieces, pieceBytes).toString('utf8')
+    let message: string
+    try {
+      message = Buffer.concat(pieces, pieceBytes).toString('utf8')
+    } catch (cause) {
+      finish(
+        new PipeCloseError('message-too-large', 'a message of Chrome cannot be held', { cause }),
+      )
+      return
+    }
     pieces = []
     pieceBytes = 0
     for (const listener of [...messageListeners]) {
@@ -135,9 +147,13 @@ export function pipeConnection(
   commands.on('error', () => {})
   answers.on('error', () => {})
   // Chrome closed its end while the process lives: nothing more will arrive.
-  answers.on('end', () =>
-    finish(new PipeCloseError('browser-exited', 'Chrome closed its end of the pipe')),
-  )
+  // The exit usually follows at once and says more, so it gets a moment to come first.
+  answers.on('end', () => {
+    setTimeout(
+      () => finish(new PipeCloseError('browser-exited', 'Chrome closed its end of the pipe')),
+      ERROR_OUTPUT_WAIT_MS,
+    ).unref()
+  })
   browser.on('error', (cause) => {
     // The event also reports a failed kill; then the browser may still run, and its exit or its
     // pipes will say when it is gone.
@@ -154,6 +170,7 @@ export function pipeConnection(
       finish(new PipeCloseError('browser-exited', `Chrome exited (${signal ?? code})`))
     // "close" follows once the error output has been read to its end.
     const timer = setTimeout(finishAsExited, ERROR_OUTPUT_WAIT_MS)
+    timer.unref()
     browser.once('close', () => {
       clearTimeout(timer)
       finishAsExited()
