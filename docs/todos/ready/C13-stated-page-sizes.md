@@ -1,5 +1,7 @@
 # C13: Capture pages at the stated sizes, verify the output in Chrome, and measure
 
+> **Decided 2026-12-06 (D128, D131).** The owner chose 'C10/C13 measure it (Recommended)' for the memory of C6a's 24 MiB image, and 'Keep until C10/C13 (Recommended)' for C5a's limits of 128 Mi characters per read and 32 MiB per message. C13 measures them on real pages. C13 also decides whether to read a charset from `meta` and `@charset` (D122).
+
 | Field | Value |
 |---|---|
 | ID | `C13` |

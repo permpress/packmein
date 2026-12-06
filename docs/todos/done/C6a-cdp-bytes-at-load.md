@@ -155,3 +155,13 @@ make ci
 - Whether a request refused by the egress proxy shows as `blocked` is for C8d to settle: today only a `blockedReason` or `ERR_BLOCKED_BY_*` does.
 - Cache hits with a size are read, and a disk-cache answer that arrives with no size is `size-unknown`; C6b's content read is where those are rescued.
 - `make ci`: see the pull request. Locally the gate was `pnpm run check-code`, the unit tests of `packages/cdp` (205 pass) and `cdp-bytes.test.ts` (12 pass), each file alone.
+
+### Later decisions (2026-12-06)
+
+- D122: 'Acceptable until C13 (Recommended)'. The charset comes from the header only, until C13.
+- D123: 'Keep four (Recommended)'. Four parallel reads and the 1 GiB eager budget (D82) stay until C14.
+- D124: 'Yes, map to blocked (Recommended)'. [C8d](../ready/C8d-egress-proxy-and-launcher.md) maps the proxy's refusal signal to `blocked`.
+- D125: 'Keep, C6b rescues (Recommended)'. A cache answer with no data events stays `size-unknown`; [C6b](../ready/C6b-cdp-byte-fallbacks.md) rescues it.
+- D126: 'Yes (Recommended)'. For one address requested twice, any request that gave bytes serves.
+- D127: 'Internal, carried by losses (Recommended)'. The miss reasons stay internal; [C9b](../ready/C9b-node-capture.md) writes the losses.
+- D128: 'C10/C13 measure it (Recommended)'. [C10](../ready/C10-chrome-verification-of-large-output.md) and [C13](../ready/C13-stated-page-sizes.md) measure the memory of the 24 MiB image.
