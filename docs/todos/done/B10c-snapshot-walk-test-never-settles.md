@@ -118,6 +118,7 @@ I did not reproduce the stall with Chrome under load, because another agent's `m
 
 ### Open
 
+- Follow-up: [B10e](../ready/B10e-step-timeout-closes-the-browser.md) closes the first three open items below and the `own` session in `verify-browser.test.ts` that closes outside a `finally` (D104, D105).
 - A step that times out is abandoned, not cancelled. A page stuck in a loop keeps Chrome busy, so later steps of the same shared session fail at their own limit.
 - A step that times out leaves its Chrome running until the session's own limit (15 minutes for a shared session, 30 for `hostile.test.ts`), so the file ends within that limit, not at the step's.
 - Sessions that tests open with the default 60 s limit still fail with the browser's message ("the browser did not finish within 60000 ms") before the 100 s step message can appear. The message names no step. The owner chose to keep the 60 s default (D103).
