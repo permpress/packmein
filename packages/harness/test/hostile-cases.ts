@@ -385,10 +385,12 @@ const ATTRIBUTE_NAMES: HostileCase[] = [
         stroke: 'URL(http://hostile.invalid/s)',
         filter: 'u\\72 l(http://hostile.invalid/f)',
         cursor: 'auto',
+        mask: 'image-set("http://hostile.invalid/m" 1x)',
+        marker: '"><script>1</script>',
       },
       'x',
     ),
-    [/url\(/i, /hostile\.invalid/, /fill=/, /stroke=/, /filter=/],
+    [/url\(/i, /hostile\.invalid/, /fill=/, /stroke=/, /filter=/, /mask=/, /marker=/],
     ['attribute-dropped-by-policy'],
   ),
   attributeCase(

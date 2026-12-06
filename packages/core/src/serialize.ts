@@ -1,4 +1,3 @@
-import { decodeEscapes } from './css-tokens.ts'
 import { PackmeinError } from './errors.ts'
 import { MAX_FRAME_DEPTH, MAX_SKELETON_LENGTH, RECORD_LIMITS } from './limits.ts'
 import { createLossLog, type LossCode, type LossLog } from './losses.ts'
@@ -282,8 +281,18 @@ function claimResourceAddress(
   return `data:${mediaType};base64,${token}`
 }
 
-/** True when the offline scan would read `url(` in the value as CSS, after escapes such as `u\72 l(`. */
-const holdsCssUrl = (value: string): boolean => decodeEscapes(value).toLowerCase().includes('url(')
+/** Characters of a value that the offline scan reads without quotes, comments, escapes or at-rules. */
+const PLAIN_CSS = /^[-\w#%.,+()\s]*$/
+/** A function that loads an address, as the offline scan knows them. */
+const LOADING_FUNCTION = /(?:url|src|image|image-set|cross-fade)\s*\(/i
+
+/**
+ * True when the offline scan could flag the value as CSS: it holds a loading function such as
+ * `url(`, or a character that needs the scan's full reading (a quote, a backslash, `@`, `/`).
+ * Such a value is dropped whole (D45; the widening past `url(` is recorded in B9h).
+ */
+const needsCssReading = (value: string): boolean =>
+  !PLAIN_CSS.test(value) || LOADING_FUNCTION.test(value)
 
 /**
  * The value to write, or `undefined` after noting why the attribute goes. It can take a token
@@ -318,7 +327,7 @@ function keptAttributeValue(
 
   const text = cleanText(value)
   // Before any token claim below: a dropped attribute must not take one.
-  if (isUrlPresentationAttribute(name) && holdsCssUrl(text)) {
+  if (isUrlPresentationAttribute(name) && needsCssReading(text)) {
     writer.log.note('attribute-dropped-by-policy', name)
     return undefined
   }

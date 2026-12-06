@@ -185,6 +185,11 @@ for (const name of PRESENTATION_NAMES) {
 
 test('a url( in any letter case or with CSS escapes goes', () => {
   const values = [
+    'image-set("http://e.invalid/a.png" 1x)',
+    'src(x)',
+    '"><script>1</script>',
+    '@import "x"',
+    'red\\',
     'URL(x)',
     'Url( x )',
     'u\\72 l(x)',
@@ -209,10 +214,10 @@ test('a presentation attribute without a url( stays', () => {
   assert.deepEqual(result.losses, [])
 })
 
-test('a url( split by a comment or a NUL (which cleanText replaces) is not a url( and stays', () => {
+test('a comment or a NUL in the value needs the full CSS reading and goes', () => {
   const result = serializePage([h('ruby', { fill: 'u/**/rl(x)', stroke: 'u\0rl(x)' }, 'x')])
-  assert.equal(bodyHtml(result), '<ruby fill="u/**/rl(x)" stroke="u\uFFFDrl(x)">x</ruby>')
-  assert.deepEqual(result.losses, [])
+  assert.equal(bodyHtml(result), '<ruby>x</ruby>')
+  assert.deepEqual(result.losses, droppedByPolicy('fill (1), stroke (1)'))
 })
 
 test('two presentation attributes with a url( make one loss that names both', () => {

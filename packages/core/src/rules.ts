@@ -227,7 +227,7 @@ export const POLICY =
 
 /**
  * Presentation attributes that a browser reads as CSS on an SVG element and ignores on an HTML
- * one. The offline scan reads them as CSS on every element, so a `url(` in one is dropped (D45).
+ * one. The offline scan reads them as CSS on every element, so a value that holds a loading function or needs a full CSS reading is dropped (D45).
  */
 const URL_PRESENTATION_ATTRIBUTES: ReadonlySet<string> = new Set([
   'fill',
