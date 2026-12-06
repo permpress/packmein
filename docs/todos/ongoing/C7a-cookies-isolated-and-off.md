@@ -5,11 +5,11 @@
 | Field | Value |
 |---|---|
 | ID | `C7a` |
-| Status | `ready` |
+| Status | `ongoing` |
 | Plan | [packmein v1](../../plans/packmein-v1.md), sections 5.3, 5.4, 9.3 (D17) and 9.4 (row C7a) |
 | Depends on | C2a, C3 |
 | ADRs | None |
-| Branch | `feat/c7a-cookies-isolated-and-off` |
+| Branch | `feat/c7a` |
 | PR title | `feat(node): support cookies isolated and off on a launched Chrome` |
 | Size | M (planned 250 lines with tests) |
 | PR | — |
