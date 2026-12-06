@@ -556,6 +556,11 @@ export interface IsolatedWatchOptions extends ReadOptions {
   tempRoot?: string | undefined
   /** Hears each event of the browser. */
   listen?: (event: DevToolsEvent) => void
+  /**
+   * Whether to wait, before the browser stops, for a connection that has not named its destination.
+   * True if left out. A caller that discards `notPassedOn` sets it to false and saves the wait.
+   */
+  waitsForSilentConnections?: boolean
 }
 
 /**
@@ -571,14 +576,22 @@ export async function watchIsolated(
     listen,
     readResources,
     readPixels,
+    waitsForSilentConnections = true,
   }: IsolatedWatchOptions = {},
 ): Promise<{ page: PageReport; notPassedOn: string[] }> {
   const sinkhole = await startSinkhole(localOrigins)
   try {
     const chromeOptions = { proxyPort: sinkhole.port, timeLimitMs, tempRoot }
-    const page = await withIsolatedChrome(chromeOptions, (devTools) => {
+    const page = await withIsolatedChrome(chromeOptions, async (devTools) => {
       if (listen) devTools.listen(listen)
-      return watchPage(devTools, url, sinkhole.arrivals, { readResources, readPixels })
+      const report = await watchPage(devTools, url, sinkhole.arrivals, {
+        readResources,
+        readPixels,
+      })
+      // Stopping the browser closes a connection that is still in its handshake, and leaves it
+      // silent for good. The list is read after the stop, so a later connection is still reported.
+      if (waitsForSilentConnections) await sinkhole.settled()
+      return report
     })
     return { page, notPassedOn: sinkhole.notPassedOn() }
   } finally {

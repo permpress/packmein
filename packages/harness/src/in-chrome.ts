@@ -101,7 +101,10 @@ interface Evaluated {
   exceptionDetails?: { text: string; exception?: { description?: string } }
 }
 
-function refusedConnections(sinkhole: Sinkhole): Error | undefined {
+// A connection that Chrome has opened and not yet used can still be in its handshake, so the check
+// waits for it to name its destination before it counts it as refused.
+async function refusedConnections(sinkhole: Sinkhole): Promise<Error | undefined> {
+  await sinkhole.settled()
   const refused = sinkhole.notPassedOn()
   if (refused.length === 0) return undefined
   return new Error(`the page asked for more than the local origins: ${refused.join(', ')}`)
@@ -236,7 +239,7 @@ export async function openChromeSession(options: InChromeOptions = {}): Promise<
     await unlessAborted(lost, devTools.send('Page.enable', {}, sessionId))
     const worldContext = await prepareEarlyScripts(devTools, sessionId, lost, options)
     if (url !== 'about:blank') await navigate(devTools, sessionId, sinkhole, url, lost)
-    const refusedAtOpen = refusedConnections(sinkhole)
+    const refusedAtOpen = await refusedConnections(sinkhole)
     if (refusedAtOpen) throw refusedAtOpen
     const { frameTree } = await unlessAborted(
       lost,
@@ -264,7 +267,7 @@ export async function openChromeSession(options: InChromeOptions = {}): Promise<
     const evaluating = async (expression: string, contextId?: number) => {
       const value = await evaluateIn(devTools, sessionId, lost, expression, contextId)
       // A verdict is not released after a request that the sinkhole refused.
-      const refused = refusedConnections(sinkhole)
+      const refused = await refusedConnections(sinkhole)
       if (refused) throw refused
       return value
     }
@@ -289,7 +292,7 @@ export async function openChromeSession(options: InChromeOptions = {}): Promise<
       },
     })
     await unlessAborted(lost, closing.promise)
-    const refusedLater = refusedConnections(sinkhole)
+    const refusedLater = await refusedConnections(sinkhole)
     if (refusedLater) throw refusedLater
   }).finally(() => sinkhole.close())
   // Nothing else waits on `ended` until the caller closes, and a failure then must not go unhandled.

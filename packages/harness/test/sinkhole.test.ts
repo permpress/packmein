@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
-import { type AddressInfo, connect, createServer } from 'node:net'
+import { type AddressInfo, connect, createServer, type Socket } from 'node:net'
 import { test } from 'node:test'
-import { type Sinkhole, startSinkhole } from '../src/sinkhole.ts'
+import { type Sinkhole, type SinkholeOptions, startSinkhole } from '../src/sinkhole.ts'
 
 const CONNECT = 1
 
@@ -17,6 +17,7 @@ function socksBytes(command: number, port: number): Buffer {
 /** Runs `use` with a sinkhole that names one local server, which keeps what it receives. */
 async function withNamedServer(
   use: (sinkhole: Sinkhole, port: number, received: () => string) => Promise<void>,
+  options?: SinkholeOptions,
 ) {
   let received = ''
   // It hangs up once it has received a full stop.
@@ -28,7 +29,7 @@ async function withNamedServer(
   })
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
   const { port } = server.address() as AddressInfo
-  const sinkhole = await startSinkhole([`http://127.0.0.1:${port}`])
+  const sinkhole = await startSinkhole([`http://127.0.0.1:${port}`], options)
   try {
     await use(sinkhole, port, () => received)
   } finally {
@@ -113,3 +114,134 @@ for (const [command, name] of [
     })
   })
 }
+
+const SILENT = 'a connection that named no destination'
+const pause = (ms: number) => new Promise((done) => setTimeout(done, ms))
+
+/** Opens a connection that sends nothing yet, and resolves once the sinkhole has counted it. */
+async function openSilent(sinkhole: Sinkhole): Promise<Socket> {
+  const arrivedBefore = sinkhole.arrivals()
+  const socket = connect(sinkhole.port, '127.0.0.1')
+  // The sinkhole destroys it at the end of a test; a reset is expected then.
+  socket.on('error', () => {})
+  while (sinkhole.arrivals() === arrivedBefore) await pause(5)
+  return socket
+}
+
+/** How long `settled()` takes, in milliseconds. */
+async function timeSettled(sinkhole: Sinkhole): Promise<number> {
+  const start = performance.now()
+  await sinkhole.settled()
+  return performance.now() - start
+}
+
+// The 3 bytes of the greeting, and the rest of `socksBytes`, which is the request.
+const GREETING_LENGTH = 3
+
+test('settled returns at once when no connection has arrived', { timeout: 5000 }, async () => {
+  await withNamedServer(async (sinkhole) => {
+    assert.ok((await timeSettled(sinkhole)) < 100)
+    assert.deepEqual(sinkhole.notPassedOn(), [])
+  })
+})
+
+test('a connection that stays silent is listed after the bound', { timeout: 5000 }, async () => {
+  await withNamedServer(
+    async (sinkhole) => {
+      await openSilent(sinkhole)
+      const waitedMs = await timeSettled(sinkhole)
+      assert.ok(waitedMs >= 190 && waitedMs < 2000, `waited ${waitedMs} ms`)
+      assert.deepEqual(sinkhole.notPassedOn(), [SILENT])
+    },
+    { settleMs: 200 },
+  )
+})
+
+test('a connection closed without a request is listed once the close is seen', {
+  timeout: 5000,
+}, async () => {
+  await withNamedServer(
+    async (sinkhole) => {
+      const socket = await openSilent(sinkhole)
+      socket.end()
+      assert.ok((await timeSettled(sinkhole)) < 5000)
+      assert.deepEqual(sinkhole.notPassedOn(), [SILENT])
+    },
+    { settleMs: 10_000 },
+  )
+})
+
+for (const [greetingMs, requestMs] of [
+  [300, 100],
+  [0, 0],
+  [10, 10],
+  [100, 100],
+  [1000, 1000],
+] as const) {
+  test(`a connection that names itself ${greetingMs} ms and then ${requestMs} ms late is not listed`, {
+    timeout: 8000,
+  }, async () => {
+    await withNamedServer(
+      async (sinkhole, port) => {
+        const socket = await openSilent(sinkhole)
+        const bytes = socksBytes(CONNECT, port)
+        const sending = (async () => {
+          await pause(greetingMs)
+          socket.write(bytes.subarray(0, GREETING_LENGTH))
+          await pause(requestMs)
+          socket.write(bytes.subarray(GREETING_LENGTH))
+        })()
+        const waitedMs = await timeSettled(sinkhole)
+        await sending
+        // It returned when the request was parsed, not at the bound.
+        assert.ok(
+          waitedMs >= greetingMs + requestMs - 20 && waitedMs < 5000,
+          `waited ${waitedMs} ms`,
+        )
+        assert.deepEqual(sinkhole.notPassedOn(), [])
+      },
+      { settleMs: 10_000 },
+    )
+  })
+}
+
+test('a request to a destination that is not local is listed without a wait', {
+  timeout: 5000,
+}, async () => {
+  const sinkhole = await startSinkhole([], { settleMs: 10_000 })
+  try {
+    const socket = await openSilent(sinkhole)
+    socket.write(socksBytes(CONNECT, 9))
+    assert.ok((await timeSettled(sinkhole)) < 2000)
+    assert.deepEqual(sinkhole.notPassedOn(), ['127.0.0.1:9'])
+  } finally {
+    await sinkhole.close()
+  }
+})
+
+test('closing the sinkhole ends a wait', { timeout: 5000 }, async () => {
+  const sinkhole = await startSinkhole([], { settleMs: 10_000 })
+  await openSilent(sinkhole)
+  const waiting = sinkhole.settled()
+  await sinkhole.close()
+  await waiting
+})
+
+test('only the connection that stays silent is listed when another names itself', {
+  timeout: 5000,
+}, async () => {
+  await withNamedServer(
+    async (sinkhole, port) => {
+      await openSilent(sinkhole)
+      const naming = await openSilent(sinkhole)
+      const waiting = timeSettled(sinkhole)
+      await pause(50)
+      naming.write(socksBytes(CONNECT, port))
+      const waitedMs = await waiting
+      // The other connection holds the wait until the bound.
+      assert.ok(waitedMs >= 190 && waitedMs < 2000, `waited ${waitedMs} ms`)
+      assert.deepEqual(sinkhole.notPassedOn(), [SILENT])
+    },
+    { settleMs: 200 },
+  )
+})

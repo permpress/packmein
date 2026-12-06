@@ -222,6 +222,8 @@ export async function checkInEngine(
     await unlessAborted(deadline, page.goto(fileUrl, { timeout: timeLimitMs }))
     await fallQuiet(() => findings.length + sent.length + sinkhole.arrivals(), deadline)
     const shown = await unlessAborted(deadline, pageReadings(page))
+    // Closing the browser ends a connection that is still in its handshake, and leaves it silent.
+    await sinkhole.settled()
     await browser.close()
     const names = engine === 'firefox' ? await lookedUpNames(logFolder) : []
     const lookups = names.map((name) => engineFinding('name lookup', `looked up ${name}`))

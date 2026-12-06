@@ -21,8 +21,24 @@ export interface Sinkhole {
   notPassedOn(): string[]
   /** How many connections have arrived so far, those passed on included; it never falls. */
   arrivals(): number
+  /**
+   * Resolves once no open connection is silent, that is, once each has named a destination or closed.
+   * Resolves after `settleMs` at the latest, and when the sinkhole closes. A connection still silent
+   * then stays in `notPassedOn()`, as does one that closed without a request.
+   */
+  settled(): Promise<void>
   close(): Promise<void>
 }
+
+export interface SinkholeOptions {
+  /**
+   * The longest `settled()` waits, in milliseconds. Chrome's slowest natural handshake took 279 ms;
+   * 5 s also covers a handshake held back for 4 s, and is short against a session's time limit.
+   */
+  settleMs?: number
+}
+
+const DEFAULT_SETTLE_MS = 5000
 
 /** The length of the greeting at the start of `bytes`: version, count, then that many methods. */
 function greetingLength(bytes: Buffer): number | undefined {
@@ -102,22 +118,40 @@ function localDestination(origin: string): [destination: string, port: number] {
  * "http://localhost:5000", which it passes on to that port of 127.0.0.1. Throws for an origin that
  * is not http or https, on "127.0.0.1" or "localhost", with a port other than the scheme's own.
  */
-export async function startSinkhole(localOrigins: readonly string[] = []): Promise<Sinkhole> {
+export async function startSinkhole(
+  localOrigins: readonly string[] = [],
+  { settleMs = DEFAULT_SETTLE_MS }: SinkholeOptions = {},
+): Promise<Sinkhole> {
   const passedPorts = new Map(localOrigins.map(localDestination))
   // The connections not passed on, by the order of their arrival.
   const notPassedOn = new Map<number, string>()
   let arrived = 0
   const openSockets = new Set<Socket>()
+  // The open connections that have not named a destination yet.
+  const silent = new Set<number>()
+  // Each ends one call of `settled()`, and takes itself off this set when it does.
+  const waiters = new Set<() => void>()
+  const endWaitsIfSettled = () => {
+    if (silent.size > 0) return
+    for (const endWait of [...waiters]) endWait()
+  }
   const server = createServer((socket) => {
     arrived += 1
     const connection = arrived
     // Counted on arrival, so a connection that never names a destination is not lost.
     notPassedOn.set(connection, 'a connection that named no destination')
+    silent.add(connection)
     openSockets.add(socket)
-    socket.on('close', () => openSockets.delete(socket))
+    socket.on('close', () => {
+      openSockets.delete(socket)
+      silent.delete(connection)
+      endWaitsIfSettled()
+    })
     // A browser that is killed resets its connections; the connection is already listed.
     socket.on('error', () => socket.destroy())
     readRequest(socket, ({ command, destination, early }) => {
+      silent.delete(connection)
+      endWaitsIfSettled()
       const port = command === CONNECT ? passedPorts.get(destination) : undefined
       if (port === undefined) {
         notPassedOn.set(connection, destination)
@@ -138,8 +172,20 @@ export async function startSinkhole(localOrigins: readonly string[] = []): Promi
     port: (server.address() as AddressInfo).port,
     notPassedOn: () => [...notPassedOn.values()],
     arrivals: () => arrived,
+    settled: () =>
+      new Promise((resolve) => {
+        if (silent.size === 0) return resolve()
+        const endWait = () => {
+          clearTimeout(timer)
+          waiters.delete(endWait)
+          resolve()
+        }
+        const timer = setTimeout(endWait, settleMs)
+        waiters.add(endWait)
+      }),
     close: () =>
       new Promise((resolve) => {
+        for (const endWait of [...waiters]) endWait()
         server.close(() => resolve())
         for (const socket of openSockets) socket.destroy()
       }),

@@ -148,6 +148,10 @@ export async function readSavedResources(
 ): Promise<PageResources> {
   const file = resolve(path)
   if (!(await stat(file)).isFile()) throw new Error(`${path} is not a regular file`)
-  const { page } = await watchIsolated(pathToFileURL(file).href, { tempRoot, readResources: true })
+  const { page } = await watchIsolated(pathToFileURL(file).href, {
+    tempRoot,
+    readResources: true,
+    waitsForSilentConnections: false,
+  })
   return resourcesOf(page.tree, readsOf(page))
 }
