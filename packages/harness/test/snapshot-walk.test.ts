@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 import type { WalkResult } from '@packmein/browser'
-import type { NodeOp, Report } from '@packmein/core'
+import type { Report } from '@packmein/core'
 import type { ChromeSession } from '../src/in-chrome.ts'
 import { BROWSER_TEST } from './offline-helpers.ts'
 import {
@@ -13,6 +13,8 @@ import {
   hookWalkExpression,
   injectedExpression,
   installScript,
+  opsOf,
+  outline,
   type RunResult,
   randomHookName,
   type ServedPages,
@@ -76,8 +78,6 @@ async function refused(
   return result
 }
 
-const opsOf = (result: WalkResult): NodeOp[] =>
-  result.records.flatMap((record) => (record.kind === 'nodes' ? record.ops : []))
 const elementNames = (result: WalkResult): string[] =>
   opsOf(result).flatMap((op) => (op.op === 'element' ? [op.name] : []))
 
@@ -324,16 +324,7 @@ test(
     assert.deepEqual(result.losses, [])
     assert.equal(result.shadowRoots, 'open-only')
     assert.doesNotMatch(JSON.stringify(result.records), /closed/)
-    const shown = opsOf(result)
-      .slice(opsOf(result).findIndex((op) => op.op === 'element' && op.name === 'body'))
-      .map((op) =>
-        op.op === 'element'
-          ? `${op.name}#${op.id}<${op.parent}`
-          : op.op === 'shadow'
-            ? `shadow#${op.id}@${op.host}:${op.mode}`
-            : `"${op.text}"<${op.parent}`,
-      )
-    assert.deepEqual(shown, [
+    assert.deepEqual(outline(result), [
       'body#6<1',
       'div#7<6',
       'shadow#8@7:open',

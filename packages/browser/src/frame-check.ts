@@ -35,6 +35,7 @@ function sameTree(a: Tree, b: Tree): boolean {
     const right = b.ops[at]
     if (left === undefined || right === undefined) return false
     if (left.op !== right.op || left.id !== right.id) return false
+    // Both checks on `right` only narrow the union: `left.op === right.op` is known here.
     if (left.op === 'shadow' && right.op === 'shadow') {
       if (left.host !== right.host || left.mode !== right.mode) return false
     }

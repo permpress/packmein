@@ -7,7 +7,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 import type { WalkResult } from '@packmein/browser'
-import type { NodeOp } from '@packmein/core'
 import { compare } from '../src/compare.ts'
 import { type ChromeSession, evaluateInChrome } from '../src/in-chrome.ts'
 import { loadManifest } from '../src/manifest.ts'
@@ -22,6 +21,8 @@ import {
   hookWalkExpression,
   injectedExpression,
   installScript,
+  opsOf,
+  outline,
   type RunResult,
   randomHookName,
   runExpression,
@@ -94,20 +95,6 @@ async function walked(session: ChromeSession, setup: string, walk?: string): Pro
 /** `document.body.innerHTML = html` and then the `attach` calls, as one setup script. */
 const body = (html: string, attach = ''): string =>
   `document.body.innerHTML = ${JSON.stringify(html)}; ${attach}`
-
-const opsOf = (result: WalkResult): NodeOp[] =>
-  result.records.flatMap((record) => (record.kind === 'nodes' ? record.ops : []))
-
-/** The ops from `<body>` on, as `name#id<parent`, `shadow#id@host:mode` and `"text"<parent`. */
-function outline(result: WalkResult): string[] {
-  const ops = opsOf(result)
-  const start = ops.findIndex((op) => op.op === 'element' && op.name === 'body')
-  return ops.slice(start).map((op) => {
-    if (op.op === 'shadow') return `shadow#${op.id}@${op.host}:${op.mode}`
-    if (op.op === 'text') return `"${op.text}"<${op.parent}`
-    return `${op.name}#${op.id}<${op.parent}`
-  })
-}
 
 /** The text nodes of the walk, without the title of the page that the session opened. */
 const textsOf = (result: WalkResult): string[] =>
@@ -258,7 +245,7 @@ test('a root with no children and a root with a text node are read', BROWSER_TES
 })
 
 test(
-  'a page that wraps attachShadow again still has its roots tracked, and the report says open-only',
+  'a page that wraps attachShadow again still has both closed roots read, but the report says open-only',
   BROWSER_TEST,
   async () => {
     const own = await openLimitedSession({

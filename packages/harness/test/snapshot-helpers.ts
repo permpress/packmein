@@ -70,6 +70,21 @@ export function treeOfRecords(records: readonly CaptureRecord[]): TrueElement {
   return root
 }
 
+/** The operations of every `nodes` record of a walk, in order. */
+export const opsOf = (result: WalkResult): NodeOp[] =>
+  result.records.flatMap((record) => (record.kind === 'nodes' ? record.ops : []))
+
+/** The ops from `<body>` on, as `name#id<parent`, `shadow#id@host:mode` and `"text"<parent`. */
+export function outline(result: WalkResult): string[] {
+  const ops = opsOf(result)
+  const start = ops.findIndex((op) => op.op === 'element' && op.name === 'body')
+  return ops.slice(start).map((op) => {
+    if (op.op === 'shadow') return `shadow#${op.id}@${op.host}:${op.mode}`
+    if (op.op === 'text') return `"${op.text}"<${op.parent}`
+    return `${op.name}#${op.id}<${op.parent}`
+  })
+}
+
 export interface ServedPages {
   server: FixtureServer
   /** The address of one page, on the first origin. */

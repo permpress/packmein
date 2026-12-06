@@ -302,7 +302,8 @@ export function readTree(
     const node: Node = next
     const type = call(saved.nodeType, node)
     const parent = depth < 0 ? 0 : (openIds[depth] as number)
-    let firstChild: Node | null = null
+    // The first node to read below this one: the shadow root's first child, else the host's first light child.
+    let descendTo: Node | null = null
     if (type === TEXT_NODE) {
       append(ops, readText(saved, node, claimId(), parent))
     } else if (type === ELEMENT_NODE) {
@@ -316,8 +317,8 @@ export function readTree(
       if (found !== undefined) {
         const shadowId = claimId()
         append(ops, { op: 'shadow', id: shadowId, host: element.id, mode: found.mode })
-        firstChild = call(saved.firstChild, found.root)
-        if (firstChild !== null) {
+        descendTo = call(saved.firstChild, found.root)
+        if (descendTo !== null) {
           openChildrenOf(found.root, shadowId, {
             host: node,
             hostId: element.id,
@@ -328,24 +329,24 @@ export function readTree(
       // Without a shadow root, or with an empty one, the host's own children come next. They are
       // read after the lookup, because a host's hook may have run page code in between.
       const firstLightChild =
-        firstChild === null && keepsChildren ? call(saved.firstChild, node) : null
+        descendTo === null && keepsChildren ? call(saved.firstChild, node) : null
       if (firstLightChild !== null) {
-        firstChild = firstLightChild
+        descendTo = firstLightChild
         openChildrenOf(node, element.id, undefined)
       }
     }
-    if (firstChild !== null) {
-      next = firstChild
+    if (descendTo !== null) {
+      next = descendTo
       continue
     }
     // A leaf: go on to the next sibling, or to the next sibling of the nearest parent that has one.
     next = depth >= 0 ? call(saved.nextSibling, node) : null
     while (next === null && depth >= 0) {
-      const closed = open[depth] as Node
+      const finished = open[depth] as Node
       const resume = resumes[depth]
       depth -= 1
       if (resume === undefined) {
-        next = depth >= 0 ? call(saved.nextSibling, closed) : null
+        next = depth >= 0 ? call(saved.nextSibling, finished) : null
       } else {
         // The shadow root is read: its host's light children follow, under the host again. They
         // are read now, not before the root, because a host's hook may have run in between.
@@ -364,7 +365,7 @@ export function readTree(
   if (!unreadable.isEmpty()) {
     append(losses, {
       code: 'shadow-root-dropped',
-      detail: `closed shadow roots that could not be read, on ${unreadable.detail()}`,
+      detail: `shadow roots that could not be read, on ${unreadable.detail()}`,
     })
   }
   return {
@@ -408,6 +409,7 @@ function closedRootsFor(
 ): ClosedRoots | undefined {
   const hook = saved.ownValue(options, 'closedShadowRoot')
   if (typeof hook !== 'function') return installed.closedRoots
+  // A host's hook has no wrapper to lose, so it always counts as tracking.
   return { lookup: hook as ClosedShadowRootOf, isIntact: () => true }
 }
 

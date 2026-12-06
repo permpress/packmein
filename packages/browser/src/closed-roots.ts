@@ -35,12 +35,13 @@ export function trackClosedRoots(
   const defineProperty = ObjectConstructor.defineProperty
   const freeze = ObjectConstructor.freeze
   const prototype = scope.Element.prototype
-  const found: PropertyDescriptor | undefined = apply(getDescriptor, ObjectConstructor, [
-    prototype,
-    'attachShadow',
-  ])
-  const original: unknown = found?.value
-  if (found === undefined || typeof original !== 'function') return undefined
+  const originalDescriptor: PropertyDescriptor | undefined = apply(
+    getDescriptor,
+    ObjectConstructor,
+    [prototype, 'attachShadow'],
+  )
+  const original: unknown = originalDescriptor?.value
+  if (originalDescriptor === undefined || typeof original !== 'function') return undefined
 
   const getRoot = scope.WeakMap.prototype.get
   const setRoot = scope.WeakMap.prototype.set
@@ -58,12 +59,12 @@ export function trackClosedRoots(
   freeze(handler)
   const wrapper = new scope.Proxy(original as (...args: unknown[]) => unknown, handler)
   // No prototype, so that nothing inherited can turn the descriptor into an accessor.
-  const wrapped = saved.plain() as unknown as PropertyDescriptor
-  wrapped.value = wrapper
-  wrapped.writable = found.writable === true
-  wrapped.enumerable = found.enumerable === true
-  wrapped.configurable = found.configurable === true
-  apply(defineProperty, ObjectConstructor, [prototype, 'attachShadow', wrapped])
+  const wrapperDescriptor = saved.plain() as unknown as PropertyDescriptor
+  wrapperDescriptor.value = wrapper
+  wrapperDescriptor.writable = originalDescriptor.writable === true
+  wrapperDescriptor.enumerable = originalDescriptor.enumerable === true
+  wrapperDescriptor.configurable = originalDescriptor.configurable === true
+  apply(defineProperty, ObjectConstructor, [prototype, 'attachShadow', wrapperDescriptor])
 
   const lookup: ClosedShadowRootOf = (host) => apply(getRoot, rootsByHost, [host]) ?? null
   const isIntact = (): boolean => {

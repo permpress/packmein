@@ -1,9 +1,9 @@
 import { type CaptureOptions, PackmeinError, pack, type Report, type Sink } from '@packmein/core'
-import type { SnapshotHooks } from './hooks.ts'
+import type { ClosedShadowRootOf, SnapshotHooks } from './hooks.ts'
 import { type Installed, install } from './install.ts'
 import { verifyBytes } from './verify.ts'
 import { VERSION } from './version.ts'
-import { type WalkOptions, walk } from './walk.ts'
+import { walk } from './walk.ts'
 
 export interface SnapshotResult {
   bytes: Uint8Array
@@ -123,8 +123,11 @@ export async function snapshotWith(
     typeof hooks === 'object' && hooks !== null
       ? installed.saved.ownValue(hooks, 'closedShadowRoot')
       : undefined
-  const hook = typeof closedShadowRoot === 'function' ? { closedShadowRoot } : {}
-  const walked = walk(document, installed, { ...limits, ...hook } as WalkOptions)
+  const hook =
+    typeof closedShadowRoot === 'function'
+      ? { closedShadowRoot: closedShadowRoot as ClosedShadowRootOf }
+      : {}
+  const walked = walk(document, installed, { ...limits, ...hook })
   // A report with nothing to flag leaves `flags` out.
   const flags = walked.flags.length > 0 ? { flags: walked.flags } : {}
   const output = collectingSink()
