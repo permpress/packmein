@@ -231,12 +231,24 @@ importers:
       '@packmein/browser':
         specifier: workspace:*
         version: link:../browser
+      '@packmein/cdp':
+        specifier: workspace:*
+        version: link:../cdp
       '@packmein/core':
         specifier: workspace:*
         version: link:../core
+      '@packmein/node':
+        specifier: workspace:*
+        version: link:../node
       playwright-core:
         specifier: 1.65.1
         version: 1.65.1
+
+  packages/node:
+    dependencies:
+      '@packmein/cdp':
+        specifier: workspace:*
+        version: link:../cdp
 
 packages:
 

@@ -18,7 +18,9 @@
   },
   "dependencies": {
     "@packmein/browser": "workspace:*",
+    "@packmein/cdp": "workspace:*",
     "@packmein/core": "workspace:*",
+    "@packmein/node": "workspace:*",
     "playwright-core": "1.65.1"
   }
 }

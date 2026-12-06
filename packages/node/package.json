@@ -1,0 +1,26 @@
+{
+  "name": "@packmein/node",
+  "version": "0.0.3",
+  "private": true,
+  "description": "Finds Chrome, starts it over pipes and hands back a connection to it",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "sideEffects": false,
+  "scripts": {
+    "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.json",
+    "smoke": "node -e \"import('@packmein/node').then((m) => { if (typeof m.launchChrome !== 'function' || typeof m.findChrome !== 'function' || typeof m.pipeConnection !== 'function') throw new Error('missing export') })\"",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "@packmein/cdp": "workspace:*"
+  }
+}
