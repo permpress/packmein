@@ -237,6 +237,18 @@ test('a presentation url() goes inside a shadow root and an iframe document too'
   assert.ok(!frame.html.includes('url('))
 })
 
+test('a presentation url() on an SVG element is dropped with the element, not by policy', () => {
+  const result = serializePage([h('svg', { fill: 'url(x)' }, 'a')])
+  assert.deepEqual(lossCodes(result), ['element-dropped'])
+})
+
+test('a resource handle in a presentation attribute is a dropped reference', () => {
+  const context = contextFor(loadedResource('r1', 'image/png'))
+  const result = serializePage([h('ruby', { fill: { resource: 'r1' } }, 'x')], { context })
+  assert.ok(!result.html.includes('fill'))
+  assert.equal(lossCodes(result).includes('attribute-dropped-by-policy'), false)
+})
+
 test('an attribute in another namespace goes', () => {
   const ops: NodeOp[] = build(h('html', {}, h('head'), h('body', {}, h('p', {}, 'x'))))
   const paragraph = ops.find((op) => op.op === 'element' && op.name === 'p')

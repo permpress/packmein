@@ -282,7 +282,7 @@ function claimResourceAddress(
   return `data:${mediaType};base64,${token}`
 }
 
-/** True when a browser would read `url(` in the value as CSS, after escapes such as `u\72 l(`. */
+/** True when the offline scan would read `url(` in the value as CSS, after escapes such as `u\72 l(`. */
 const holdsCssUrl = (value: string): boolean => decodeEscapes(value).toLowerCase().includes('url(')
 
 /**
