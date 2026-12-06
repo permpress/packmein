@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 import { pathToFileURL } from 'node:url'
 import { encodeUtf8, PackmeinError, pack, type VerifyFailure } from '@packmein/core'
-import { type ChromeSession, chromeVerify, openChromeSession } from '../src/in-chrome.ts'
+import { type ChromeSession, chromeVerify } from '../src/in-chrome.ts'
 import {
   cleanSkeleton,
   DIFFERENCES,
@@ -39,6 +39,7 @@ import {
   tokenPage,
 } from './hostile-tamper.ts'
 import { BROWSER_TEST, isBrowserFinding, scratchPages } from './offline-helpers.ts'
+import { openLimitedSession } from './step-limit.ts'
 
 const ALL_CASES: HostileCase[] = [
   ...CASES,
@@ -80,7 +81,7 @@ const pages = scratchPages()
 let session: ChromeSession
 let clean: Skeleton
 before(async () => {
-  session = await openChromeSession({ timeLimitMs: SESSION_LIMIT_MS })
+  session = await openLimitedSession({ timeLimitMs: SESSION_LIMIT_MS })
   clean = await cleanSkeleton()
   console.log(`Chrome: ${await session.evaluate('navigator.userAgent')}`)
 }, BROWSER_TEST)
@@ -166,7 +167,7 @@ function assertReleased(hostile: HostileCase, outcome: Outcome): string {
 
 async function openLoaded(hostile: HostileCase, path: string): Promise<void> {
   if (!hostile.loaded) return
-  const loaded = await openChromeSession({ url: pathToFileURL(path).href })
+  const loaded = await openLimitedSession({ url: pathToFileURL(path).href })
   try {
     const value = JSON.parse(String(await loaded.evaluate(hostile.loaded.expression)))
     assert.deepEqual(value, hostile.loaded.value, `${hostile.name}: the loaded file differs`)

@@ -2,6 +2,7 @@ import { constants } from 'node:buffer'
 import type { ChildProcess } from 'node:child_process'
 import type { Readable, Writable } from 'node:stream'
 import { type CdpConnection, PackmeinError } from '@packmein/cdp'
+import { closeSignal } from './close-signal.ts'
 
 /** Matches the default `maxMessageChars` of `CdpClient`; a 100 MiB message hung Chrome's driver. */
 export const DEFAULT_MAX_MESSAGE_BYTES = 96 * 1024 * 1024
@@ -63,29 +64,18 @@ export function pipeConnection(
   const commands = browser.stdio[3] as Writable
   const answers = browser.stdio[4] as Readable
   const messageListeners: Array<(message: string) => void> = []
-  const closeListeners: Array<(reason?: Error) => void> = []
-  let finished = false
-  let closeReason: Error | undefined
+  const closed = closeSignal()
   // The pieces of the message in progress; they are joined once, when its NUL byte arrives.
   let pieces: Buffer[] = []
   let pieceBytes = 0
   let errorOutput = ''
 
-  // A listener that throws must not stop the others, or end the host process.
-  const tellClose = (listener: (reason?: Error) => void, reason?: Error) => {
-    try {
-      listener(reason)
-    } catch {}
-  }
-
   const finish = (reason?: Error) => {
-    if (finished) return
-    finished = true
-    closeReason = reason
+    if (closed.ended) return
     pieces = []
     commands.destroy()
     answers.destroy()
-    for (const listener of closeListeners) tellClose(listener, reason)
+    closed.end(reason)
   }
 
   /** False when the piece pushed the message over the limit and the connection was closed. */
@@ -117,7 +107,7 @@ export function pipeConnection(
     pieces = []
     pieceBytes = 0
     for (const listener of [...messageListeners]) {
-      if (finished) return
+      if (closed.ended) return
       try {
         listener(message)
       } catch (cause) {
@@ -130,7 +120,7 @@ export function pipeConnection(
   // A NUL byte never occurs inside a multi-byte UTF-8 character, so splitting the bytes is safe.
   const receive = (chunk: Buffer) => {
     let start = 0
-    while (!finished) {
+    while (!closed.ended) {
       const end = chunk.indexOf(NUL, start)
       if (!acceptPieceOrClose(chunk.subarray(start, end === -1 ? chunk.length : end))) return
       if (end === -1) return
@@ -165,7 +155,7 @@ export function pipeConnection(
     )
   })
   browser.on('exit', (code, signal) => {
-    if (finished) return
+    if (closed.ended) return
     const finishAsExited = () =>
       finish(new PipeCloseError('browser-exited', `Chrome exited (${signal ?? code})`))
     // "close" follows once the error output has been read to its end.
@@ -179,18 +169,14 @@ export function pipeConnection(
 
   return {
     send(message) {
-      if (finished || commands.destroyed) throw new Error('the connection to Chrome is closed')
+      if (closed.ended || commands.destroyed) throw new Error('the connection to Chrome is closed')
       commands.write(message)
       commands.write('\0')
     },
     onMessage: (listener) => {
       messageListeners.push(listener)
     },
-    onClose: (listener) => {
-      // A listener added after the close still hears of it, on the next turn.
-      if (finished) queueMicrotask(() => tellClose(listener, closeReason))
-      else closeListeners.push(listener)
-    },
+    onClose: closed.onClose,
     close: () => finish(),
     errorOutput: () => errorOutput,
   }

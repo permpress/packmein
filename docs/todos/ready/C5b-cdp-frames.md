@@ -11,8 +11,10 @@
 | ADRs | None |
 | Branch | `feat/c5b-cdp-frames` |
 | PR title | `feat(cdp): capture child frames, cross-origin ones included` |
-| Size | M (planned 300 lines with tests; closed shadow roots are C5c) |
+| Size | M (planned 340 lines with tests, 40 of them for `waitingForDebugger`; closed shadow roots are C5c) |
 | PR | — |
+
+> **Decided 2026-12-06 (D87, D89, D90).** D87: the owner chose 'Keep it on (Recommended)', so Chrome runs with `IsolateSandboxedIframes` on and a sandboxed frame is a target with its own session; the walk reads it there, and no code here assumes the feature is off. D89: the owner chose 'Yes, add it (Recommended)', so `Target` carries `waitingForDebugger` and the first step below adds it. We put the change here and not in a new small todo C1d, because C5b is the only reader of the field and 40 lines of type and test do not earn their own review round. D90: the owner chose 'Yes, a research todo (Recommended)': [E13](E13-page-crash-on-linux.md) finds why a crash on Linux never reached the tree (C1b), and its result may change the crash row below.
 
 ## Goal
 
@@ -36,12 +38,14 @@ Make the Chrome route capture every child frame, including frames of other origi
 
 | File | Change |
 |---|---|
+| `packages/cdp/src/targets.ts`, `packages/cdp/test/targets.test.ts` | `Target.waitingForDebugger` and its tests (D89) |
 | `packages/cdp/src/frames.ts` | (new) `FrameTree`, numbering, `captureFrames` |
 | `packages/cdp/src/driver.ts` | call it; join the per-frame streams |
 | `packages/harness/test/cdp-capture-frames.test.ts` | (new) `frames` fixture and hostile frame cases |
 
 ## Steps
 
+- [ ] `waitingForDebugger` (D89): add `waitingForDebugger: boolean` to `Target` in `packages/cdp/src/targets.ts`. It is the value of `attachedToTarget.waitingForDebugger` when the target is added, and `false` once the tree has sent `Runtime.runIfWaitingForDebugger` for it. A target that attaches with `false` was not paused, so its first scripts may have run before the setup; the frame's entry in the report says "set up late" in its detail. Tests in `packages/cdp/test/targets.test.ts` (fake connection, also on Bun): the field is `true` at attach and `false` after the resume, and `false` from the start for a target that attached unpaused.
 - [ ] Build the frame tree from `Page.getFrameTree` and from `Page.frameAttached` and `Page.frameDetached`; number frames in document order from 0 (the top). A frame in another process also has a session (C1b); a frame in the same process is read in its parent's session and its own context.
 - [ ] For each frame, run the install script and the walk in that frame's own isolated world, as C5a does for the top. For a cross-origin frame this is a different session; the driver must never evaluate a frame's code in its parent.
 - [ ] Link frames to elements. Proposal: ask CDP which element owns each frame (`DOM.getFrameOwner`), resolve it to an object in the parent's world, and ask the walker's registry for its node number. This needs the walker to keep an element-to-number map. The frames todo of row 11 settles whether the walker marks `childFrame` itself; adapt to it.
@@ -55,10 +59,11 @@ Make the Chrome route capture every child frame, including frames of other origi
 |---|---|
 | `frames` fixture (A in B in A) | The `chrome` expectation: all three texts, `losses: []`, frame numbers 0, 1, 2 with the right parents, and the saved file passes the offline check |
 | A cross-origin frame whose parent is itself cross-origin | Walked in its own session; text present |
-| A sandboxed frame without `allow-scripts` | Read through its session; text present (E3 read sandboxed frames) |
+| A sandboxed frame without `allow-scripts` | Read through its own session, because it is a target with `IsolateSandboxedIframes` on (D87); text present (E3 read sandboxed frames) |
 | A frame that loads after the quiet wait | Read as it stands; loss detail "loaded late" |
 | A frame that navigates between the quiet wait and its read | `frame-unreadable`, or the new document if the walk starts after the navigation; never a mix |
-| A frame that crashes | `frame-unreadable`; the other frames are kept |
+| A frame that crashes | `frame-unreadable`; the other frames are kept. On the Linux CI runner `Page.crash` was not seen by the tree within 20 s (C1b), so the read of each frame has its own time limit, and E13 may add what the tree can rely on |
+| A target that attached with `waitingForDebugger: false` | Read; detail "set up late" (D89) |
 | Frames nested 12 deep | Frames past `frameDepth` are `frame-unreadable`; no hang |
 | An `iframe` with `srcdoc` | Read as a frame; `about:srcdoc` URL recorded without the content in the address |
 | An `iframe` pointing at the page itself (a loop) | Depth limit ends it; the cycle is in the loss detail |
@@ -86,6 +91,7 @@ make ci
 
 ## Risks and open questions
 
+- **Crashes on Linux (D90).** C1b saw no crash event on Linux CI. Until [E13](E13-page-crash-on-linux.md) reports, count on a time limit per frame read, not on `Inspector.targetCrashed`. If E13 finds a reliable signal, use it and keep the limit as the second line.
 - **Dependency on unwritten todos.** Named in the banner. If the frames todo makes the walker emit `childFrame` links itself, the element-owner step above is not needed.
 
 ## Definition of done
