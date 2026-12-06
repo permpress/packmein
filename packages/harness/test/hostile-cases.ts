@@ -345,7 +345,7 @@ const ATTRIBUTE_NAMES: HostileCase[] = [
     el('p', { title: 'a\fb\v', lang: 'e\x01', alt: '\x7f\x85' }, 'c\fd\0\x9f'),
     [/(?![\t\n\r])\p{Cc}/u],
     ['control-character-replaced'],
-    ['title="a\uFFFDb\uFFFD"', 'lang="e\uFFFD"', 'alt="\uFFFD\uFFFD"'],
+    ['>c\uFFFDd\uFFFD\uFFFD<', 'title="a\uFFFDb\uFFFD"', 'lang="e\uFFFD"', 'alt="\uFFFD\uFFFD"'],
   ),
   attributeCase(
     'attr-case',

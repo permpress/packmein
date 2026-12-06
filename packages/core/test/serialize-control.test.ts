@@ -152,3 +152,8 @@ test('an attribute named text is counted apart from a text node', () => {
   const result = serializePage([h('p', { text: '\f' }, '\v')])
   assert.deepEqual(result.losses, replaced('text (1), #text (1)'))
 })
+
+test('a leading control character stops a link scheme from being read, so the link is dropped', () => {
+  const result = serializePage([h('a', { href: '\x01mailto:x@example.test' }, 'x')])
+  assert.deepEqual(lossCodes(result), ['reference-dropped'])
+})
