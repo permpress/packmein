@@ -22,7 +22,7 @@ Make the `image` fixture work through the bundle. `walk` turns each `img` with a
 
 - Plan section 5.1: the host supplies `fetchResource`; section 5.3: `limits.resourceBytes` and `totalBytes`; section 7.2: "missing visual resources, weighted by area, none" on fixtures.
 - [B10](B10-page-walker-and-bundle.md): `snapshot(document, options)` takes no hooks "because a parameter that nothing reads would be an option that is ignored"; the first todo that uses a hook adds it to `snapshot` and `walk`. This is that todo. B10 records a raw string `src`, which the serializer drops as `reference-dropped`.
-- [B12a](B12a-media-type-and-hash-in-packer.md): the packer sniffs the type and hashes. [B9c](../done/B9c-spooling-packer.md): `ResourceRequest`, `FetchResource`, resource record then chunks, `resourceBytes`.
+- [B12a](../done/B12a-media-type-and-hash-in-packer.md): the packer sniffs the type and hashes. [B9c](../done/B9c-spooling-packer.md): `ResourceRequest`, `FetchResource`, resource record then chunks, `resourceBytes`.
 - [E3](../../research/capture-engine/byte-retrieval.md): "flag network re-fetches as possibly different". `fixtures/image/fixture.json`: `page` route embeds `quarters.png` and reports `resource-unreadable` for the cross-origin `stripes.png`; the Chrome route embeds both.
 - D17: fetching without credentials is not "cookies off".
 

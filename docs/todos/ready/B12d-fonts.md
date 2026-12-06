@@ -60,7 +60,7 @@ Make the `fonts` option real and keep text in its web font offline. With `fonts:
 
 ## Steps
 
-- [ ] Test what [B12a](B12a-media-type-and-hash-in-packer.md) gives: a font labelled `application/octet-stream` embeds; an HTML file labelled `font/woff2` is refused.
+- [ ] Test what [B12a](../done/B12a-media-type-and-hash-in-packer.md) gives: a font labelled `application/octet-stream` embeds; an HTML file labelled `font/woff2` is refused.
 - [ ] Research first, small: does Resource Timing list fonts that CSS loaded, across origins, in Chrome, Firefox and WebKit? Record the answer in the PR. If it is not reliable, embed every font `url()` and let the packer discard the unused ones (D26).
 - [ ] Add the loss code, its row in `LOSS_DROPS_CONTENT` and the typecheck follows.
 - [ ] Write the hoist on tokens (not text search), with `@media` and `@supports` wrappers handled (an `@font-face` inside `@media` is hoisted with its wrapper).
