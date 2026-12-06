@@ -44,6 +44,9 @@ export const LOSS_DROPS_CONTENT: Readonly<Record<LossCode, boolean>> = {
   'shadow-root-dropped': true,
   // The page replaced a DOM getter before the walker saved it, so the records may be wrong.
   'getters-replaced': true,
+  // A late read could not show its getters clean. The walker saw nothing dropped, so this only
+  // informs; a flagged replacement is `getters-replaced` (D50).
+  'getters-unverified': false,
   // A repair keeps every text node in order. A retag that removes an `href` adds `reference-dropped`.
   'nesting-repaired': false,
 }

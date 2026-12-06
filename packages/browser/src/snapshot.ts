@@ -135,8 +135,9 @@ export async function snapshotWith(
 
 /**
  * Saves `document` as one HTML file and says what it lost. In a page, the getters are saved now,
- * after the page's scripts ran, so the report says `late-unflagged` or `late-flagged`; a host that
- * can run a script at document start gets `early` or `isolated` from `INSTALL_SCRIPT` instead.
+ * after the page's scripts ran, so the report says `late-unflagged` or `late-flagged` and carries
+ * `getters-unverified`. A host that can run a script at document start gets `early` or `isolated`
+ * from `INSTALL_SCRIPT` instead.
  * Rejects with `UNSUPPORTED_OPTION` for an option a page cannot honor, `ABORTED` for an aborted
  * signal, and `INVALID_INPUT` for a document that is not HTML or breaks a limit.
  */
