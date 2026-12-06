@@ -1,5 +1,7 @@
 # B9j: Replace control characters in attribute values and text, with a loss
 
+> **Decided 2026-12-06 (D94).** The owner chose 'Accept both (Recommended)': the loss name `control-character-replaced` (informational, U+FFFD) stands, with `getters-unverified` of B10b.
+
 | Field | Value |
 |---|---|
 | ID | `B9j` |
@@ -20,7 +22,7 @@ Stop a single control character such as `\f` (form feed) or `\v` (vertical tab) 
 
 - `cleanText` in `packages/core/src/text.ts` turns lone surrogates and NUL into U+FFFD and nothing else. `PLAIN_CSS` in `serialize.ts` accepts `\f`, so B9h's rule does not catch it either.
 - The verifier's strict scan (D28) reads the written file and refuses a character class that the serializer let through. With no loss in the report, nothing tells the caller why.
-- Our proposal for the loss, which the owner has not decided: a new code `control-character-replaced`, classified informational (`LOSS_DROPS_CONTENT` is `false`, D27) so the file stays `complete`. The reasoning follows D32: the characters carry no visible text, and a browser also replaces or ignores most of them. The alternative is to drop the attribute with `attribute-dropped`, which is content and makes the file `partial`. We prefer the replacement because it keeps the attribute. The owner may correct the code, the class or the replacement character.
+- The loss, accepted by the owner on 2026-12-06 (D94, 'Accept both (Recommended)'): a new code `control-character-replaced`, classified informational (`LOSS_DROPS_CONTENT` is `false`, D27) so the file stays `complete`. The reasoning follows D32: the characters carry no visible text, and a browser also replaces or ignores most of them. The replacement keeps the attribute, where a drop with `attribute-dropped` would be content and make the file `partial`.
 - The set to replace, to confirm against the scan before writing: the C0 controls except tab, line feed and carriage return (U+0000 to U+0008, U+000B, U+000C, U+000E to U+001F), U+007F, and the C1 controls U+0080 to U+009F. NUL already becomes U+FFFD by `cleanText`; this todo folds it into the same loss.
 
 ## Scope
@@ -88,8 +90,8 @@ The plan table in section 5.7, section 9.2, [the ready README](README.md), and t
 
 ## Risks and open questions
 
-1. **The loss code and class are our proposal** (D27, D32). If the owner prefers a drop of the attribute with `attribute-dropped`, the file becomes `partial` for these pages.
-2. **The replacement character.** U+FFFD is what NUL gets today; a space would hide the change from a reader. We keep U+FFFD.
+1. **The loss code and class are decided** (D94, 2026-12-06; D27, D32): `control-character-replaced`, informational. A drop with `attribute-dropped` was the alternative and is not built.
+2. **The replacement character.** U+FFFD is what NUL gets today; a space would hide the change from a reader. D94 accepts U+FFFD.
 3. **Text with a control character may be real content** (a form feed in a `pre` block). A replacement keeps the rest of the text, and the loss names the change.
 
 ## Definition of done
