@@ -12,7 +12,9 @@
 | Size | M (planned 350 lines of tests, plus the fixtures; if the matrix of C8a is large, split by request type) |
 | PR | — |
 
-> **C8a result (2026-12-05), recommended, awaiting owner:** the case list is the table of the [C8a result](../../research/capture-engine/egress-policy.md) (42 network cases, plus the address forms). Residual or open cases to mark `todo`: WebRTC UDP on a supplied Chrome, hints (silent even in the control), and `chrome:`/`file:` navigation (a driver check, not a proxy one). Cases that raise no Chrome event in at least one design and need the proxy log: WebSocket, TURN over TCP, `loadNetworkResource`, `<a ping>`. Use a distinct name or port per case, and let the checked mode's connector reach loopback so a policy miss shows as a reached target. Include the rebinding planted fault (look the name up twice), which reached the target in the spike.
+> **Decided 2026-12-05 (D35, D36, D47, D48):** design P is built (D35). Add a case for each decision: a metadata address is refused with `allowPrivateNetwork` on and its control passes for a private fixture address (D47); a restricted port fails in Chrome without a request reaching the proxy (D48); a supplied Chrome with `allowPrivateNetwork: false` and no reachable proxy raises `UNSUPPORTED_OPTION` (D36).
+>
+> **C8a result (2026-12-05), accepted by the owner (D35):** the case list is the table of the [C8a result](../../research/capture-engine/egress-policy.md) (42 network cases, plus the address forms). Residual or open cases to mark `todo`: WebRTC UDP on a supplied Chrome, hints (silent even in the control), and `chrome:`/`file:` navigation (a driver check, not a proxy one). Cases that raise no Chrome event in at least one design and need the proxy log: WebSocket, TURN over TCP, `loadNetworkResource`, `<a ping>`. Use a distinct name or port per case, and let the checked mode's connector reach loopback so a policy miss shows as a reached target. Include the rebinding planted fault (look the name up twice), which reached the target in the spike.
 
 ## Goal
 

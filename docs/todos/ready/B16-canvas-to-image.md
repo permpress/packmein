@@ -2,7 +2,9 @@
 
 > Depends on research: [E12](../done/E12-canvas-and-video-frames-in-a-page.md) says which canvases a page can read and how to detect a blank one. The design below is our proposal, and the first step revises it against E12's result.
 >
-> **E12 result (2026-12-05), recommended, awaiting the owner:** see the [results](../../research/capture-engine/canvas-and-video-frames.md). The synchronous saved `toDataURL` read is right for 2D, `bitmaprenderer`, shadow-tree, frame and buffer-preserving WebGL canvases in Chrome, Firefox and WebKit. Detect a blank by decoding the PNG and counting non-transparent pixels. Pixels cannot tell a blank WebGL canvas (no `preserveDrawingBuffer`, read after the frame) from an empty one, so the early hook should record each canvas's context type and attributes, and the walker should report a risk loss for a recorded WebGL canvas without a preserved buffer that is read after the draw, whatever its pixels. Do not probe `getContext` on a canvas with no context. A tainted canvas throws `SecurityError` on `toDataURL`; the `elementImage` hook is the fallback. Forcing `preserveDrawingBuffer` is an option, not a default. Whether a blank-risk canvas makes the file `partial` is the owner's decision.
+> **Decided 2026-12-05 (D38, D40):** the owner accepted E12's recommendation. The walker reads a canvas synchronously with the saved `toDataURL` (D38), and the early hook also wraps `getContext` and `attachShadow`, which extends D22's saved getters. A WebGL canvas that cannot be read (no preserved buffer, read after the draw's task) is a content-dropping loss, so the file is `partial` (D40): this todo adds the loss code `canvas-unreadable` (proposed name) and lists it in `LOSS_DROPS_CONTENT` as `true`.
+>
+> **E12 result (2026-12-05), accepted by the owner (D38, D40):** see the [results](../../research/capture-engine/canvas-and-video-frames.md). The synchronous saved `toDataURL` read is right for 2D, `bitmaprenderer`, shadow-tree, frame and buffer-preserving WebGL canvases in Chrome, Firefox and WebKit. Detect a blank by decoding the PNG and counting non-transparent pixels. Pixels cannot tell a blank WebGL canvas (no `preserveDrawingBuffer`, read after the frame) from an empty one, so the early hook should record each canvas's context type and attributes, and the walker should report a loss for a recorded WebGL canvas without a preserved buffer that is read after the draw, whatever its pixels. Do not probe `getContext` on a canvas with no context. A tainted canvas throws `SecurityError` on `toDataURL`; the `elementImage` hook is the fallback. Forcing `preserveDrawingBuffer` is an option, not a default. The owner decided that a blank-risk canvas makes the file `partial` (D40).
 
 | Field | Value |
 |---|---|
@@ -31,9 +33,9 @@ Make the whole `state` fixture pass through the bundle. The walker turns each ca
 
 ## Scope
 
-**In scope:** reading 2D canvases the page can read; the `canvas` state record with an image resource; the serializer's background style; the `elementImage` hook for canvases the page cannot read (host-supplied, plumbing only); losses for what stays blank or unreadable; a `canvas-kinds` fixture.
+**In scope:** the early hook's wrap of `getContext` (it records each canvas's context type and attributes) and of `attachShadow` (D38); the loss `canvas-unreadable` for a recorded WebGL canvas without a preserved buffer, read after the draw's task (D40); reading 2D canvases the page can read; the `canvas` state record with an image resource; the serializer's background style; the `elementImage` hook for canvases the page cannot read (host-supplied, plumbing only); losses for what stays blank or unreadable; a `canvas-kinds` fixture.
 
-**Out of scope:** a video's current frame as a poster (not built; [B12e](B12e-media-option.md) notes it); WebGL capture through a screenshot (Chrome step); `OffscreenCanvas` drawn in a worker beyond what E12 finds.
+**Out of scope:** a video's current frame as a poster ([B12e](B12e-media-option.md) builds it, D46); WebGL capture through a screenshot (Chrome step); `OffscreenCanvas` drawn in a worker beyond what E12 finds.
 
 ## Target files
 
@@ -41,6 +43,8 @@ Make the whole `state` fixture pass through the bundle. The walker turns each ca
 |---|---|
 | `packages/browser/src/walk-canvas.ts` | (new) reads a canvas through saved `toDataURL`; decodes the base64 into bytes; returns a resource header and chunks |
 | `packages/browser/src/getters.ts`, `walk.ts` | save `HTMLCanvasElement.prototype.toDataURL`, `width`, `height`; `WalkResult` gains `images` (resource items) |
+| `packages/browser/src/install.ts`, `getters.ts` | the early hook wraps `HTMLCanvasElement.prototype.getContext` (records context type and attributes, never probes a canvas that has no context) and `Element.prototype.attachShadow` (D38); the wrappers live behind the frozen object and keep the page's behaviour |
+| `packages/core/src/report.ts`, `losses.ts` | add `canvas-unreadable` to `LOSS_CODES`, with `LOSS_DROPS_CONTENT['canvas-unreadable'] = true` (D40) |
 | `packages/browser/src/snapshot.ts`, `hooks.ts` | pass `images` to `pack`; call `elementImage` for canvases the walker could not read |
 | `packages/core/src/serialize.ts` | write a `canvas` state record as `{ css }` background longhands on the element, merged after any existing `style` |
 | `packages/harness/fixtures/canvas-kinds/` | (new) 2D, tainted, WebGL (both buffer settings), zero size |
@@ -52,7 +56,7 @@ Make the whole `state` fixture pass through the bundle. The walker turns each ca
 ## What it does (proposals)
 
 - **Read.** For each `canvas` with nonzero size, call the saved `toDataURL('image/png')` inside the copy. A throw (tainted) or an unreadable kind makes a resource header with status `failed`, so the packer reports `resource-unreadable` (content, so `partial`). The bytes come out as items next to the records.
-- **Blank.** Whether a result is blank, and what to report when it might be (WebGL read after the draw), is E12's recommendation; a blank-but-readable canvas stays unreported if E12 finds no test. This is the one place where the todo cannot be finished before E12.
+- **Blank.** A readable canvas is decoded and its non-transparent pixels counted, as E12 found. A recorded WebGL canvas without `preserveDrawingBuffer`, read after the draw's task, reports the loss `canvas-unreadable` whatever its pixels, and the file is `partial` (D40). A blank 2D canvas stays unreported.
 - **Write.** `canvas` keeps its attributes. The serializer adds `background-image:url(<token>);background-size:100% 100%;background-repeat:no-repeat` to its `style`, after the page's own declarations, using B11e's attribute form so the token sits in `url("...")`. The `canvas` element, its `width` and `height` and its CSS selectors stay.
 - **Hook.** For an unreadable canvas the host's `elementImage` may return PNG chunks; the walker has marked the node, and the result takes the same path. The Chrome step builds the real hook.
 - **Order and flags.** The synchronous read needs no change flag. Images from the hook are taken after the copy and flagged in the report's resource `via` (`element-image`), so a caller can tell. Checking them for change is the Chrome step's.
@@ -61,6 +65,7 @@ Make the whole `state` fixture pass through the bundle. The walker turns each ca
 ## Steps
 
 - [ ] Read E12's result and change this file where it differs (record the change at the top).
+- [ ] Wrap `getContext` and `attachShadow` in the early hook (D38) and add the loss code `canvas-unreadable` with its `LOSS_DROPS_CONTENT` entry `true` (D40); the typecheck forces the table row.
 - [ ] Write `walk-canvas.ts` and the `images` path through `snapshot`.
 - [ ] Write the serializer rule; test the merge with an existing `style`.
 - [ ] Build `canvas-kinds`; run the `state` fixture end to end.
@@ -72,7 +77,9 @@ Make the whole `state` fixture pass through the bundle. The walker turns each ca
 |---|---|
 | `state` fixture, `formText: true` | Whole fixture scores 1: canvas pixels equal, checked boxes, dialog, typed text, shadow checkbox; `complete` apart from the policy loss for its `script` |
 | Tainted 2D canvas | `resource-unreadable`; `partial`; the `canvas` element is kept blank |
-| WebGL canvas read in a later task | As E12 records for each engine |
+| WebGL canvas read in a later task, no preserved buffer | `canvas-unreadable`; `partial` (D40), whatever the pixels |
+| WebGL canvas with `preserveDrawingBuffer: true` | Read as an image; no loss |
+| `getContext` called on a canvas twice, or with a name the page invented | The page gets the browser's own answer; the record keeps the first context type |
 | Canvas 0 by 0 | No record; no loss |
 | Canvas with its own `style="background:red"` | Both declarations written; ours last; the red shows under transparent pixels |
 | A canvas whose PNG passes `resourceBytes` | `oversized`; `resource-unreadable` |
@@ -98,14 +105,14 @@ make ci
 
 ## Docs to update
 
-Plan sections 5.1 and 9.2 and the D27 notes on `state-dropped`; `docs/agents/layout.md`.
+Plan sections 5.1 and 9.2 and the D27 notes on `state-dropped` (and the D40 row, which names the loss code once it exists); `docs/agents/layout.md`.
 
 ## Risks and open questions
 
 - **Policy losses in `state/fixture.json`.** The fixture holds a `script`; its `page` route lists `element-dropped-by-policy` for the `script`.
 - **Scaling.** The browser scales the canvas bitmap and a background through different paths; pixel equality needs a fixture check in each engine. Not known.
 - **Memory.** A large canvas makes a base64 string in the page, then bytes; E12 records the cost.
-- **Owner:** whether a canvas that may be blank (WebGL) should make the file `partial`. Not decided; E12 may show that it cannot be known.
+- **Decided (D40):** an unreadable WebGL canvas makes the file `partial`. What stays open: a WebGL canvas that was read before the draw's task is a readable image, and the blank check cannot tell it from a deliberate empty one.
 - **`img` instead of a background** would be simpler but breaks the state measure and selectors; we chose the background.
 
 ## Definition of done

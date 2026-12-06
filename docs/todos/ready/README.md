@@ -6,22 +6,26 @@ Todos that can be claimed once everything in their `Depends on` is in `done/`. C
 |---|---|
 | [H1](H1-real-page-runner.md) | On hold: the real-page runner |
 | [H2](H2-scheduled-real-page-runs.md) | On hold: nightly and weekly real-page runs |
+| [B9h](B9h-drop-url-presentation-attributes-on-html.md) | Drop `url(` presentation attributes on HTML elements, with a loss |
+| [B10b](B10b-late-unflagged-reports-partial.md) | A late walk that raised no flag reports `partial` |
+| [B10c](B10c-snapshot-walk-test-never-settles.md) | `snapshot-walk.test.ts` fails with a message when a step never settles |
 | [B11a](B11a-css-reference-rewriter.md) | CSS reference rewriter in core |
 | [B11c](B11c-verifier-checks-css.md) | Verifier accepts CSS that passes an allowlist check |
 | [B11b](B11b-serializer-writes-stylesheets.md) | Serializer writes `style` elements |
 | [B11e](B11e-inline-style-attributes.md) | Inline `style` attributes |
 | [B11d](B11d-walker-reads-stylesheets.md) | Walker reads stylesheets |
+| [B11f](B11f-keep-fragment-url-references.md) | Keep a CSS `url(#id)` that loads nothing |
 | [B12a](B12a-media-type-and-hash-in-packer.md) | Packer sniffs types and hashes bytes |
 | [B12b](B12b-page-fetch-and-images.md) | Fetch in the page; embed images |
 | [B12c](B12c-srcset-and-picture.md) | `srcset` and `picture` |
 | [B12d](B12d-fonts.md) | Fonts: embed, local, omit; hoist out of shadow trees |
-| [B12e](B12e-media-option.md) | Video and audio by the `media` option |
+| [B12e](B12e-media-option.md) | Video and audio by the `media` option; a video's current frame as its poster |
 | [B13](B13-shadow-trees.md) | Open and closed shadow roots |
 | [B14](B14-frames.md) | Readable frames and the `captureFrame` hook |
 | [B15a](B15a-secret-fields-in-markup.md) | Remove secrets from form markup |
 | [B15b](B15b-write-form-state.md) | Serializer writes form and dialog state |
 | [B15c](B15c-walk-form-state.md) | Walker reads form and dialog state |
-| [B16](B16-canvas-to-image.md) | Canvas as a background image; `state-dropped` back to informational |
+| [B16](B16-canvas-to-image.md) | Canvas as a background image; an unreadable WebGL canvas is `partial`; `state-dropped` back to informational |
 | [B17](B17-source-address-cleaning.md) | Remove credentials and token parameters from addresses |
 | [B18](B18-svg-and-mathml.md) | On hold: SVG and MathML, needs an owner decision |
 | [C1b](C1b-cdp-targets.md) | Chrome step: attach to every frame and worker; isolated contexts |

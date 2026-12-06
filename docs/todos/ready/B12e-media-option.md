@@ -1,5 +1,7 @@
 # B12e: Keep video and audio by the `media` option
 
+> **Decided 2026-12-05 (D46):** the owner accepted E12's video result. This todo also builds a video's current frame as its poster, for same-origin and CORS video once a frame has loaded (`readyState` 2 or more). A video with no poster and a readable frame gets the frame; a cross-origin video without CORS, or one whose frame has not loaded, keeps today's rule (no poster, `media-omitted` detail `no poster`). Expect L: if the frame work passes about 300 lines, split it into its own todo before claiming.
+
 | Field | Value |
 |---|---|
 | ID | `B12e` |
@@ -25,9 +27,9 @@ Make `media: 'poster' | 'embed'` real. By default (`poster`) a `video` keeps its
 
 ## Scope
 
-**In scope:** `poster` handling (the attribute becomes a handle through B12b's flow); `embed` for `video`, `audio` and their `source` children via `currentSrc`; the loss code `media-omitted`, which the walker notes in its own loss list when it leaves bytes out; attribute rules for `autoplay` and `preload`; fixtures with tiny files; a media score in the harness.
+**In scope:** the video's current frame as a poster (D46, from [E12](../done/E12-canvas-and-video-frames-in-a-page.md)); `poster` handling (the attribute becomes a handle through B12b's flow); `embed` for `video`, `audio` and their `source` children via `currentSrc`; the loss code `media-omitted`, which the walker notes in its own loss list when it leaves bytes out; attribute rules for `autoplay` and `preload`; fixtures with tiny files; a media score in the harness.
 
-**Out of scope:** the video's current frame as a poster (depends on [E12](../done/E12-canvas-and-video-frames-in-a-page.md), not built); `track` captions (the `track src` stays `reference-dropped`; no todo owns it, listed in the report); streaming sources (MSE `blob:`, HLS, DASH); `object` and `embed` elements (dropped by policy).
+**Out of scope:** `track` captions (the `track src` stays `reference-dropped`; no todo owns it, listed in the report); streaming sources (MSE `blob:`, HLS, DASH); `object` and `embed` elements (dropped by policy).
 
 ## Target files
 
@@ -45,6 +47,7 @@ Make `media: 'poster' | 'embed'` real. By default (`poster`) a `video` keeps its
 ## What it does (proposals)
 
 - **`poster`.** Keep `poster` as a resource. Omit `src` and `source` children; keep `controls`, `loop`, `muted`, `width`, `height`. One `media-omitted` loss with the count of elements in its detail (the log makes one loss per code). A `video` with no `poster`: nothing to show; the entry's detail says `no poster`.
+- **Frame as poster (D46).** For a `video` with no `poster` (or one whose poster failed), when its source is same-origin or CORS and `readyState` is 2 or more, draw the current frame into a canvas with the saved `drawImage` and read it with the saved `toDataURL('image/png')`, in the synchronous copy. The result becomes the `poster` resource, taken by the same path as a canvas image ([B16](B16-canvas-to-image.md)). A throw (`SecurityError` for a cross-origin video without CORS) or a `readyState` below 2 leaves the video as it is today. The frame is one instant, the copy's, and a paused video shows the same frame.
 - **`embed`.** Embed `currentSrc` when its bytes pass the type check; others fail with `media-type-refused`. Drop `autoplay` and `preload` always, so a saved file never starts to play by itself (reader's choice; owner may disagree).
 - **Size.** A file over `resourceBytes` is `oversized`, so `resource-unreadable`, `partial`; the message tells the caller which option raises the limit.
 - **Report.** Media resources appear in `resources` like images.
@@ -53,7 +56,8 @@ Make `media: 'poster' | 'embed'` real. By default (`poster`) a `video` keeps its
 
 - [ ] Extend the sniffer and the slot tests (a PNG on `video src` is refused; an MP4 on `video poster` is refused).
 - [ ] Add the loss code and attribute rules.
-- [ ] Walker changes for both modes.
+- [ ] Walker changes for both modes, and the frame read (D46) with its saved getters.
+- [ ] Add a `media-frames` fixture page: a same-origin video, a CORS video, a video without CORS and a video that has not loaded.
 - [ ] Add the harness media score and its planted-deletion test.
 - [ ] Fixtures and the end-to-end test, both modes.
 
@@ -64,7 +68,10 @@ Make `media: 'poster' | 'embed'` real. By default (`poster`) a `video` keeps its
 | `video poster="p.png"`, default | Poster embedded; no video bytes; `media-omitted`; file `complete` |
 | Same with `media: 'embed'`, a 100 KB MP4 | Poster and video embedded; the new media check finds the same bytes |
 | Video of 30 MiB with `media: 'embed'` and default limits | `oversized`; `resource-unreadable`; `partial` |
-| `video` with no poster and `poster` mode | Element kept; `media-omitted` detail `no poster` |
+| `video` with no poster and `poster` mode, a frame loaded, same-origin or CORS | The current frame becomes the poster; `media-omitted` for the bytes only |
+| Same, cross-origin without CORS | No poster; `media-omitted` detail `no poster`; no loss for the failed read beyond that |
+| Same, `readyState` below 2 (no frame yet) | No poster; `media-omitted` detail `no poster` |
+| `video` with a `poster` that loads | The page's poster wins; no frame is read |
 | `audio controls`, `embed` | Embedded; controls kept |
 | `source` children with two types | The chosen one becomes `src`; others dropped silently |
 | `blob:` MediaSource `currentSrc` | Fetch fails; `resource-unreadable` |
@@ -93,8 +100,8 @@ Plan sections 5.3 and 7.2; `docs/agents/commands.md` if the harness gains a comm
 
 ## Risks and open questions
 
-- **E12 result (2026-12-05), recommended, awaiting the owner:** a video's current frame can be read from the page when the source is same-origin or CORS-enabled and `readyState` is 2 or more (`drawImage` into a canvas, then `toDataURL`), in Chrome, Firefox and WebKit; a cross-origin video without CORS throws `SecurityError`, and a video that has not loaded a frame reads blank. A frame as poster is therefore possible for those cases only. See the [results](../../research/capture-engine/canvas-and-video-frames.md). Whether to build it is the owner's decision.
-- **A video with no poster loses its first frame.** By D27 that is informational today. The owner may want it `partial`, or the frame capture ([E12](../done/E12-canvas-and-video-frames-in-a-page.md)) built.
+- **E12 result (2026-12-05), accepted by the owner (D46):** a video's current frame can be read from the page when the source is same-origin or CORS-enabled and `readyState` is 2 or more (`drawImage` into a canvas, then `toDataURL`), in Chrome, Firefox and WebKit; a cross-origin video without CORS throws `SecurityError`, and a video that has not loaded a frame reads blank. A frame as poster is therefore possible for those cases only. See the [results](../../research/capture-engine/canvas-and-video-frames.md). The owner decided to build it (D46).
+- **A video with no poster and no readable frame loses its picture.** By D27 that is informational. D46 builds the frame capture for the readable cases; whether the unreadable ones should be `partial` is not decided.
 - **Dropping `autoplay`** is our rule, not the plan's.
 - **Default 25 MiB** makes `embed` fail on most video. Owner: keep it, or raise it when `media` is `embed`.
 - **Captions are lost** and no todo owns them.

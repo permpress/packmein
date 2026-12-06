@@ -12,9 +12,11 @@
 | Size | S (planned 200 lines with tests; the proxy and launcher wiring are C8d) |
 | PR | — |
 
-> The design below is **proposed** and is written before C8a has a result. C8a may change it. When C8a is done, update this todo's design section first, then build. If C8a recommends a different mechanism, change the title and the Target files in the claiming commit.
+> C8a is done and the owner chose design P, so the design below stands (D35, 2026-12-05). If the build finds it must change, record that in the Implementation Record.
 
-> **C8a result (2026-12-05), recommended, awaiting owner:** the proposal below holds. [C8a result](../../research/capture-engine/egress-policy.md): a proxy that resolves once, refuses when any answer is private and connects to the checked address blocked every tested path; Chrome sent every destination, IP literals included, as a name (address type 3), normalised (`127.1`, decimal, hex and octal forms arrive as `127.0.0.1`; IPv6 arrives without brackets and as `::ffff:7f00:1`; a trailing dot is kept on names and dropped on IPv4 literals). The classifier must therefore strip a trailing dot, lower-case, and judge the embedded IPv4 of mapped, compatible, NAT64 and 6to4 addresses. A filtering resolver was also safe but admitted a mixed-answer name; refusing stays the rule. `localhost` and `*.localhost` are refused by name (tested); the empty name is proposed, not tested. The metadata and port questions stay open.
+> **Decided 2026-12-05 (D35, D47, D48):** the owner chose design P. Metadata addresses are refused even when `allowPrivateNetwork` is on, as a separate rule (D47). The port policy is Chrome's own list of restricted ports and no allowlist of ours (D48).
+>
+> **C8a result (2026-12-05), accepted by the owner (D35):** the proposal below holds. [C8a result](../../research/capture-engine/egress-policy.md): a proxy that resolves once, refuses when any answer is private and connects to the checked address blocked every tested path; Chrome sent every destination, IP literals included, as a name (address type 3), normalised (`127.1`, decimal, hex and octal forms arrive as `127.0.0.1`; IPv6 arrives without brackets and as `::ffff:7f00:1`; a trailing dot is kept on names and dropped on IPv4 literals). The classifier must therefore strip a trailing dot, lower-case, and judge the embedded IPv4 of mapped, compatible, NAT64 and 6to4 addresses. A filtering resolver was also safe but admitted a mixed-answer name; refusing stays the rule. `localhost` and `*.localhost` are refused by name (tested); the empty name is proposed, not tested. The metadata and port questions are decided (D47, D48).
 
 ## Goal
 
@@ -45,7 +47,8 @@ Write the policy's two pure parts: the table that says which addresses are publi
 ## Steps
 
 - [ ] `isPublicAddress` starts from `net.BlockList` and the IANA special-purpose registries. It must refuse at least: `0.0.0.0/8`, `10/8`, `100.64/10`, `127/8`, `169.254/16`, `172.16/12`, `192.0.0.0/24`, `192.0.2.0/24`, `192.168/16`, `198.18/15`, `198.51.100/24`, `203.0.113/24`, `224/4`, `240/4`, `255.255.255.255`; IPv6 `::`, `::1`, `::/96` (IPv4-compatible, judge the embedded IPv4), `::ffff:0:0/96` and the mapped forms (judge the embedded IPv4), `64:ff9b::/96` and `64:ff9b:1::/48` (judge the embedded IPv4), `2001:10::/28`, `192.88.99.0/24`, `100::/64`, `2001::/32`, `2001:db8::/32`, `2002::/16` (judge the embedded IPv4), `fc00::/7`, `fe80::/10`, `fec0::/10`, `ff00::/8`. Anything that does not parse is refused. The table is data; one test row per range in each family.
-- [ ] Proposal: the metadata addresses `169.254.169.254`, `fd00:ec2::254` and `168.63.129.16` stay refused even with `allowPrivateNetwork: true`. Needs the owner (see the risks).
+- [ ] Decided (D47): the metadata addresses `169.254.169.254`, `fd00:ec2::254` and `168.63.129.16` stay refused even with `allowPrivateNetwork: true`, as a rule separate from the range table: export a second check (`isMetadataAddress`) that the proxy applies in both modes, and test it on its own. The classifier takes an option that accepts private and loopback ranges and never relaxes the metadata check.
+- [ ] Decided (D48): the module holds no port rule. Chrome's own list of restricted ports applies (`ERR_UNSAFE_PORT`); do not add an allowlist.
 - [ ] `resolveChecked`: for an IP literal, judge it. For a name: refuse `localhost`, `*.localhost` and the empty name before any lookup; resolve with `dns.lookup(name, { all: true, verbatim: true })`; refuse if **any** answer fails the table (proposal: stricter than filtering the answer); return the checked addresses. No second lookup happens for that connection.
 - [ ] Tests with an injected resolver and connector; no real DNS. The classifier and resolver are parameters of internal functions, never read from the environment, and `packages/node` reads no environment variable that changes policy. C8d decides the test hook design (the proxy takes the resolver and connector).
 
@@ -84,7 +87,7 @@ make ci
 
 ## Risks and open questions
 
-1. **Allow private ranges with the option on?** Whether `allowPrivateNetwork: true` should still refuse the metadata addresses. Proposed: yes. Needs the owner.
+1. **Allow private ranges with the option on?** Decided (D47, 2026-12-05): the metadata addresses stay refused. A metadata address reached through a name that resolves to it is refused too, because the check runs on the answer.
 2. **Review as security code.** The table is the policy; a missing range is a hole. A second reviewer checks it against the IANA registries.
 3. **One address table.** H1's `public-proxy.ts` repeats this table. When this lands, H1's author should import `isPublicAddress` from `@packmein/node`. H1 is not rewritten here.
 
