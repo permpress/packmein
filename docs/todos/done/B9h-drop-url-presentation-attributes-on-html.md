@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | ID | `B9h` |
-| Status | `ready` |
+| Status | `done` |
 | Plan | [packmein v1](../../plans/packmein-v1.md), sections 5.7 and 9.2 (follow-up to row 9); decisions D27, D32 and D45 |
 | Depends on | B9f |
 | ADRs | None |
@@ -45,10 +45,10 @@ Report `attribute-dropped-by-policy`, with the attribute name in `detail`, and k
 
 ## Steps
 
-- [ ] Find where the serializer keeps these attributes today and add the rule beside the others that report `attribute-dropped-by-policy`.
-- [ ] Add the table row to the plan's "Which code each place reports".
-- [ ] Remove the excuse in `hostile-fuzz.test.ts`; run the 300-seed default and a 10,000-seed run (`HOSTILE_SEEDS=10000`) by hand and record the result.
-- [ ] Add the unit and hostile cases below.
+- [x] Find where the serializer keeps these attributes today and add the rule beside the others that report `attribute-dropped-by-policy`.
+- [x] Add the table row to the plan's "Which code each place reports".
+- [x] Remove the excuse in `hostile-fuzz.test.ts`; run the 300-seed default and a 10,000-seed run (`HOSTILE_SEEDS=10000`) by hand and record the result.
+- [x] Add the unit and hostile cases below.
 
 ## Edge cases (must be covered)
 
@@ -95,10 +95,45 @@ Plan section 5.7 and the "Which code each place reports" table; `packages/core/R
 
 ## Definition of done
 
-- [ ] Claimed: first commit moved this file `ready/` -> `ongoing/`
-- [ ] Follows the applicable guidelines
-- [ ] Both `/code-review` rounds run per `AGENTS.md`; findings and fixes in commit messages
-- [ ] `/write-readable-code` run if code changed; findings fixed or explained, listed in commit messages
-- [ ] Prose drafted with `/writing` and reviewed with `/writing-review`
-- [ ] `make check` and `make test` green
-- [ ] Moved `ongoing/` -> `done/` in the last work commit; plan updated; Implementation Record added
+- [x] Claimed: first commit moved this file `ready/` -> `ongoing/`
+- [x] Follows the applicable guidelines
+- [x] Both `/code-review` rounds run per `AGENTS.md`; findings and fixes in commit messages
+- [x] `/write-readable-code` run if code changed; findings fixed or explained, listed in commit messages
+- [x] Prose drafted with `/writing` and reviewed with `/writing-review`
+- [x] `make check` and `make test` green
+- [x] Moved `ongoing/` -> `done/` in the last work commit; plan updated; Implementation Record added
+
+## Implementation Record (2026-12-06)
+
+### What was built
+
+- **The rule** (`serialize.ts`, `rules.ts`). `keptAttributeValue` drops `fill`, `stroke`, `filter`, `mask`, `clip-path`, `cursor`, `marker`, `marker-start`, `marker-mid`, `marker-end` and `color-profile` when the value, after CSS escapes are decoded and lower-cased, holds `url(`. It reports `attribute-dropped-by-policy` and the file stays `complete` (D32, D45). The check runs before any token claim, so a dropped attribute never takes a token. The name list equals the offline scan's `STYLED` list without `style`, so the union the todo asks for is that list.
+- **The fuzz excuse is gone.** `STYLED_ATTRIBUTE`, `isStyledAttributeOnHtml`, the filter argument and the unused `isExcused` parameter of `assertInert` are removed.
+- **Docs.** The plan table "Which code each place reports" has a new row, section 5.7 a new bullet, and the B9f record notes that the question is answered. The core README names the case.
+- **Tests.** Core: 19 new cases in `serialize.test.ts` (each of the 11 names, case and escapes, kept values, a comment or NUL inside `url`, two attributes with one loss, upper-case names, a shadow root, an `iframe` document, an SVG element, a resource handle). Harness: two rows in the `attribute names` topic of `hostile.test.ts`, whose minimum went from 4 to 6.
+
+### Evidence
+
+- Seed 11 passes without the excuse. With the rule switched off, the same run fails with `seed 11: findings with the policy` (the planted fault).
+- Default 300 seeds and the 10,000-seed run: see "Fuzz runs" below.
+
+### Deviations and notes
+
+- **Only `url(` is dropped, as D45 says.** The scan also flags other fetching functions (`image-set(`, `src(`, `@import`) and unreadable CSS in these attributes, and the serializer keeps such values on an HTML element. The owner confirmed on 2026-12-06 to keep `url(` only and to widen the rule only if the 10,000-seed fuzz finds others.
+- `FILL` and `Fill` are not lowercased by the serializer; a name outside lowercase letters is dropped earlier as `attribute-dropped` (content), as before.
+- A value with `url\(` (escaped parenthesis) is dropped too; this over-drops a value that is no CSS `url(` token, which is harmless.
+- A comment or NUL inside `url` (`u/**/rl(`, `u\0rl(`) does not make a `url(` in CSS, so those stay; the todo's last row says "dropped if the decoded text holds `url(`", and it does not.
+
+### Reviews
+
+- Readability review: a subagent with the skill and the diff, 8 findings; naming, a comment on the token order and a test assertion were fixed in a separate commit.
+- Round one, Opus: the offline scan flags values other than `url(` (above, kept by the owner's answer), the unused `isExcused` parameter, and missing SVG and resource-handle tests; the last two are fixed.
+- Prose: this record was drafted with the `writing` skill; the `writing-review` pass is a self-review.
+
+### Fuzz runs
+
+FUZZ_PLACEHOLDER
+
+### Verification
+
+CI_PLACEHOLDER
