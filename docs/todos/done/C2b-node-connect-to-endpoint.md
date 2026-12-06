@@ -14,6 +14,8 @@
 
 > **Decided 2026-12-05 (D36, D49).** A supplied Chrome may be captured only through a per-context proxy that it can reach, with a WebRTC fix that the caller controls (D36); otherwise `allowPrivateNetwork: false` raises `UNSUPPORTED_OPTION`. The message limit is counted in bytes and enforced by the transport (D49): `websocketConnection` takes `maxMessageBytes` and closes the socket with `message-too-large` when a message passes it, as early as the runtime lets it (the byte length of a text frame, measured before the message goes to the client). The client keeps `maxMessageChars` as a backstop.
 >
+> **Decided 2026-12-06 (D87).** The owner chose 'Keep it on (Recommended)' for `IsolateSandboxedIframes`. For a supplied Chrome this todo cannot set it: the browser runs with whatever its owner chose, so the capture must read sandboxed frames through their own sessions (C1b, C5b) and must not assume the feature is off. The README says so.
+
 > **C8a result (2026-12-05), accepted by the owner (D36):** a per-context proxy set with `Target.createBrowserContext({ proxyServer, proxyBypassList })` worked on a Chrome that the spike did not set a proxy flag on, for every case but WebRTC UDP, with the harness's other flags set and plain `http:` only; a Chrome without those flags was not tested. It needs a proxy that the supplied Chrome can reach, and a WebRTC fix the caller controls. Without a reachable proxy the endpoint route says `UNSUPPORTED_OPTION` for `allowPrivateNetwork: false`. See the [C8a result](../../research/capture-engine/egress-policy.md).
 
 ## Goal
@@ -95,6 +97,7 @@ make ci
 
 - **Bun's `WebSocket`.** Its maximum message size is unmeasured. If it is lower than Node's, the byte-retrieval chunks (8 MiB or less) still fit, but C12 must record it.
 - **Egress on a supplied Chrome (decided, D36).** The launcher can set a proxy on a Chrome it starts. An endpoint Chrome may be on another machine, which cannot reach a proxy on this host. C8a tested `Target.createBrowserContext` with `proxyServer`; the owner accepted it only for a proxy that the Chrome can reach and a WebRTC fix the caller controls. Without both, `allowPrivateNetwork: false` raises `UNSUPPORTED_OPTION`; C8d wires the proxy and C8c tests the refusal.
+- **Frame isolation on a supplied Chrome (D87).** A Chrome started with `--disable-features=IsolateSandboxedIframes` by its owner puts a sandboxed frame's requests on the page's session. C1b's test saw the same request in both settings, so the capture still works; the test of this todo does not turn the feature off.
 - **A shared Chrome holds other pages.** The context isolates cookies and storage, not CPU or the user's tabs. The README says so.
 
 ## Definition of done
@@ -144,7 +147,7 @@ make ci
 
 ### Open
 
-1. Measure Bun's message ceiling above 40 MiB (C12).
-2. Should `connectEndpoint` insist on a `/devtools/browser/` path when the host is loopback? It accepts any path now.
-3. Should a server that never answers the close be handled by a socket built on `node:net` and `tls`, which can be destroyed?
+1. Measure Bun's message ceiling above 40 MiB (C12). Decided 2026-12-06 (D101, 'Measure it in C12 (Recommended)'): C12 has the step.
+2. Should `connectEndpoint` insist on a `/devtools/browser/` path when the host is loopback? It accepts any path now. Decided 2026-12-06 (D99, 'Require the browser path (Recommended)'): [C2d](../ready/C2d-endpoint-requires-browser-path.md) does it.
+3. Should a server that never answers the close be handled by a socket built on `node:net` and `tls`, which can be destroyed? Decided 2026-12-06 (D100, 'Not now, document it (Recommended)'): no; the built-in `WebSocket` stays, `close()` waits 2 s, the README says so, and a real run that hits it reopens the question.
 4. `make ci`: green on the first queued run, 2026-12-06: script tests 57 pass; Node 1,359 pass, 0 fail; Bun 932 pass, 427 skipped (the Chrome files run on Node only, except the three that start Chrome on both), 0 fail.
