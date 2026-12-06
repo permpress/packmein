@@ -13,8 +13,9 @@ import {
   type TreeNode,
   writeTree,
 } from '@packmein/core'
-import { type ChromeSession, chromeVerify, openChromeSession } from '../src/in-chrome.ts'
+import { type ChromeSession, chromeVerify } from '../src/in-chrome.ts'
 import { BROWSER_TEST, leavesNothingBehind } from './offline-helpers.ts'
+import { openLimitedSession } from './step-limit.ts'
 import { el, type Piece, pageOf, writePages } from './verify-pages.ts'
 
 /** One Chrome verifies every case, so its time limit covers all of them. */
@@ -23,9 +24,9 @@ const DISK_LOADS_AT_ONCE = 4
 
 let session: ChromeSession
 before(async () => {
-  session = await openChromeSession({ timeLimitMs: SESSION_LIMIT_MS })
+  session = await openLimitedSession({ timeLimitMs: SESSION_LIMIT_MS })
 }, BROWSER_TEST)
-after(() => session.close(), BROWSER_TEST)
+after(() => session?.close(), BROWSER_TEST)
 
 const noCheck = { checkSkeleton: () => {} }
 
@@ -184,7 +185,7 @@ async function loadedFromDisk(
   try {
     const file = join(folder, 'page.html')
     await writeFile(file, html)
-    const own = await openChromeSession({ url: pathToFileURL(file).href })
+    const own = await openLimitedSession({ url: pathToFileURL(file).href })
     try {
       return JSON.parse(String(await own.evaluate(READ_LOADED)))
     } finally {
@@ -314,7 +315,7 @@ test(
   BROWSER_TEST,
   async () => {
     await leavesNothingBehind(async (tempRoot) => {
-      const own = await openChromeSession({ tempRoot })
+      const own = await openLimitedSession({ tempRoot })
       try {
         const hostile = handBuilt({
           namespace: 'html',

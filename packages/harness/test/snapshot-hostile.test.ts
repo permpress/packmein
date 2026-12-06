@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 import type { WalkResult } from '@packmein/browser'
-import { openChromeSession, type TrueElement, type TrueNode } from '../src/in-chrome.ts'
+import type { TrueElement, TrueNode } from '../src/in-chrome.ts'
 import { BROWSER_TEST } from './offline-helpers.ts'
 import {
   hookWalkExpression,
@@ -19,6 +19,7 @@ import {
   walkExpression,
 } from './snapshot-helpers.ts'
 import { ATTACKS, pageHtml } from './snapshot-pages.ts'
+import { openLimitedSession } from './step-limit.ts'
 
 const SLOW_BROWSER_TEST = { ...BROWSER_TEST, timeout: 600_000 }
 const BROWSERS_AT_ONCE = 4
@@ -57,7 +58,7 @@ async function read(
           ],
           ...(mode === 'isolated-world' ? { world: WORLD } : {}),
         }
-  const session = await openChromeSession({
+  const session = await openLimitedSession({
     url: pages.url(fileOf(index)),
     localOrigins: pages.server.origins,
     ...early,
@@ -126,7 +127,7 @@ test(
             ...node.children.flatMap((child) => flat(child, depth + 1)),
           ]
     const outcomes = await inPool(everyAttack, BROWSERS_AT_ONCE, async (index) => {
-      const session = await openChromeSession({
+      const session = await openLimitedSession({
         url: pages.url(fileOf(index)),
         localOrigins: pages.server.origins,
       })
@@ -236,7 +237,7 @@ test(
       ),
     })
     const reportOf = async (name: string) => {
-      const session = await openChromeSession({
+      const session = await openLimitedSession({
         url: own.url(name),
         localOrigins: own.server.origins,
       })
@@ -278,7 +279,7 @@ test(
       "OG(Node.prototype,'nextSibling',mk(window));var ap=Node.prototype.appendChild;Node.prototype.appendChild=new Proxy(ap,{apply:function(t,th,a){var r=Reflect.apply(t,th,a);var c=a[0];if(c&&c.tagName==='IFRAME'){try{var w=c.contentWindow;Object.defineProperty(w.Node.prototype,'nextSibling',{get:mk(w),configurable:true})}catch(x){}}return r}});"
     const adaptive = await servePages({ 'adaptive.html': pageHtml({ head }) })
     try {
-      const session = await openChromeSession({
+      const session = await openLimitedSession({
         url: adaptive.url('adaptive.html'),
         localOrigins: adaptive.server.origins,
       })
