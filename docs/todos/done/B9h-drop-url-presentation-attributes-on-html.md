@@ -137,4 +137,6 @@ Plan section 5.7 and the "Which code each place reports" table; `packages/core/R
 
 ### Verification
 
-CI_PLACEHOLDER
+- `make ci` through the shared queue, 2026-12-06: exit 0. Node tests all pass, and the package tests on Bun pass (1,247 tests in 59 files). The committed injected bundle equals a fresh build.
+- The harness test files were run one at a time (`hostile.test.ts`: 34 pass; `hostile-fuzz.test.ts` as above).
+- No changeset, as D23 says; the owner has not asked for one.
