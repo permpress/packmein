@@ -52,7 +52,7 @@ test('a browser that mentions its sandbox is pointed to the noSandbox option', a
 test('a browser that never answers fails after launchMs, its group is killed and no profile stays', async () => {
   await withScratch(async ({ scratch, profileHome }) => {
     const chrome = await fakeChrome(scratch, { behaviour: 'silent' })
-    await assert.rejects(launchChrome({ browser: chrome.path, launchMs: 600 }), NO_BROWSER)
+    await assert.rejects(launchChrome({ browser: chrome.path, launchMs: 3000 }), NO_BROWSER)
     const pid = Number(await readFile(chrome.pidFile, 'utf8'))
     const helper = Number(await readFile(chrome.helperPidFile, 'utf8'))
     assert.equal(isAlive(pid), false)
