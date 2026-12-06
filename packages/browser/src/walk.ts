@@ -312,7 +312,6 @@ export function readTree(
       }
       append(ops, element)
       const keepsChildren = !(element.namespace === 'html' && element.name === 'textarea')
-      const firstLightChild = keepsChildren ? call(saved.firstChild, node) : null
       const found = rootOf(saved, node as Element, element.name, closedRoots, unreadable)
       if (found !== undefined) {
         const shadowId = claimId()
@@ -326,8 +325,11 @@ export function readTree(
           })
         }
       }
-      // Without a shadow root, or with an empty one, the host's own children come next.
-      if (firstChild === null && firstLightChild !== null) {
+      // Without a shadow root, or with an empty one, the host's own children come next. They are
+      // read after the lookup, because a host's hook may have run page code in between.
+      const firstLightChild =
+        firstChild === null && keepsChildren ? call(saved.firstChild, node) : null
+      if (firstLightChild !== null) {
         firstChild = firstLightChild
         openChildrenOf(node, element.id, undefined)
       }

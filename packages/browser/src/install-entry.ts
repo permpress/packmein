@@ -28,8 +28,9 @@ function withWalk(installed: Installed): Installed {
   const closedRoots =
     installed.mode === 'new-document' ? trackClosedRoots(installed.saved, globalThis) : undefined
   const tracking: Installed = { ...installed, closedRoots }
+  // The lookup stays in this closure: a page that finds the hook must not get live closed roots.
   return {
-    ...tracking,
+    ...installed,
     walk: (page: Document, options?: WalkOptions) => walkInstalled(page, tracking, options),
   }
 }

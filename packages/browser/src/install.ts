@@ -49,7 +49,8 @@ export interface Installed {
     | undefined
   /**
    * The closed shadow roots that the page made after document start, when the install script wrapped
-   * `attachShadow` (`new-document` mode only). Always an own property, for the reason above.
+   * `attachShadow` (`new-document` mode only). The hook's own `walk` closes over it, and the frozen
+   * hook shows `undefined`, so a page cannot ask for live roots. Always an own property.
    */
   readonly closedRoots: ClosedRoots | undefined
 }

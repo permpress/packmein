@@ -119,7 +119,10 @@ export async function snapshotWith(
   const limits = read.nodes === undefined ? {} : { limits: { nodes: read.nodes as number } }
   const installed = installedOf()
   // An own data property only: a function that a page put on `Object.prototype` is not the host's hook.
-  const closedShadowRoot = installed.saved.ownValue(hooks, 'closedShadowRoot')
+  const closedShadowRoot =
+    typeof hooks === 'object' && hooks !== null
+      ? installed.saved.ownValue(hooks, 'closedShadowRoot')
+      : undefined
   const hook = typeof closedShadowRoot === 'function' ? { closedShadowRoot } : {}
   const walked = walk(document, installed, { ...limits, ...hook } as WalkOptions)
   // A report with nothing to flag leaves `flags` out.

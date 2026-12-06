@@ -8,9 +8,11 @@ import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 import type { WalkResult } from '@packmein/browser'
 import type { NodeOp } from '@packmein/core'
+import { compare } from '../src/compare.ts'
 import { type ChromeSession, evaluateInChrome } from '../src/in-chrome.ts'
 import { loadManifest } from '../src/manifest.ts'
 import { checkOffline } from '../src/open-offline.ts'
+import { readSavedText } from '../src/reference.ts'
 import { startFixtureServer } from '../src/server.ts'
 import { BROWSER_TEST } from './offline-helpers.ts'
 import {
@@ -287,22 +289,55 @@ test(
   'replaced getters and built-ins do not change which roots are read',
   BROWSER_TEST,
   async () => {
-    const result = await walked(
-      pageWorld,
-      `${body(
-        '<div id="a"></div><div id="b"></div>',
-        `document.getElementById('a').attachShadow({ mode: 'open' }).innerHTML = '<p>open</p>'
+    // Its own session: the page replaces built-ins and never puts them back.
+    const own = await openLimitedSession({
+      url: pages.url('plain.html'),
+      localOrigins: pages.server.origins,
+      earlyScripts: [{ source: installScript('new-document', HOOK) }],
+    })
+    try {
+      const result = await walked(
+        own,
+        `${body(
+          '<div id="a"></div><div id="b"></div>',
+          `document.getElementById('a').attachShadow({ mode: 'open' }).innerHTML = '<p>open</p>'
        document.getElementById('b').attachShadow({ mode: 'closed' }).innerHTML = '<p>closed</p>'`,
-      )}
+        )}
     Object.defineProperty(Element.prototype, 'shadowRoot', { get() { return null }, configurable: true })
     WeakMap.prototype.get = () => undefined
     WeakMap.prototype.set = () => { throw new Error('page set') }
     Reflect.apply = () => { throw new Error('page apply') }
     Object.defineProperty(Object.prototype, 'get', { get() { throw new Error('page get') }, configurable: true })
     Object.defineProperty(Object.prototype, 'closedShadowRoot', { get() { throw new Error('page hook') }, configurable: true })`,
+      )
+      assert.deepEqual(textsOf(result), ['open', 'closed'])
+      assert.equal(result.shadowRoots, 'tracked')
+    } finally {
+      await own.close()
+    }
+  },
+)
+
+test('the hook object does not carry the lookup of closed roots', BROWSER_TEST, async () => {
+  const answer = await pageWorld.evaluate(
+    `(() => { const hook = window[${JSON.stringify(HOOK)}]; return [typeof hook.walk, hook.closedRoots === undefined, Object.isFrozen(hook)] })()`,
+  )
+  assert.deepEqual(answer, ['function', true, true])
+})
+
+test(
+  "a host hook that adds a child to a host is read before the host's light children",
+  BROWSER_TEST,
+  async () => {
+    const result = await walked(
+      isolated,
+      body('<div id="a"></div>'),
+      hookWalkExpression(
+        HOOK,
+        "{ closedShadowRoot: (host) => { if (host.id === 'a') host.append(document.createElement('u')); return null } }",
+      ),
     )
-    assert.deepEqual(textsOf(result), ['open', 'closed'])
-    assert.equal(result.shadowRoots, 'tracked')
+    assert.ok(outline(result).some((line) => line.startsWith('u#')))
   },
 )
 
@@ -325,7 +360,8 @@ test(
   })()`)) as Record<string, unknown>
     assert.equal(seen.name, 'attachShadow')
     assert.equal(seen.length, 1)
-    assert.match(String(seen.text), /\[native code\]/)
+    // V8 prints a Proxy of a function without its name.
+    assert.equal(seen.text, 'function () { [native code] }')
     assert.deepEqual(seen.own, ['length', 'name'])
     assert.deepEqual(seen.flags, [true, true, true])
     assert.equal(seen.refuses, 'NotSupportedError')
@@ -338,8 +374,7 @@ test('the tracker leaves the tree of the page as it was', SLOW_BROWSER_TEST, asy
     html: document.documentElement.outerHTML,
     count: document.querySelectorAll('*').length,
     open: document.getElementById('open').shadowRoot.innerHTML,
-    closed: document.getElementById('open').shadowRoot === null,
-    outer: document.getElementById('outer').shadowRoot,
+    outerRoot: document.getElementById('outer').shadowRoot,
   }))()`
   const [tracked, plain] = await Promise.all(
     ['new-document', undefined].map(async (mode) => {
@@ -382,7 +417,8 @@ test('in an isolated world open roots are read and closed ones are not', BROWSER
     isolated,
     body(
       '<div id="a"></div><div id="b"></div>',
-      `document.getElementById('a').attachShadow({ mode: 'open' }).innerHTML = '<p>open</p>'`,
+      `document.getElementById('a').attachShadow({ mode: 'open' }).innerHTML = '<p>open</p>'
+       document.getElementById('b').attachShadow({ mode: 'closed' }).innerHTML = '<p>closed</p>'`,
     ),
   )
   assert.deepEqual(textsOf(result), ['open'])
@@ -469,14 +505,17 @@ test(
   'a function on Object.prototype is never taken for the hook of the host',
   BROWSER_TEST,
   async () => {
-    const result = await walked(
-      isolated,
-      `${body('<div id="a"></div>')}
+    try {
+      const result = await walked(
+        isolated,
+        `${body('<div id="a"></div>')}
      Object.prototype.closedShadowRoot = () => { throw new Error('planted') }`,
-    )
-    assert.deepEqual(result.losses, [])
-    assert.equal(result.shadowRoots, 'open-only')
-    await isolated.evaluate('delete Object.prototype.closedShadowRoot')
+      )
+      assert.deepEqual(result.losses, [])
+      assert.equal(result.shadowRoots, 'open-only')
+    } finally {
+      await isolated.evaluate('delete Object.prototype.closedShadowRoot')
+    }
   },
 )
 
@@ -655,6 +694,29 @@ test(
           await readLiveMeasures(url, server.origins),
         ),
       )
+    } finally {
+      await server.close()
+    }
+  },
+)
+
+test(
+  'a closed root made before a late install costs the text score',
+  SLOW_BROWSER_TEST,
+  async () => {
+    const server = await startFixtureServer()
+    try {
+      const url = `${server.origins[0]}/shadow-closed/page.html`
+      const [result] = (await evaluateInChrome([runExpression(randomHookName())], {
+        url,
+        localOrigins: server.origins,
+      })) as [RunResult]
+      const path = join(folder, 'late-closed.html')
+      await writeFile(path, bytesOf(result))
+      const live = await readLiveMeasures(url, server.origins)
+      const scores = compare(live.text, await readSavedText(path))
+      assert.ok(scores.kept < 1, `kept is ${scores.kept}`)
+      assert.equal(result.report.shadowRoots, 'open-only')
     } finally {
       await server.close()
     }

@@ -17,7 +17,16 @@ import { BROWSER_TEST, scratchPages, serving } from './offline-helpers.ts'
 
 const { write } = scratchPages()
 const BODY_MARGIN_PX = 8
-const NAMES = ['text', 'shadow', 'frames', 'image', 'font', 'stylesheet']
+const NAMES = [
+  'text',
+  'shadow',
+  'shadow-plain',
+  'shadow-closed',
+  'frames',
+  'image',
+  'font',
+  'stylesheet',
+]
 const savedPath = (name: string) => join(FIXTURES_ROOT, name, 'saved.html')
 
 const box = (

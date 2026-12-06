@@ -18,6 +18,7 @@ const WALK = {
   records: [{ kind: 'frame', frame: 0, url: URL_A, compatMode: 'standards' }],
   losses: [],
   getters: 'isolated',
+  shadowRoots: 'open-only',
   flags: [],
 }
 const CONTEXT = 7

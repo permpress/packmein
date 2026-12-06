@@ -16,7 +16,7 @@ const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&
 // The fixtures with a hand-written saved file: the others need an embedded resource or a frame.
 // The saved file of "shadow" is the flattened form of its page, each text once in reading order; the
 // scan refuses comments, so the file cannot say so itself.
-const SAVED_FIXTURES = ['text', 'shadow', 'frames']
+const SAVED_FIXTURES = ['text', 'shadow', 'shadow-plain', 'shadow-closed', 'frames']
 // Of these, the ones whose text blocks can each be deleted from the file without a frame.
 const BLOCK_FIXTURES = ['text', 'shadow']
 
