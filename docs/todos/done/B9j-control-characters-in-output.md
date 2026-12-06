@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | ID | `B9j` |
-| Status | `ongoing` |
+| Status | `done` |
 | Plan | [packmein v1](../../plans/packmein-v1.md), section 9.2 (follow-up to row 9) |
 | Depends on | B9h |
 | ADRs | None |
@@ -37,17 +37,17 @@ Stop a single control character such as `\f` (form feed) or `\v` (vertical tab) 
 | `packages/core/src/serialize.ts` | notes the loss for an attribute value and a text node |
 | `packages/core/src/losses.ts` | the code and its `false` entry |
 | `packages/core/test/serialize.test.ts`, `packages/core/test/losses.test.ts` | the cases below |
-| `packages/harness/src/hostile-generate.ts` | the generator puts control characters in attribute values and text |
+| `packages/harness/test/hostile-generate.ts` | the generator puts control characters in attribute values and text |
 | `docs/plans/packmein-v1.md`, `packages/core/README.md` | the loss table and 9.2 row |
 
 ## Steps
 
-- [ ] Reproduce with `\f` and `\v` in a `title` attribute and in a text node; confirm the refusal and its message.
-- [ ] Settle the set against the verifier's scan; the record says which characters the scan refuses.
-- [ ] Replace each character with U+FFFD, and note `control-character-replaced` once per value or node.
-- [ ] Add the code to `LOSS_DROPS_CONTENT` as `false`; update the plan table in section 5.7.
-- [ ] Extend the fuzz generator, and remove any exclusion in the oracle that hid the case.
-- [ ] Move this file to `done/` with a dated record in the last commit.
+- [x] Reproduce with `\f` and `\v` in a `title` attribute and in a text node; confirm the refusal and its message.
+- [x] Settle the set against the verifier's scan; the record says which characters the scan refuses.
+- [x] Replace each character with U+FFFD, and note `control-character-replaced` once per value or node.
+- [x] Add the code to `LOSS_DROPS_CONTENT` as `false`; update the plan table in section 5.7.
+- [x] Extend the fuzz generator, and remove any exclusion in the oracle that hid the case.
+- [x] Move this file to `done/` with a dated record in the last commit.
 
 ## Edge cases (must be covered)
 
@@ -94,10 +94,39 @@ The plan table in section 5.7, section 9.2, [the ready README](README.md), and t
 
 ## Definition of done
 
-- [ ] Claimed: first commit moved this file `ready/` -> `ongoing/`
-- [ ] Follows the applicable guidelines
-- [ ] Both `/code-review` rounds run per `AGENTS.md`; findings and fixes in commit messages
-- [ ] `/write-readable-code` run if code changed; findings fixed or explained, listed in commit messages
-- [ ] Prose drafted with `/writing` and reviewed with `/writing-review`
-- [ ] `make check` and `make test` green
-- [ ] Moved `ongoing/` -> `done/` in the last work commit; plan updated; Implementation Record added
+- [x] Claimed: first commit moved this file `ready/` -> `ongoing/`
+- [x] Follows the applicable guidelines
+- [x] Both `/code-review` rounds run per `AGENTS.md`; findings and fixes in commit messages
+- [x] `/write-readable-code` run if code changed; findings fixed or explained, listed in commit messages
+- [x] Prose drafted with `/writing` and reviewed with `/writing-review`
+- [x] `make check` and `make test` green
+- [x] Moved `ongoing/` -> `done/` in the last work commit; plan updated; Implementation Record added
+
+## Implementation Record (2026-12-06)
+
+### What was built
+
+- **The set.** The offline scan refuses `\p{Cc}` except tab, line feed and carriage return: U+0000 to U+0008, U+000B, U+000C, U+000E to U+001F, U+007F and U+0080 to U+009F. `cleanText` (`text.ts`) now uses the same regular expression, replaces each such character with U+FFFD and returns `{ text, hadControlCharacter }`. Lone surrogates are still repaired without a loss.
+- **The loss.** `control-character-replaced` is in `LOSS_CODES` and in `LOSS_DROPS_CONTENT` as `false`, so the file stays `complete` (D27). The code name was accepted by the owner (D94 per the task brief; the plan in this worktree stops at D86, so D94 is not yet written there).
+- **Where it is noted.** One note per kept attribute value (named by the attribute), per kept root `lang` or `dir`, and per source text node (named `#text`, so an attribute called `text` is counted apart). An attribute that is dropped for any reason adds no note. A control character in a presentation attribute such as `fill` now makes the value need CSS reading, so it is dropped by policy (before, form feed passed `PLAIN_CSS` and the file was refused); `\f` is gone from `PLAIN_CSS`.
+- **Tests.** `serialize-control.test.ts` (25 cases: each class, the whole set, tab, line feed, carriage return, NUL, several characters, dropped attributes, `pre`, `textarea`, `script`, root `lang`, shadow root, frame, a long value, `#text` against an attribute `text`, a link scheme after a control character), a pack-level case asserting `complete`, and the informational list in `pack.test.ts`. Harness: the generator puts control characters in text and values for mild and chaotic seeds (it lives in `packages/harness/test/`, not `src/`), and the hostile case `attr-control-characters` checks the replaced bytes are present and no control character is released.
+- **Docs.** Plan table "Which code each place reports", section 5.7, the 9.2 rows, the core README, the ready README.
+
+### Deviations and notes
+
+- The todo's target path for the generator was `packages/harness/src/hostile-generate.ts`; the file is under `test/`.
+- No oracle exclusion hid the case; the fuzz oracle never had one for control characters. The fuzz's own verifier is the browser tree match, which does not refuse control characters; the offline scan, which does, runs on the sampled released files.
+- A link whose `href` starts with a control character (`\x01mailto:...`) is now cleaned before its scheme is read, so it is dropped as `reference-dropped` and the file is `partial`. Safe, pinned by a test; a browser would keep the link.
+- Not tested: a value at exactly the length limit (each replacement is one UTF-16 unit for one, so the limit is unchanged); a Proxy or throwing getter has no new test, because the input check runs before `cleanText` (existing tests in `pack-input.test.ts` cover it).
+
+### Open
+
+- U+FFFD shows as a visible glyph where a form feed showed as white space, especially in `pre`. The owner may prefer a space in text.
+
+### Reviews
+
+- Opus round one (core source; tests): `#text` name, dead `\f` in `PLAIN_CSS`, kept-attribute assertions and the full C0 and C1 set were fixed.
+- Readability review (self-read by a subagent from the diff): one clean-and-note helper, README wording, a comment on `PLAIN_CSS`; fixed in a separate commit.
+- Opus round two (independent): README code list, a pack-level `complete` test, the link-scheme case and the text in the hostile case's `present` list were fixed.
+- Prose: drafted with the `writing` skill; the `writing-review` pass is a self-review.
+
