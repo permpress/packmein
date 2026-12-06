@@ -10,7 +10,7 @@
 | Branch | `fix/b10c-snapshot-test-settles` |
 | PR title | `fix(harness): fail Chrome test steps that never settle, and stop the page server from outliving a failed hook` |
 | Size | S (under 200 changed lines) |
-| PR | pending |
+| PR | [#74](https://github.com/permpress/packmein/pull/74) |
 
 ## Goal
 

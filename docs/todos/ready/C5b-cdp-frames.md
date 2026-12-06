@@ -2,6 +2,8 @@
 
 > **On hold.** This todo needs two in-page todos of plan section 9.2, rows 11 onward, which are not written yet (the frames todo). It fixes how the walker marks an `iframe` element with its frame number. When they exist, add them to `Depends on` below and replace this banner with a line that names them. Until then `Depends on` is incomplete, and this banner overrides it (see the [todos README](../README.md)).
 
+> **Decided 2026-12-06 (D113).** The owner chose 'Fold into C5b (Recommended)': a prerendered page that becomes the shown document gets the viewport in this todo (see the step on prerendered pages), as C3's record left open.
+
 | Field | Value |
 |---|---|
 | ID | `C5b` |
@@ -51,6 +53,7 @@ Make the Chrome route capture every child frame, including frames of other origi
 - [ ] Link frames to elements. Proposal: ask CDP which element owns each frame (`DOM.getFrameOwner`), resolve it to an object in the parent's world, and ask the walker's registry for its node number. This needs the walker to keep an element-to-number map. The frames todo of row 11 settles whether the walker marks `childFrame` itself; adapt to it.
 - [ ] Depth and cycles: stop at `limits.frameDepth` (default 8, D25 and D31); a frame past it is `frame-unreadable` with the loss, and the packer's own depth check is the second line. A frame list over 100,000 is a limit of core and not retested here.
 - [ ] A frame whose session is gone, crashed or navigating when its turn comes is `frame-unreadable` with a loss `detail`; the capture goes on. A frame that finishes loading after the quiet wait is read as it stands, and C3's wait is not extended for it (stated, not silent: `detail` says "loaded late").
+- [ ] Prerendered page (D113): when a prerendered page becomes the shown document, set the viewport on it, as C3's `applyPageSettings` does for the top page. C3 sets scripts off and the user agent on it (it is a `frame` target) but not the viewport. Test with a fake connection that a prerendered target gets the viewport command once it is shown.
 - [ ] Tests: the `frames` fixture, then the hostile cases below.
 
 ## Edge cases (must be covered)
