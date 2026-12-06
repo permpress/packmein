@@ -1,6 +1,6 @@
 # B10f: Make the sinkhole wait for silent connections before it reports them
 
-> Recommended by [E14](../done/E14-sinkhole-handshake-race.md), awaiting the owner. Do not claim this todo until the owner has said yes.
+> **Decided 2026-12-06 (D117 to D121).** Recommended by [E14](../done/E14-sinkhole-handshake-race.md) and approved by the owner: 'Approve (Recommended)' (D117), so an agent builds it. The owner chose '5 s (Recommended)' for the bound (D118), 'Yes, stays listed (Recommended)' for a connection that Chrome closes silent (D119), 'Yes, skip it (Recommended)' for callers that discard the list (D120), and 'No, not now (Recommended)' for a GitHub workflow on a spike branch to try the CI image (D121).
 
 | Field | Value |
 |---|---|
@@ -47,7 +47,7 @@ Stop a clean page from failing with `a connection that named no destination` whe
 - [ ] Keep a set of connection numbers that have arrived, are open and have not named a destination. Remove a number when its request is parsed or its socket closes.
 - [ ] Resolve waiters when the set empties, with an event, not a poll. Resolve them also at the bound and at `close()`, and clear the bound's timer when a wait ends early, so that no 5 s timer keeps the process alive.
 - [ ] Leave `notPassedOn` as it is: a closed silent connection stays listed as `a connection that named no destination`. `offline-lifecycle.test.ts` (line 123) reads it synchronously and keeps working.
-- [ ] Put the wait before the kill in `watchIsolated` and the engines' path, because the kill closes a half-open connection and leaves it silent. The wait is accepted for callers that discard the list (state, pixels, boxes, reference, resources) unless a cheap way to skip it exists.
+- [ ] Put the wait before the kill in `watchIsolated` and the engines' path, because the kill closes a half-open connection and leaves it silent. Callers that discard the list (state, pixels, boxes, reference, resources) skip the wait (D120, owner-approved): give them a way to leave it out, such as a call that does not await `settled()`, and test that no wait occurs for them.
 - [ ] Rerun the E14 delay run once for the record in the PR, with the hold-back switch on a scratch branch and not committed.
 
 ## Edge cases (must be covered)

@@ -140,7 +140,17 @@ make ci
 
 - A `pushState` or a reload that completes the same document is not seen; a document that changes after the walk's last read is caught only by a lost context.
 - `pack` and the verifier have no deadline of their own (C9b may add one). A registration that times out at 10 s can leave its script on the caller's tab; it is isolated and frozen.
-- The abort test aborts before the keep command, so it shows the early script's removal, not an abort inside the verifier.
+- The abort test aborts before the keep command, so it shows the early script's removal, not an abort inside the verifier (D134 adds that test to C9b).
 - The public name of `hook-missing` (the owner's, as plan section 9.4 says).
 - The 128 Mi characters of a read and the 32 MiB message limit are proposals; C10 and C13 measure them.
-- `make ci`: see the pull request for the result of the full run with Bun.
+- `make ci`: GitHub's code job passed on `122a654` (15m9s). Locally, Node passed 1602 tests and Bun had 3 timeouts under load (the core spool tests of B8b, D135).
+
+### Later decisions (2026-12-06)
+
+- D129: 'Keep as internal kind (Recommended)'. `hook-missing` stays a `CdpErrorKind` with no public error code.
+- D130: 'Yes, share it in C9b (Recommended)'. [C9b](../ready/C9b-node-capture.md) gives `pack` and the verifier the capture's deadline.
+- D131: 'Keep until C10/C13 (Recommended)'. The limits of 128 Mi characters and 32 MiB stay proposals.
+- D132: 'Yes, tolerated (Recommended)'. A `pushState` that completes the same document is not seen.
+- D133: 'Fold into C9b/C2c review (Recommended)'. The registration timeout that leaves an early script is reviewed in C9b and [C2c](../ready/C2c-node-launcher-follow-ups.md).
+- D134: 'Add to C9b's tests (Recommended)'. The abort test inside the verifier belongs to C9b.
+- D135: 'Yes, small todo (Recommended)'. [B8b](../ready/B8b-longer-timeout-for-slow-core-spool-tests.md) lengthens the timeout of the slow core spool tests; the 3 Bun timeouts above are these tests.

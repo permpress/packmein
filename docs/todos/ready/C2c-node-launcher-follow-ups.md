@@ -1,5 +1,7 @@
 # C2c: Finish three loose ends of the Chrome launcher
 
+> **Decided 2026-12-06 (D133).** The owner chose 'Fold into C9b/C2c review (Recommended)': when C2c is reviewed, check the 10 s registration timeout of C5a that can leave an early script on the caller's tab.
+
 > **Decided 2026-12-06 (D92).** The owner chose 'Yes, one small todo (Recommended)' for the three items that the C2a record left open. This todo should wait for the first real-page run of [C14](C14-chrome-step-gate.md), which shows which of the three matter; it is ready to claim before then if the owner asks for it. The plan sequences it after C14.
 
 | Field | Value |
