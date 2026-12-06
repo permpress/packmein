@@ -506,7 +506,7 @@ Still **proposed**, from E3 and E4, for the Chrome step's own todos to settle:
 
 ### 9.2 The first todos
 
-Rows 1 to 10, E7 and the in-page rows 11 onward have todo files, and B10 is done. Of the follow-ups to done todos, [B10b](../todos/done/B10b-late-unflagged-reports-partial.md) and [B9h](../todos/done/B9h-drop-url-presentation-attributes-on-html.md) are done; [B10c]($2) (after B10) is ready. The rows 11 onward were written against the walker shape that B10 planned, so revise them if the built shape differs. The harness step closes with row 7.
+Rows 1 to 10, E7 and the in-page rows 11 onward have todo files, and B10 is done. Of the follow-ups to done todos, [B10b](../todos/done/B10b-late-unflagged-reports-partial.md) and [B9h](../todos/done/B9h-drop-url-presentation-attributes-on-html.md) are done; [B10c](../todos/ready/B10c-snapshot-walk-test-never-settles.md) (after B10) is ready. The rows 11 onward were written against the walker shape that B10 planned, so revise them if the built shape differs. The harness step closes with row 7.
 
 | Order | Pull request | Proof |
 |---|---|---|
