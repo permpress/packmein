@@ -21,7 +21,11 @@ export interface ConnectEndpointOptions extends Pick<CaptureOptions, 'cookies'> 
 export interface ConnectedEndpoint {
   connection: CdpConnection
   version: ChromeVersion
-  /** Closes the socket and leaves the browser running; the caller disposes its context first. */
+  /**
+   * Closes the socket and leaves the browser running; the caller disposes its context first. It
+   * waits 2 s for the server to answer the close: a server that never does leaves the socket open,
+   * which keeps the process alive, because the built-in `WebSocket` cannot be destroyed.
+   */
   close(): Promise<void>
 }
 
@@ -106,23 +110,28 @@ function openSocket({ href, origin }: EndpointAddress, connectMs: number): Promi
       reject(new PackmeinError('NO_BROWSER', `could not connect to ${origin}`, { cause }))
       return
     }
-    const timer = setTimeout(
-      () => fail(`${origin} did not accept the connection within ${connectMs} ms`),
-      connectMs,
-    )
+    let timer: NodeJS.Timeout | undefined
     const fail = (why: string) => {
       clearTimeout(timer)
       socket.close()
       reject(new PackmeinError('NO_BROWSER', why))
     }
+    timer = setTimeout(
+      () => fail(`${origin} did not accept the connection within ${connectMs} ms`),
+      connectMs,
+    )
+    // No `error` listener: an error is always followed by a close, which says what to report.
+    const failOnClose = ({ code }: CloseEvent) => {
+      const tlsHint = origin.startsWith('wss:') ? '; a certificate problem also ends this way' : ''
+      fail(`could not connect to ${origin} (close code ${code}${tlsHint})`)
+    }
+    socket.addEventListener('close', failOnClose)
     socket.addEventListener('open', () => {
       clearTimeout(timer)
+      // From here on the adapter owns the socket's close.
+      socket.removeEventListener('close', failOnClose)
       resolve(socket)
     })
-    // An error is followed by a close, and both mean that nothing listens or it is no WebSocket server.
-    socket.addEventListener('close', ({ code }) =>
-      fail(`could not connect to ${origin} (close code ${code})`),
-    )
   })
 }
 
@@ -146,11 +155,13 @@ async function readVersion(
   connection: CdpConnection,
   origin: string,
   timeoutMs: number,
+  limitMs: number,
 ): Promise<ChromeVersion> {
   const product = await askForProduct(
     connection,
     timeoutMs,
     (why) => new PackmeinError('NO_BROWSER', `${origin}: ${why}`),
+    limitMs,
   )
   const version = parseProduct(product)
   if (!version || !CHROME_NAME.test(version.name)) {
@@ -192,6 +203,7 @@ export async function connectEndpoint(
       connection,
       address.origin,
       Math.max(1, deadline - Date.now()),
+      connectMs,
     )
     return { connection, version, close: () => closeSocket(connection, socket) }
   } catch (error) {

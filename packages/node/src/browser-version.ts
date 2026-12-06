@@ -25,10 +25,12 @@ export function askForProduct(
   connection: CdpConnection,
   timeoutMs: number,
   fail: (why: string) => PackmeinError,
+  /** The limit the caller named, for the message; differs from `timeoutMs` when part of it was spent. */
+  limitMs: number = timeoutMs,
 ): Promise<string> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(
-      () => reject(fail(`the browser did not answer within ${timeoutMs} ms`)),
+      () => reject(fail(`the browser did not answer within ${limitMs} ms`)),
       timeoutMs,
     )
     let settled = false
