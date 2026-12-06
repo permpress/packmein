@@ -103,6 +103,7 @@ export const FORGERIES: HostileCase[] = [
   forged('forged-split-prefix-by-nul', [el('p', {}, `${HEAD}\0${TAIL}`)], {
     expect: 'released',
     by: 'escaping',
+    losses: ['control-character-replaced'],
     options: FIXED_NONCE,
     present: [HEAD],
   }),
@@ -332,7 +333,11 @@ export const RESOURCES: HostileCase[] = [
       ),
       ...resourceItems('r1', 'image/png', IMAGE_BYTES),
     ],
-    { by: 'escaping', absent: [/<script/, /<img src="http/] },
+    {
+      by: 'escaping',
+      losses: ['control-character-replaced'],
+      absent: [/<script/, /<img src="http/],
+    },
   ),
   resourceCase(
     'image-bytes-that-cover-all-base64-symbols',

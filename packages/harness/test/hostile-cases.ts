@@ -227,6 +227,7 @@ const FILE_TEXT: HostileCase[] = [
     items: inBody(el('div', { title: 'a\r\nb\0c\ud800' }, 'a\r\nb\rc\0d\udc00')),
     expect: 'released',
     by: 'escaping',
+    losses: ['control-character-replaced'],
     loaded: {
       expression: `JSON.stringify([document.querySelector('div').title, document.querySelector('div').textContent])`,
       // The serializer replaces NUL and lone surrogates with U+FFFD and keeps each carriage return.
