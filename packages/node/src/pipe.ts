@@ -2,7 +2,7 @@ import type { ChildProcess } from 'node:child_process'
 import type { Readable, Writable } from 'node:stream'
 import type { CdpConnection } from '@packmein/cdp'
 
-/** The number `maxMessageChars` of the client has; a message of 100 MiB hung Chrome's driver. */
+/** Matches the default `maxMessageChars` of `CdpClient`; a 100 MiB message hung Chrome's driver. */
 export const DEFAULT_MAX_MESSAGE_BYTES = 96 * 1024 * 1024
 /** A helper process that outlives the browser holds the end of its error output back. */
 const ERROR_OUTPUT_WAIT_MS = 500
@@ -60,7 +60,8 @@ export function pipeConnection(
     for (const listener of closeListeners) listener(reason)
   }
 
-  const addPiece = (piece: Buffer): boolean => {
+  /** False when the piece pushed the message over the limit and the connection was closed. */
+  const acceptPieceOrClose = (piece: Buffer): boolean => {
     pieceBytes += piece.length
     if (pieceBytes > maxMessageBytes) {
       finish(
@@ -87,7 +88,7 @@ export function pipeConnection(
     let start = 0
     while (!finished) {
       const end = chunk.indexOf(NUL, start)
-      if (!addPiece(chunk.subarray(start, end === -1 ? chunk.length : end))) return
+      if (!acceptPieceOrClose(chunk.subarray(start, end === -1 ? chunk.length : end))) return
       if (end === -1) return
       completeMessage()
       start = end + 1
@@ -109,13 +110,13 @@ export function pipeConnection(
     ),
   )
   browser.on('exit', (code, signal) => {
-    const left = () =>
+    const finishAsExited = () =>
       finish(new PipeCloseError('browser-exited', `Chrome exited (${signal ?? code})`))
     // "close" follows once the error output has been read to its end.
-    const timer = setTimeout(left, ERROR_OUTPUT_WAIT_MS)
+    const timer = setTimeout(finishAsExited, ERROR_OUTPUT_WAIT_MS)
     browser.once('close', () => {
       clearTimeout(timer)
-      left()
+      finishAsExited()
     })
   })
 

@@ -16,7 +16,7 @@ export interface FindChromeOptions {
 }
 
 /** The paths `findChrome` tries, in order. A seam for tests. */
-export function defaultPlaces(
+export function candidateBrowserPaths(
   searchPath: string = process.env.PATH ?? '',
   applications: string[] = MACOS_APPLICATIONS,
 ): string[] {
@@ -44,7 +44,7 @@ async function isExecutableFile(path: string): Promise<boolean> {
  */
 export async function findChrome(
   options: FindChromeOptions = {},
-  places: string[] = defaultPlaces(),
+  places: string[] = candidateBrowserPaths(),
 ): Promise<string> {
   if (process.platform === 'win32') {
     throw new PackmeinError('NO_BROWSER', 'Windows is not supported yet: no test runs there')
@@ -62,6 +62,6 @@ export async function findChrome(
   }
   throw new PackmeinError(
     'NO_BROWSER',
-    `No Chromium browser was found. Looked at: ${places.join(', ')}. Install Google Chrome or Chromium, or name one with the browser option (--browser on the command line).`,
+    `No Chromium browser was found. Looked at: ${places.join(', ')}. Install Google Chrome or Chromium, or name one with the browser option .`,
   )
 }

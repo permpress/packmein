@@ -13,7 +13,7 @@ async function untilDead(pid: number): Promise<void> {
   for (let tries = 0; isAlive(pid) && tries < 100; tries += 1) await sleep(50)
 }
 
-test('a Chrome below the floor is refused by both versions and is never started', async () => {
+test('a Chrome below the floor is refused, naming both versions, and is never started', async () => {
   await withScratch(async ({ scratch, profileHome }) => {
     const chrome = await fakeChrome(scratch, { versionOutput: 'Chromium 120.0.6099.109' })
     await assert.rejects(launchChrome({ browser: chrome.path }), (error: Error) => {
@@ -78,7 +78,7 @@ test('bad options are INVALID_INPUT', async () => {
   }
 })
 
-test('a launch starts Chrome safely, answers, and close leaves no process and no profile', async () => {
+test('a launch is safe, answers, and close leaves no process and no profile', async () => {
   await withScratch(async ({ scratch, profileHome }) => {
     const chrome = await fakeChrome(scratch)
     process.env.HTTPS_PROXY = 'http://proxy.invalid'

@@ -3,7 +3,7 @@ import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { defaultPlaces, findChrome } from '../src/find.ts'
+import { candidateBrowserPaths, findChrome } from '../src/find.ts'
 import { chromeVersion, parseVersionLine } from '../src/version.ts'
 
 async function withFolder(use: (folder: string) => Promise<void>): Promise<void> {
@@ -71,7 +71,7 @@ test('the first place that holds an executable wins', async () => {
 })
 
 test('the search covers the macOS applications, the path and the fixed Linux folders', () => {
-  const places = defaultPlaces('/custom/bin:/usr/bin')
+  const places = candidateBrowserPaths('/custom/bin:/usr/bin')
   assert.ok(places.includes('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'))
   assert.ok(places.includes('/Applications/Chromium.app/Contents/MacOS/Chromium'))
   assert.ok(places.includes('/custom/bin/chromium-browser'))

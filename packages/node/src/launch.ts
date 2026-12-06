@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { type CdpConnection, PackmeinError } from '@packmein/cdp'
 import { findChrome } from './find.ts'
-import { DEFAULT_MAX_MESSAGE_BYTES, type PipeConnection, pipeConnection } from './pipe.ts'
+import { type PipeConnection, pipeConnection } from './pipe.ts'
 import { type ChromeVersion, chromeVersion, MIN_CHROME_MAJOR } from './version.ts'
 
 /** A first start of Chrome has taken 17 s, so the limit leaves room. */
@@ -13,7 +13,6 @@ export const DEFAULT_LAUNCH_MS = 30_000
 const BROWSER_CLOSE_WAIT_MS = 2000
 const GROUP_KILL_LIMIT_MS = 10_000
 const KILL_RETRY_MS = 50
-const KEPT_ERROR_OUTPUT_CHARS = 4000
 
 // Without these, WebRTC sends UDP packets past any proxy, the browser's own safety check connects
 // to a Google server, and on Linux it fetches a spelling dictionary from one.
@@ -83,7 +82,7 @@ export interface LaunchedChrome {
   close(): Promise<void>
 }
 
-/** Where a browser as root fails: Chrome refuses to run its sandbox as root on Linux. */
+/** Throws when Chrome would refuse to start: it cannot run its sandbox as root on Linux. */
 export function requireSandboxableUser(
   noSandbox: boolean,
   platform: string = process.platform,
@@ -102,7 +101,7 @@ function requirePositiveInteger(name: string, value: number): void {
   }
 }
 
-function checkOptions({ launchMs, maxMessageBytes, noSandbox }: LaunchChromeOptions): void {
+function requireValidOptions({ launchMs, maxMessageBytes, noSandbox }: LaunchChromeOptions): void {
   if (launchMs !== undefined) requirePositiveInteger('launchMs', launchMs)
   if (maxMessageBytes !== undefined) requirePositiveInteger('maxMessageBytes', maxMessageBytes)
   if (noSandbox !== undefined && typeof noSandbox !== 'boolean') {
@@ -118,8 +117,8 @@ function requireSupportedVersion(path: string, version: ChromeVersion): void {
   )
 }
 
-/** Kills every process in the group; false once none is left. */
-function killGroup(leader: number): boolean {
+/** Kills every process in the group; true while the group still exists. */
+function signalGroup(leader: number): boolean {
   try {
     process.kill(-leader, 'SIGKILL')
   } catch (error) {
@@ -136,7 +135,7 @@ function killGroup(leader: number): boolean {
 async function endGroup(leader: number | undefined): Promise<void> {
   if (leader === undefined) return
   const deadline = Date.now() + GROUP_KILL_LIMIT_MS
-  while (killGroup(leader)) {
+  while (signalGroup(leader)) {
     if (Date.now() > deadline) throw new Error(`Chrome's process group ${leader} did not end`)
     await sleep(KILL_RETRY_MS)
   }
@@ -150,7 +149,11 @@ async function removeProfile(profile: string): Promise<void> {
   }
 }
 
-async function startBrowser(path: string, profile: string, noSandbox: boolean) {
+async function startBrowser(
+  path: string,
+  profile: string,
+  noSandbox: boolean,
+): Promise<ChildProcess> {
   await mkdir(join(profile, 'Default'))
   await writeFile(join(profile, 'Default', 'Preferences'), JSON.stringify(PREFERENCES))
   return spawn(path, switches(profile, noSandbox), {
@@ -167,8 +170,8 @@ async function startBrowser(path: string, profile: string, noSandbox: boolean) {
   })
 }
 
-function noBrowser(why: string, connection: PipeConnection): PackmeinError {
-  const output = connection.errorOutput().slice(-KEPT_ERROR_OUTPUT_CHARS)
+function noBrowserError(why: string, connection: PipeConnection): PackmeinError {
+  const output = connection.errorOutput()
   const sandboxHint = /sandbox/i.test(output)
     ? ' Chrome mentions its sandbox: as root it needs the noSandbox: true option, set on purpose.'
     : ''
@@ -185,7 +188,7 @@ const CLOSE_ID = 2
 function askForVersion(connection: PipeConnection, launchMs: number): Promise<string> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(
-      () => reject(noBrowser(`Chrome did not answer within ${launchMs} ms`, connection)),
+      () => reject(noBrowserError(`Chrome did not answer within ${launchMs} ms`, connection)),
       launchMs,
     )
     const settle = (finish: () => void) => {
@@ -198,13 +201,18 @@ function askForVersion(connection: PipeConnection, launchMs: number): Promise<st
       settle(() =>
         typeof answer.product === 'string'
           ? resolve(answer.product)
-          : reject(noBrowser('Chrome answered Browser.getVersion without a product', connection)),
+          : reject(
+              noBrowserError('Chrome answered Browser.getVersion without a product', connection),
+            ),
       )
     })
     connection.onClose((reason) =>
       settle(() =>
         reject(
-          noBrowser(`Chrome left before it answered: ${reason?.message ?? 'closed'}`, connection),
+          noBrowserError(
+            `Chrome left before it answered: ${reason?.message ?? 'closed'}`,
+            connection,
+          ),
         ),
       ),
     )
@@ -266,7 +274,7 @@ function closeOnce(browser: ChildProcess, connection: PipeConnection, profile: s
  * pipes close, but the profile is not removed then. Every failure to start is `NO_BROWSER`.
  */
 export async function launchChrome(options: LaunchChromeOptions = {}): Promise<LaunchedChrome> {
-  checkOptions(options)
+  requireValidOptions(options)
   const { launchMs = DEFAULT_LAUNCH_MS, noSandbox = false, maxMessageBytes } = options
   requireSandboxableUser(noSandbox)
   const path = await findChrome({ browser: options.browser })
@@ -279,7 +287,7 @@ export async function launchChrome(options: LaunchChromeOptions = {}): Promise<L
   try {
     browser = await startBrowser(path, profile, noSandbox)
     connection = pipeConnection(browser, {
-      maxMessageBytes: maxMessageBytes ?? DEFAULT_MAX_MESSAGE_BYTES,
+      maxMessageBytes,
     })
     await askForVersion(connection, launchMs)
   } catch (error) {

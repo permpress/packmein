@@ -12,7 +12,7 @@ export interface FakeChromeOptions {
   errorText?: string
 }
 
-// A browser stand-in (it ends itself with SIGKILL: process.exit hangs here, cause not found) written in JavaScript: it reads descriptor 3, answers on descriptor 4, keeps a
+// A browser stand-in written in JavaScript: it reads descriptor 3, answers on descriptor 4, keeps a
 // helper process in its group, and writes what it was given to `info.json` in its profile.
 function script(
   {
@@ -53,6 +53,7 @@ else {
     for (const text of messages) {
       const { id, method } = JSON.parse(text)
       if (method === 'Browser.getVersion') {
+        // Ends itself with SIGKILL: process.exit(0) left this fake alive in tests, cause not found.
         const crash = behaviour === 'answer-then-crash' ? () => process.kill(process.pid, 'SIGKILL') : undefined
         reply(id, { product: 'Chrome/158.0.1.2' }, crash)
       }
