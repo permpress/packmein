@@ -67,6 +67,6 @@ export function cookiePolicy(cookies: CaptureOptions['cookies'] | undefined): Co
   if (cookies === 'off') return OFF
   throw new PackmeinError(
     'UNSUPPORTED_OPTION',
-    'cookies: { file } and cookies: { profile } are not supported yet',
+    "cookies: { file } and cookies: { profile } are not available yet; use 'isolated' or 'off'",
   )
 }

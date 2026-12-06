@@ -56,6 +56,6 @@ export async function requireNoStoredCookies(
   const more = domains.length > named.length ? ` and ${domains.length - named.length} more` : ''
   throw new CdpError(
     'cookies-stored',
-    `cookies are off, yet Chrome stored ${cookies.length} (domains: ${named.join(', ')}${more}); this Chrome ignored the setting, so cookies: 'off' cannot be honored with this Chrome`,
+    `cookies are off, yet Chrome stored ${cookies.length} (domains: ${named.join(', ')}${more}); this Chrome ignores the setting, so cookies: 'off' does not work with it`,
   )
 }

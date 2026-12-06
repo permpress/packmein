@@ -112,7 +112,7 @@ make ci
 
 ### What was built
 
-- `cookiePolicy(cookies)` in `packages/node/src/cookies.ts` returns a frozen policy: the profile preferences, `expectsNoCookies` and the losses. `'off'` gives `profile.default_content_setting_values.cookies = 2` and the loss `storage-disabled`, always. `'isolated'` and the default give nothing, because each capture has a context of its own (`createContext`, C1b). `{ file }` and `{ profile }` raise `UNSUPPORTED_OPTION` until C7b, and any other value raises `INVALID_INPUT`. A comment cites the research page so nobody retries the eight methods that failed.
+- `cookiePolicy(cookies)` in `packages/node/src/cookies.ts` returns a frozen policy: the profile preferences, `expectsNoCookies` and the losses. `'off'` gives `profile.default_content_setting_values.cookies = 2` and the loss `storage-disabled`, always. `'isolated'` and the default give nothing, because each capture has a context of its own (`createContext`, C1b). `{ file }` and `{ profile }` raise `UNSUPPORTED_OPTION` until C7b, and any other value raises `INVALID_INPUT`. A comment cites the research page, so no one repeats the methods that failed.
 - `launchChrome({ cookies })` writes the preferences next to the launcher's own before it spawns Chrome, and returns the policy it used as `cookies`. A failed write is `NO_BROWSER` with the reason, and nothing starts.
 - `requireNoStoredCookies(client, context)` and `storedCookies` in `packages/cdp/src/cookie-check.ts` ask `Storage.getCookies` for the context. A cookie raises `CdpError('cookies-stored')`, naming domains only. The error kind is internal (D72).
 - Core: the loss code `storage-disabled`, informational, so the file stays `complete`.
@@ -129,7 +129,7 @@ make ci
 - Nothing calls `requireNoStoredCookies` or reads `policy.losses` in a capture yet, because the capture route is C9b. The rows "the report has `storage-disabled`", "the capture goes on" and "the capture fails with `cookies-stored`" are tested on `cookiePolicy` and on the check, not through a capture. C9b should take the policy from `launched.cookies`.
 - "The profile's cookie store is empty after close" is not tested. Chrome writes its cookie file lazily and the harness removes the profile on exit, so a check on disk would pass even for a Chrome that kept cookies. `Storage.getCookies` empty is the evidence.
 - The `writeFile` failure test mocks `node:fs/promises`, so it is skipped on Bun.
-- Preferences are merged one level deep: a top-level key of the extra preferences replaces the launcher's. Both docs say so.
+- Preferences are merged one level deep: a top-level key of the extra preferences replaces the launcher's. The code comments say so.
 - The check sees cookies that still exist when it runs. A cookie set and deleted before it would escape. The README says so.
 
 ### Reviews
@@ -137,7 +137,7 @@ make ci
 - Opus first round, two single-area reviews (production code, tests). Fixed: the policy returned by the launcher so a capture need not recompute it, frozen shared policies, a misspelt value accepted by `connectEndpoint`, a control that did not cover the frame, beacon, service worker and session storage, a 10 s poll in the page wait, a beacon race, the default-context case with no control and a race, and a favicon that broke a count. Not fixed: the cookie file on disk (above) and the end-to-end capture rows (C9b).
 - Readability: a fresh subagent given only the diff and the skill. Fixed in its own commit: plan IDs in comments, a wrong error code in a doc comment, a parameter that took more than it used, shadowed and unclear test names. Left: the `REASONS` lookup in `unsupported.ts`.
 - Opus second round: see the pull request.
-- Prose: drafted with the writing guidelines. The `writing-review` pass was a fresh subagent: see the pull request.
+- Prose: drafted with the writing guidelines. An independent fresh subagent ran `writing-review`; its fixes (shorter sentences, one term for each thing, a next step in two error messages, one copy of the limit of the check) are in the last commit. Its advice to split the long rows of `layout.md` is left to the owner.
 
 ### Open
 
