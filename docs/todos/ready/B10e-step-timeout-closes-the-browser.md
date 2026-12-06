@@ -5,7 +5,7 @@
 | ID | `B10e` |
 | Status | `ready` |
 | Plan | [packmein v1](../../plans/packmein-v1.md), section 9.2 (follow-up to row 10); decisions D104 and D105 |
-| Depends on | B10c (done) |
+| Depends on | B10c |
 | ADRs | None |
 | Branch | `fix/b10e-step-timeout-closes-browser` |
 | PR title | `fix(harness): limit the remaining Chrome steps, and close the browser when a step times out` |
