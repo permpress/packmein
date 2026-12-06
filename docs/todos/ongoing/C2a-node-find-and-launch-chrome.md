@@ -7,7 +7,7 @@
 | Field | Value |
 |---|---|
 | ID | `C2a` |
-| Status | `ready` |
+| Status | `ongoing` |
 | Plan | [packmein v1](../../plans/packmein-v1.md), sections 5.1, 5.3, 5.4, 6 and 9.4 (row C2a) |
 | Depends on | C1a |
 | ADRs | [0004](../../decisions/0004-split-packages-under-packmein-scope.md) |
