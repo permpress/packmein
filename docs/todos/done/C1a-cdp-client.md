@@ -151,4 +151,4 @@ make ci
 
 - Owner decision on the core re-exports (the todo's first line).
 - Whether to count unknown message shapes and keep `error.data`.
-- `make ci` result: pending at the time of this record.
+- `make ci`: green on the third queued run (script tests 57 pass; Node 1,173 pass, 0 fail; Bun 759 pass, 0 fail). The first run hung in a harness Chrome test under load (that file passes alone in 24 s) and the second timed out 49 Chrome tests at a load average above 200; neither touched `@packmein/cdp`.
