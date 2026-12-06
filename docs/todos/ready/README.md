@@ -9,7 +9,6 @@ Todos that can be claimed once everything in their `Depends on` is in `done/`. C
 | [E13](E13-page-crash-on-linux.md) | Research: why `Page.crash` on a frame's session shows no crash on Linux, and what the tree can rely on (D90) |
 | [E14](E14-sinkhole-handshake-race.md) | Research: whether a connection still in its handshake can read as refused by the harness sinkhole under load (D102) |
 | [B9k](B9k-iframe-presentation-attributes-are-policy.md) | Presentation attributes on an `iframe` are policy drops; a pack-level test that the file is `complete` (D95, D96) |
-| [B9j](B9j-control-characters-in-output.md) | Control characters in attribute values and text are replaced with a loss, so the file is not refused |
 | [B10d](B10d-chunked-transfer-from-the-page.md) | The page keeps the output and hands it out one chunk per evaluate (D55) |
 | [B10e](B10e-step-timeout-closes-the-browser.md) | Every Chrome test step runs under a limit, and a step that times out closes its browser (D104, D105) |
 | [B11c](B11c-verifier-checks-css.md) | Verifier accepts CSS that passes an allowlist check |
@@ -21,6 +20,8 @@ Todos that can be claimed once everything in their `Depends on` is in `done/`. C
 | [B12c](B12c-srcset-and-picture.md) | `srcset` and `picture` |
 | [B12d](B12d-fonts.md) | Fonts: embed, local, omit; hoist out of shadow trees |
 | [B12e](B12e-media-option.md) | Video and audio by the `media` option; a video's current frame as its poster |
+| [B12f](B12f-list-refused-and-empty-resources.md) | Refused and empty resources appear in `Report.resources` with computed bytes and hash; a header hash must be 64 lowercase hex or `INVALID_INPUT` (D106, D109) |
+| [B12g](B12g-avif-and-heic-brand-sniffing.md) | AVIF and HEIC told apart from MP4 by their compatible brands, with a longer head (D108) |
 | [B13](B13-shadow-trees.md) | Open and closed shadow roots |
 | [B14](B14-frames.md) | Readable frames and the `captureFrame` hook |
 | [B15a](B15a-secret-fields-in-markup.md) | Remove secrets from form markup |
@@ -30,6 +31,7 @@ Todos that can be claimed once everything in their `Depends on` is in `done/`. C
 | [B17](B17-source-address-cleaning.md) | Remove credentials and token parameters from addresses |
 | [B18](B18-svg-and-mathml.md) | SVG and MathML by stages (D65); the umbrella, the first stage is B18a |
 | [B18a](B18a-sanitise-svg-images.md) | Sanitise SVG files so an `img` and a CSS image can embed them |
+| [C3a](C3a-scripts-off-empty-shell-note.md) | Chrome step: report a scripts-off page that shows an empty shell (D111) |
 | [C4](C4-cdp-scroll.md) | Chrome step: scroll for lazy content |
 | [C5b](C5b-cdp-frames.md) | On hold: child frames, cross-origin frames |
 | [C5c](C5c-cdp-closed-shadow-roots.md) | On hold: closed shadow roots resolved with the protocol |

@@ -50,6 +50,10 @@ function chaoticTexts(seed: number): string[] {
     '\r\n',
     '\r',
     '\0',
+    '\f',
+    '\v',
+    '\x01\x7f',
+    '\x80\x9f',
     '\ud800',
     '\udc00x\ud800',
     '\u{1f600}',
@@ -108,7 +112,7 @@ function chaoticTexts(seed: number): string[] {
   ]
 }
 
-const MILD_TEXTS = ['a', 'Hello', 'two words', 'café', 'x < y', 'fish & chips', '"quoted"']
+const MILD_TEXTS = ['a', 'Hello', 'two words', 'café', 'x < y', 'fish & chips', '"quoted"', 'a\fb']
 
 /** The values an attribute may take, whatever its name: addresses of every scheme among them. */
 function attributeValues(seed: number): string[] {
@@ -130,6 +134,9 @@ function attributeValues(seed: number): string[] {
     `0;url=${address}`,
     `${MARKER}`,
     '"><script>1</script>',
+    'a\fb',
+    '\v',
+    '\x85',
   ]
 }
 

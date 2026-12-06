@@ -384,6 +384,7 @@ const CONTENT_LOSSES = LOSS_CODES.filter((code) => LOSS_DROPS_CONTENT[code])
 test('adding a code that keeps a report complete needs this list updated', () => {
   assert.deepEqual(INFORMATIONAL_LOSSES.slice().sort(), [
     'attribute-dropped-by-policy',
+    'control-character-replaced',
     'element-dropped-by-policy',
     'getters-unverified',
     'nesting-repaired',
@@ -503,4 +504,17 @@ test('a spool that returns other bytes than it was given fails closed', async ()
     },
   }
   await assert.rejects(pack(items, setupFor(collectingSink().sink, { spool: oversize })), isUnsafe)
+})
+
+test('a page with a control character in a value and in text is released complete, with the loss', async () => {
+  const out = collectingSink()
+  const report = await pack(
+    pageItems(pageOf(h('p', { title: 'a\fb' }, 'c\vd'))),
+    setupFor(out.sink),
+  )
+  assert.equal(report.status, 'complete')
+  assert.deepEqual(report.losses, [
+    { code: 'control-character-replaced', detail: 'title (1), #text (1)' },
+  ])
+  assert.doesNotMatch(text(out.bytes()), /(?![\t\n\r])\p{Cc}/u)
 })
