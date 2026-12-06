@@ -1,39 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
-import {
-  CdpClient,
-  NETWORK_BUFFER_LIMITS,
-  RequestTable,
-  type RequestTableOptions,
-} from '../src/index.ts'
+import { CdpClient, NETWORK_BUFFER_LIMITS, RequestTable } from '../src/index.ts'
 import { FakeConnection } from './fake-connection.ts'
-
-/** A fake Chrome that answers every command with `{}` and lets tests send events by session. */
-async function startTable(options: RequestTableOptions = {}, sessions = ['page']) {
-  const connection = new FakeConnection()
-  const client = new CdpClient(connection)
-  connection.onWrite = () => {
-    const { id } = JSON.parse(connection.written.at(-1) as string) as { id: number }
-    connection.receive({ id, result: {} })
-  }
-  const table = new RequestTable(client, options)
-  for (const id of sessions) await table.watch(client.session(id))
-  const emit = (sessionId: string, method: string, params: object) =>
-    connection.receive({ method: `Network.${method}`, params, sessionId })
-  const send = (sessionId: string, requestId: string, url: string, extra: object = {}) =>
-    emit(sessionId, 'requestWillBeSent', {
-      requestId,
-      request: { url, method: 'GET' },
-      frameId: 'main',
-      type: 'Image',
-      initiator: { type: 'parser' },
-      ...extra,
-    })
-  const finish = (sessionId: string, requestId: string, encodedDataLength = 10) =>
-    emit(sessionId, 'loadingFinished', { requestId, encodedDataLength })
-  return { client, connection, table, emit, send, finish }
-}
+import { startTable } from './fake-network.ts'
 
 /** Quiet without help from the stuck rule, which would answer after `stuckMs` whatever is pending. */
 async function quietSoon(table: RequestTable): Promise<void> {
@@ -461,4 +431,38 @@ test('maxRecords and stuckMs must make sense', async () => {
   const client = new CdpClient(new FakeConnection())
   assert.throws(() => new RequestTable(client, { maxRecords: 0 }), { code: 'INVALID_INPUT' })
   assert.throws(() => new RequestTable(client, { stuckMs: Number.NaN }), { code: 'INVALID_INPUT' })
+})
+
+test('onEnded reports each request once, as it finishes or fails, with the session of its last event', async () => {
+  const { table, emit, send, finish } = await startTable({}, ['page', 'worker'])
+  const ended: Array<[string, string, string]> = []
+  table.onEnded((record) => ended.push([record.url, record.state, record.lastSessionId]))
+  send('page', '1', 'http://a.test/one.png')
+  send('page', '2', 'http://a.test/two.png')
+  emit('page', 'loadingFailed', { requestId: '2', errorText: 'net::ERR_FAILED' })
+  assert.deepEqual(ended, [['http://a.test/two.png', 'failed', 'page']])
+  emit('worker', 'responseReceived', { requestId: '1', response: { status: 200 } })
+  finish('worker', '1')
+  finish('worker', '1')
+  assert.deepEqual(ended, [
+    ['http://a.test/two.png', 'failed', 'page'],
+    ['http://a.test/one.png', 'finished', 'worker'],
+  ])
+})
+
+test('onEnded sees the size and the failure of the request, a listener that throws harms nothing, and the returned function removes it', async () => {
+  const { table, emit, send, finish } = await startTable()
+  const sizes: number[] = []
+  table.onEnded(() => {
+    throw new Error('a listener of the caller')
+  })
+  const remove = table.onEnded((record) => sizes.push(record.decodedBytes))
+  send('page', '1', 'http://a.test/one.png')
+  emit('page', 'dataReceived', { requestId: '1', dataLength: 123 })
+  finish('page', '1')
+  remove()
+  send('page', '2', 'http://a.test/two.png')
+  finish('page', '2')
+  assert.deepEqual(sizes, [123])
+  assert.equal(table.byUrl('http://a.test/two.png')[0]?.state, 'finished')
 })

@@ -1,5 +1,7 @@
 # C6b: Fall back to Chrome's content and network reads, and flag possible differences
 
+> **Decided 2026-12-06 (D125).** The owner chose 'Keep, C6b rescues (Recommended)': C6a leaves a cache answer with no data events as the miss `size-unknown`, and this todo rescues it with its content read.
+
 > **Decided 2026-12-05 (D74).** The owner chose '`via` only (Recommended)': `via` alone flags bytes that may differ from what the page displayed. There is no new report field and no informational loss.
 
 | Field | Value |
