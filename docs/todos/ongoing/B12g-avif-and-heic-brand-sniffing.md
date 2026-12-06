@@ -5,7 +5,7 @@
 | Field | Value |
 |---|---|
 | ID | `B12g` |
-| Status | `ready` |
+| Status | `ongoing` |
 | Plan | [packmein v1](../../plans/packmein-v1.md), sections 5.4 and 9.2 (row 11 onward, resources); decision D108 |
 | Depends on | B12a |
 | ADRs | None |
