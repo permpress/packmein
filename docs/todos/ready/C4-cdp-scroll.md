@@ -1,5 +1,7 @@
 # C4: Scroll the page to load lazy content, then put it back
 
+> **Decided 2026-12-05 (D81).** The owner chose 'Known limit now, decide after the real-page run (Recommended)': lazy content that a scroll stop leaves unloaded, inside frames or scroll containers or past the bound, is a documented known limit with no loss for now. Whether it needs a loss is decided after the real-page run (C14).
+
 | Field | Value |
 |---|---|
 | ID | `C4` |
@@ -43,7 +45,7 @@ Implement `scroll` for the Chrome route. Scroll from the top to the bottom in st
 
 - [ ] Read the layout with `Page.getLayoutMetrics` (`contentSize`, `cssVisualViewport`) in the isolated world's page; scroll by one viewport height per step (proposal) with `Input.dispatchMouseEvent` of type `mouseWheel` at the page centre. Wheel events reach the compositor like a reader's, which scripted `scrollTo` may not.
 - [ ] After each step wait `whenQuiet(250)` (proposal) or until the step's own limit of 2,000 ms, whichever comes first.
-- [ ] Stop when the bottom is reached and the content height did not grow in the last step, or at `scrollMs` (default 10,000, proposal), or after `maxSteps` (default 40, so 40 viewport heights; proposal). A stop at a bound adds the stop reason `scroll-limit`. Whether unreached lazy content is a loss (D27: a loss that drops content makes the file `partial`) is an owner decision; proposed: no loss. `stopReason` holds one string, so a scroll stop does not replace `load-timeout` or `settle-timeout`: the earlier cause wins and the scroll stop is added in the loss-free `detail` of the report only if C9b gives it a place.
+- [ ] Stop when the bottom is reached and the content height did not grow in the last step, or at `scrollMs` (default 10,000, proposal), or after `maxSteps` (default 40, so 40 viewport heights; proposal). A stop at a bound adds the stop reason `scroll-limit`. Whether unreached lazy content is a loss (D27: a loss that drops content makes the file `partial`) is decided for now (D81): it is a known limit, and there is no loss. The owner decides again after the real-page run. `stopReason` holds one string, so a scroll stop does not replace `load-timeout` or `settle-timeout`: the earlier cause wins and the scroll stop is added in the loss-free `detail` of the report only if C9b gives it a place.
 - [ ] Scroll back to the original offset (0 for a new page) with the same wheel input, then wait for one quiet window. Sticky headers and scroll-linked styles then match the top of the page when the copy runs. Record in the README that scrolling changes the page (plan 5.3).
 - [ ] Never scroll when `scroll: false`; the default when driving Chrome is `true`.
 - [ ] Do not hold a page that is hidden: assert that the page is `visible` (headless new reports it so). A test checks `document.visibilityState`.
@@ -87,7 +89,7 @@ make ci
 ## Risks and open questions
 
 - **All numbers are guesses.** E3 did not measure scrolling. C13 and the real pages of C14 are the first real measurements; the step size, the bound and `maxSteps` may change.
-- **Frames and scroll containers.** Lazy content inside them stays unloaded. The loss is silent unless a later todo reports it. Proposed: record as a known limit now, and decide after the real-page run whether a loss is needed.
+- **Frames and scroll containers: decided for now (D81).** Lazy content inside them stays unloaded, and the loss is silent. This is recorded as a known limit in the README. Whether a loss is needed is decided after the real-page run (C14).
 - **Interaction.** Mouse wheel is the only input sent. No click, no key, no consent prompt dismissal (plan 5.6, no bypass).
 
 ## Definition of done

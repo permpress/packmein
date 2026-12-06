@@ -1,5 +1,7 @@
 # C7b: Cookies from a file, and a dedicated browser profile
 
+> **Decided 2026-12-05 (D75).** The owner chose 'No, dedicated profiles only (Recommended)': `profile` always means a dedicated profile. No test, no manual check and no option points packmein at a copy of a person's own profile. The cookie file format stays open.
+
 | Field | Value |
 |---|---|
 | ID | `C7b` |
@@ -97,7 +99,7 @@ make ci
 ## Risks and open questions
 
 1. **Cookie file format.** Netscape `cookies.txt` is proposed because the flag is called `--cookie-file`. Supporting Playwright's JSON as well is a second parser. Owner's call.
-2. **A real profile.** The plan says `profile` is dedicated. Whether a person may point packmein at a copy of their own profile is for the owner; no test, no manual check and no default does it.
+2. **A real profile: decided (D75).** No. The plan says `profile` is dedicated, and nothing here uses a person's own profile or a copy of it.
 3. **Retention.** A dedicated profile on disk keeps logins. Nothing here encrypts it. The README says so, and a logged-in capture is private whatever the file looks like.
 4. **Default-directory list.** Written from memory of Chrome's layout as of December 2026; the test builds a fake `HOME` and does not read the real directories. Linux Flatpak, Snap and Windows paths are listed but unmeasured.
 

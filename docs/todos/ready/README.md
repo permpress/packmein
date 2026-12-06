@@ -9,6 +9,7 @@ Todos that can be claimed once everything in their `Depends on` is in `done/`. C
 | [B9h](B9h-drop-url-presentation-attributes-on-html.md) | Drop `url(` presentation attributes on HTML elements, with a loss |
 | [B10b](B10b-late-unflagged-reports-partial.md) | A late walk reports the informational loss `getters-unverified`; it stays `complete` unless a getter is flagged |
 | [B10c](B10c-snapshot-walk-test-never-settles.md) | `snapshot-walk.test.ts` fails with a message when a step never settles |
+| [B10d](B10d-chunked-transfer-from-the-page.md) | The page keeps the output and hands it out one chunk per evaluate (D55) |
 | [B11c](B11c-verifier-checks-css.md) | Verifier accepts CSS that passes an allowlist check |
 | [B11b](B11b-serializer-writes-stylesheets.md) | Serializer writes `style` elements |
 | [B11e](B11e-inline-style-attributes.md) | Inline `style` attributes |
@@ -26,7 +27,8 @@ Todos that can be claimed once everything in their `Depends on` is in `done/`. C
 | [B15c](B15c-walk-form-state.md) | Walker reads form and dialog state |
 | [B16](B16-canvas-to-image.md) | Canvas as a background image; an unreadable WebGL canvas is `partial`; `state-dropped` back to informational |
 | [B17](B17-source-address-cleaning.md) | Remove credentials and token parameters from addresses |
-| [B18](B18-svg-and-mathml.md) | On hold: SVG and MathML, needs an owner decision |
+| [B18](B18-svg-and-mathml.md) | SVG and MathML by stages (D65); the umbrella, the first stage is B18a |
+| [B18a](B18a-sanitise-svg-images.md) | Sanitise SVG files so an `img` and a CSS image can embed them |
 | [C1b](C1b-cdp-targets.md) | Chrome step: attach to every frame and worker; isolated contexts |
 | [C1c](C1c-cdp-request-tracking.md) | Chrome step: request table across targets |
 | [C2a](C2a-node-find-and-launch-chrome.md) | Chrome step: `@packmein/node` finds and starts Chrome over pipes |

@@ -1,5 +1,7 @@
 # B12d: Embed, keep local or omit web fonts, and move `@font-face` out of shadow trees
 
+> **Decided 2026-12-05 (D67, D79).** D67: the owner chose 'Accept (Recommended)', so `fixture.json` gains an optional `options` object (first user: `fonts`), which [B12b](B12b-page-fetch-and-images.md) adds to the harness. D79: the owner chose 'Close in B12d (Recommended)', so this todo closes an open sheet before it appends hoisted fonts. [B11a](../done/B11a-css-reference-rewriter.md) leaves a sheet that ends inside an at-rule or selector prelude (`@media x`) open there, and hoisted text would then become that rule's block.
+
 | Field | Value |
 |---|---|
 | ID | `B12d` |
@@ -62,6 +64,7 @@ Make the `fonts` option real and keep text in its web font offline. With `fonts:
 - [ ] Research first, small: does Resource Timing list fonts that CSS loaded, across origins, in Chrome, Firefox and WebKit? Record the answer in the PR. If it is not reliable, embed every font `url()` and let the packer discard the unused ones (D26).
 - [ ] Add the loss code, its row in `LOSS_DROPS_CONTENT` and the typecheck follows.
 - [ ] Write the hoist on tokens (not text search), with `@media` and `@supports` wrappers handled (an `@font-face` inside `@media` is hoisted with its wrapper).
+- [ ] Close the sheet before the hoist (D79): when the sheet text ends inside an open at-rule prelude, selector prelude, block or string, write the closing tokens (`{}`, `}` or the quote) first, then append the hoisted `@font-face` rules. Test it with each kind of open end.
 - [ ] Add `fonts` handling to the walker's sheet step and the used-font filter.
 - [ ] Write the fixtures and the test; run the three modes.
 
@@ -78,6 +81,7 @@ Make the `fonts` option real and keep text in its web font offline. With `fonts:
 | A font the page used that fails to fetch | `resource-unreadable`; `partial` |
 | TTF labelled `text/html` | Embedded by its bytes |
 | `@font-face` inside `@media` inside a shadow root | Hoisted with its wrapper |
+| A sheet that ends in `@media x` or `a {` before the hoisted font is appended (D79) | The sheet is closed first; the hoisted `@font-face` is a rule of its own, and the page's rules keep their meaning |
 | Two shadow roots declaring one family differently | Both hoisted in order; no loss; the first wins |
 | `new FontFace(...)` made by script | Not captured; the page's text uses a fallback; recorded as a limit (no code) |
 

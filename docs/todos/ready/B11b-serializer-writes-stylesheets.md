@@ -1,5 +1,7 @@
 # B11b: Write stylesheet records as `style` elements
 
+> **Decided 2026-12-05 (D63, D80).** D63: the owner chose 'Informational (Recommended)', so `style-dropped` stays informational and a page that loses a whole sheet stays `complete`. D80: the owner chose 'Yes, B11b checks it (Recommended)', so this todo checks that a handle's context fits where the rewriter put it (see the steps and tests).
+
 > **Note, 2026-12-05:** a record's text may open with an `@layer` or `@supports` wrapper that the walker writes for an import; the import's media arrives in the record's `media`. Nothing here changes. ([E11 results](../../research/capture-engine/css-source.md); recommended, awaiting owner)
 
 | Field | Value |
@@ -60,6 +62,7 @@ Replace the drop of D24 for `style` elements and stylesheet records. `serializeF
 ## Steps
 
 - [ ] Write `CSS_RESOURCE_SLOTS` (the font signatures and types come from [B12a](B12a-media-type-and-hash-in-packer.md)) and a test that every type it allows is on B11c's list, and tests that each context takes only its types (E8: a `video/webm` label was accepted on a poster).
+- [ ] Check (D80, from B11a's open item) that each resource segment's `context` fits the place where `rewriteSegments` leaves its reference: a `font` handle only in an `@font-face` `src`, an image handle only where an image is valid. A handle in the wrong place is neutralized, noted as `style-dropped`, and never written as a live `url()`. Add the rows below.
 - [ ] Teach `source.ts` to attach stylesheet records to their scope and owner; teach `serialize.ts` to write them; remove them from `ignored`.
 - [ ] Change B9e's style rows to the new expectation, each naming the layer that stops it (rewriter, anchor, verifier scan).
 - [ ] Write the unit tests, then `style-browser.test.ts`; confirm the offline check passes a file that holds a neutralized reference.
@@ -74,6 +77,7 @@ Replace the drop of D24 for `style` elements and stylesheet records. `serializeF
 | Two records in the shadow scope 5 | Two `style` elements first in the template, in order |
 | A record in a child frame | Written inside that frame's `srcdoc`; its token appears in the nested attribute and is replaced once |
 | A resource segment of type `image/png` in a `font` context | `media-type-refused`; the reference is neutralized |
+| A resource segment whose `context` is `font` but whose reference sits in a `background` declaration, and the reverse (D80) | The reference is neutralized; `style-dropped`; the unit test names the context pair |
 | A string segment holding `@import url(x)` | Removed; `style-dropped` |
 | A string segment holding `</style><script>` | `\3c` escapes; the tree match passes; no script |
 | `media` of `(min-aspect-ratio: 16/9)` and of `x" onload="y` | The first kept; for the second the record is dropped with `style-dropped` |
@@ -102,9 +106,9 @@ Plan sections 5.7 and 9.2, the paragraph that says "from B9 to B10 CSS is droppe
 
 ## Risks and open questions
 
-- **Context field.** A wrong context refuses fonts or images; the slot-pair tests guard it.
+- **Context field.** A wrong context refuses fonts or images; the slot-pair tests guard it. D80 adds the check of a handle's context against its position, which B11a left open.
 - **Cascade order with `link` sheets** that the page loaded after inline sheets: the record stream order must be the document order; [B11d](B11d-walker-reads-stylesheets.md) owns that.
-- **`style-dropped` stays informational (D27).** A page that loses its whole stylesheet to a removed `@import` stays `complete`. The owner may want that `partial`; our reading is that D27 keeps it informational.
+- **`style-dropped` stays informational (D27, D63).** Decided 2026-12-05: the owner chose 'Informational (Recommended)'. A page that loses its whole stylesheet to a removed `@import` stays `complete`.
 - **Retag and split with CSS** may change appearance. The loss text is only a warning; the harness boxes and pixels measures are the check, and no fixture yet has a repaired page with CSS. Proposal: add one in this todo.
 
 ## Definition of done

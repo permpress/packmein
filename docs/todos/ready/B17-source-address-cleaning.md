@@ -1,5 +1,7 @@
 # B17: Remove credentials and token parameters from recorded and retained addresses
 
+> **Decided 2026-12-05 (D56, D57, D64).** D56: the owner chose 'B17 for addresses, B15a for the rest (Recommended)', so this todo takes resolved-link credentials (the user and password that `href` resolution brings in from a base URL), token parameters, and the frame URL. D57: the owner chose 'Leave them out (Recommended)', so `code`, `key` and `state` stay off the list, and a caller may add names with an option (see below). D64: the owner chose 'Accept both (Recommended)', so `address-cleaned` is a new informational loss.
+
 | Field | Value |
 |---|---|
 | ID | `B17` |
@@ -26,7 +28,7 @@ Meet the one 5.6 rule that no todo owns: "credentials and known token parameters
 
 ## Scope
 
-**In scope:** `cleanAddress` in core; its use in `serialize.ts` (links) and `pack.ts` (report); the parameter list; a loss code for a cleaned address; planted tokens in the harness.
+**In scope:** `cleanAddress` in core; its use in `serialize.ts` (links, and every address a frame record puts in the file) and `pack.ts` (report); the parameter list and the caller's option for more names (D57); the credentials that `href` resolution brings in; a loss code for a cleaned address (D64); planted tokens in the harness.
 
 **Out of scope:** tracking parameters such as `utm_*` (not secrets, not in the plan); secrets in page text; removing links; fragments that are plain ids; the host's own copy of the source address, which it needs to fetch.
 
@@ -36,16 +38,18 @@ Meet the one 5.6 rule that no todo owns: "credentials and known token parameters
 |---|---|
 | `packages/core/src/address.ts` | (new) `cleanAddress(address): { address: string; removed: string[] } \| undefined`; `undefined` for text that is not an address |
 | `packages/core/src/rules.ts` | `TOKEN_PARAMETERS`, the list |
-| `packages/core/src/serialize.ts` | clean each kept `href` and count the removals |
+| `packages/core/src/serialize.ts` | clean each kept `href` (including a link resolved against a base that carries a user and password) and each frame `url` that reaches the file; count the removals |
+| `packages/core/src/options.ts`, `pack.ts` | (D57) `PackOptions.tokenParameters?: readonly string[]`, extra names to remove, compared like the built-in list; routes pass it through later. The name is ours; adding it to plan 5.3 and 5.5 is for the todo that adds the route option |
 | `packages/core/src/pack.ts`, `report.ts`, `losses.ts` | clean `url`, `finalUrl` and each resource `url` in the report; add `'address-cleaned'` to `LOSS_CODES`, classified `false` |
 | `packages/core/test/address.test.ts` | (new) |
 | `packages/harness/test/hostile-cases.ts`, `hostile-run.ts` | planted credentials and tokens in links and report fields, expected absent from the file and the report |
 | `docs/agents/layout.md`, `packages/core/README.md` | document |
 
-## What it does (proposals; the list needs the owner)
+## What it does (the list is approved, D57)
 
 - **Credentials.** The `user:password@` part of an `http` or `https` address is removed.
-- **Parameters.** A query parameter is removed when its name, compared case-insensitively after percent-decoding, is in `TOKEN_PARAMETERS`: `access_token`, `id_token`, `refresh_token`, `token`, `auth`, `authorization`, `api_key`, `apikey`, `password`, `passwd`, `secret`, `client_secret`, `signature`, `sig`, `x-amz-signature`, `x-amz-credential`, `x-amz-security-token`, `x-goog-signature`, `sessionid`, `session_id`, `sid`, `jsessionid`, `otp`, `reset_token`, `csrf_token`, `xsrf_token`, `_token`. The `code` and `key` names are too common to remove; whether to include them is an open question.
+- **Resolved links (D56).** The walker records `href` resolved against the document's base, so a base URL such as `https://user:pw@host/` puts that user and password on every relative link. The serializer cleans each kept `href` after resolution, so the credentials never reach the file. The same function cleans the frame record's `url` wherever the file or the report would hold it; the host keeps its own copy to fetch.
+- **Parameters.** A query parameter is removed when its name, compared case-insensitively after percent-decoding, is in `TOKEN_PARAMETERS`: `access_token`, `id_token`, `refresh_token`, `token`, `auth`, `authorization`, `api_key`, `apikey`, `password`, `passwd`, `secret`, `client_secret`, `signature`, `sig`, `x-amz-signature`, `x-amz-credential`, `x-amz-security-token`, `x-goog-signature`, `sessionid`, `session_id`, `sid`, `jsessionid`, `otp`, `reset_token`, `csrf_token`, `xsrf_token`, `_token`. The `code`, `key` and `state` names are too common to remove and stay off the list (D57). A caller who needs them removed adds names with `PackOptions.tokenParameters`; the extra names are matched like the built-in ones, case-insensitively after percent-decoding, and appear in the loss detail by name only.
 - **Fragment.** A fragment that reads as a parameter list holding a listed name (an OAuth implicit-flow reply, `#access_token=...`) is removed whole.
 - **Path parameters.** `;jsessionid=...` in a path segment is removed.
 - **Report.** The loss `address-cleaned` names parameter names and counts, never values: `access_token (2), userinfo (1)`.
@@ -65,6 +69,11 @@ Meet the one 5.6 rule that no todo owns: "credentials and known token parameters
 | Input | Expected |
 |---|---|
 | `https://user:pw@example.com/a` | `https://example.com/a` |
+| A page whose base is `https://user:pw@host/` with `<a href="x">` (D56) | The kept link is `https://host/x` |
+| `...?code=1&state=2&key=3` with no extra names (D57) | Unchanged |
+| The same with `tokenParameters: ['code', 'KEY']` | `code` and `key` removed, `state` kept; the loss names `code (1), key (1)` |
+| `tokenParameters` holding a non-string, an empty string or 1,000 names | `INVALID_INPUT` naming the option |
+| A frame record whose `url` has a token | The file and the report hold the cleaned address; the host's own copy is not touched |
 | `https://example.com/?a=1&access_token=x&b=2` | `https://example.com/?a=1&b=2` |
 | `...?ACCESS_TOKEN=x` and `...?%61ccess_token=x` | Both removed |
 | `...?token=a&token=b` | Both removed |
@@ -99,9 +108,9 @@ Plan sections 5.4 and 5.6 (name the list), `docs/agents/layout.md`, `packages/co
 
 ## Risks and open questions
 
-- **Owner:** approve the list, and decide on `code`, `key` and `state` (common names, real secrets in some flows). Our reading: leave them out.
+- **Decided (D57):** the list is approved, and `code`, `key` and `state` stay off it. Callers may add names with an option.
 - **A cleaned link may stop working**, for example a signed download. The plan accepts it; the report says so by name.
-- **Loss code.** D32's `-by-policy` codes cover dropped elements and attributes, not cleaned addresses, so `address-cleaned` is a new informational code. The owner may prefer another name.
+- **Loss code: decided (D64).** D32's `-by-policy` codes cover dropped elements and attributes, not cleaned addresses, so `address-cleaned` is a new informational code (`LOSS_DROPS_CONTENT` lists it as `false`).
 - **Not decided:** whether the host's source address in the Chrome step is cleaned before it is stored by an app.
 
 ## Definition of done

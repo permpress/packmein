@@ -1,5 +1,7 @@
 # C10: Verify large output in Chrome without sending one huge message
 
+> **Decided 2026-12-05 (D78).** The owner chose 'No, design A only (Recommended)': no whole-bytes check of the final output is added. Chrome verifies the skeleton in pieces, as D20 decided, and nothing more.
+
 | Field | Value |
 |---|---|
 | ID | `C10` |
@@ -27,7 +29,7 @@ Replace the temporary 32 MiB refusal of C5a with a verifier that handles the lar
 
 **In scope:** a chunked transfer of the skeleton text to a page. A length check on both sides before decoding. A parse in Chrome with `parseTree`. Memory and time at 10, 32, 64 and 128 MiB of skeleton. Tests with oversized and malformed input.
 
-**Out of scope:** the whole-bytes second line (listed as an owner question); a loopback-fetch route (E8's fastest, rejected for now because it adds a server); the in-page route; Workers (messages of 8 MiB or less; the same chunking applies but is the Workers step's to test).
+**Out of scope:** the whole-bytes second line (decided against, D78); a loopback-fetch route (E8's fastest, rejected for now because it adds a server); the in-page route; Workers (messages of 8 MiB or less; the same chunking applies but is the Workers step's to test).
 
 ## Target files
 
@@ -88,7 +90,7 @@ make ci
 
 ## Risks and open questions
 
-1. **A whole-bytes second pass.** E8's mix option adds a check of the final bytes up to a cap, as a guard against bugs in the token replacer. Cost: a second transfer, up to 64 MiB at the cap E8 suggested. D20 chose design A and left a later decision open. Needs the owner; not built here.
+1. **A whole-bytes second pass: decided against (D78).** E8's mix option adds a check of the final bytes up to a cap, as a guard against bugs in the token replacer. It costs a second transfer, up to 64 MiB at the cap E8 suggested. The owner chose design A only, as D20 did.
 2. **Skeleton size.** If tokens keep the skeleton small, 128 MiB is far above any real value, and the large cases are only a guard. A real page's skeleton size is a measurement for C13.
 3. **Chrome memory.** E8 saw 7 times the output in Chrome at 200 MiB. The skeleton here is smaller than the output; the measurement says by how much.
 4. **Bun and Node 26.** The transfer is plain JSON over the same connection; C12 runs it on both.

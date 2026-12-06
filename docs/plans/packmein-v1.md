@@ -97,6 +97,37 @@ As of December 2026, in our view:
 | D50 | A late walk whose frame check finds nothing stays `complete`, and the walker adds the informational loss `getters-unverified` (`LOSS_DROPS_CONTENT` lists it as `false`). A late walk that flags a replaced getter is `partial` with the existing `getters-replaced`. This supersedes the 'may not be complete' part of D41; B10b carries the change | On 2026-12-05 the owner read the consequence of D41, that a page-route `snapshot()` is always a late walk and so every page-route capture would be `partial`, and chose 'Partial only when something suggests a replaced getter' |
 | D51 | H1's proxy for the live reference browser follows D48: Chrome's own list of restricted ports, with no allow-list of ours. H1 drops its 80, 443, 8080 and 8443 list | On 2026-12-05 the owner answered 'Yes, same rule everywhere' to the question whether H1 follows D48 |
 | D52 | With `allowPrivateNetwork` on, the egress proxy still runs and is an open relay into the private network for any local process while a capture runs. It listens on loopback only, and the docs say so | On 2026-12-05 the owner chose 'Accept, document it' after reading that consequence of D47 (C8d) |
+| D53 | A script (or any text node) over 1 MiB makes the walk throw `INVALID_INPUT`, as B10 built it. The text is not cut | On 2026-12-05 the owner chose 'Throw INVALID_INPUT (Recommended, as built)' |
+| D54 | `pnpm-workspace.yaml` keeps `allowBuilds: { esbuild: false }`, which B10 added so that pnpm 12 installs | On 2026-12-05 the owner chose 'Keep it (Recommended)' |
+| D55 | The page hands its output out in fixed chunks of 8 MiB raw, one chunk per evaluate, under E6's 31 MiB, and the caller joins them. [B10d](../todos/ready/B10d-chunked-transfer-from-the-page.md) changes `run` to hold the file in the page and return one chunk by index | On 2026-12-05 the owner chose 'Smaller chunks per evaluate (Recommended)' |
+| D56 | Secrets that the walker does not own go to two todos. B17 takes resolved-link credentials, token parameters and the frame URL. B15a takes `meta` csrf tokens, token-like `data-*` attributes and `contenteditable` text. Both todos widen their scope, steps and tests | On 2026-12-05 the owner chose 'B17 for addresses, B15a for the rest (Recommended)' |
+| D57 | B17's parameter list leaves out `code`, `key` and `state`. A caller may add names with an option (`PackOptions.tokenParameters`, our proposed name) | On 2026-12-05 the owner chose 'Leave them out (Recommended)' |
+| D58 | B15a's lists stand as proposed. A hidden input is removed whole. Password, payment and one-time-code fields lose the value only. Each removal reports `state-dropped` | On 2026-12-05 the owner chose 'Approve as proposed (Recommended)' |
+| D59 | A closed shadow root that is written open reports no loss. B13 adds an optional report field (proposed name `shadowRoots`, like `getters`) that says whether closed roots were tracked | On 2026-12-05 the owner chose 'A report field, no loss (Recommended)' |
+| D60 | The packer, not the route, owns `sha256` and the media type of every resource (B12a) | On 2026-12-05 the owner chose 'Yes, the packer owns both (Recommended)' |
+| D61 | `media: 'embed'` keeps the default limit of 25 MiB per resource (B12e), so most video fails with `oversized` unless the caller raises `resourceBytes` | On 2026-12-05 the owner chose 'Keep 25 MiB (Recommended)' |
+| D62 | B12e always drops `autoplay` and `preload`, so a saved file never starts to play by itself | On 2026-12-05 the owner chose 'Always drop them (Recommended)' |
+| D63 | `style-dropped` stays informational (B11b), so a page that loses a whole stylesheet stays `complete` | On 2026-12-05 the owner chose 'Informational (Recommended)' |
+| D64 | Two new loss codes are accepted: `address-cleaned` (informational, B17) and `state-dropped` for removed secret fields (B15a), which counts as content under D33 until the forms todos land | On 2026-12-05 the owner chose 'Accept both (Recommended)' |
+| D65 | SVG and MathML follow a staged path. First `image/svg+xml` in `img` and in CSS images, after a sanitising pass in core ([B18a](../todos/ready/B18a-sanitise-svg-images.md)). Then allowlisted inline SVG. MathML comes last. [B18](../todos/ready/B18-svg-and-mathml.md) is decided and lists the later stages as later todos | On 2026-12-05 the owner chose 'Staged path (Recommended)' |
+| D66 | A page capture with a cross-origin image that lacks CORS returns `partial` with `resource-unreadable` (B12b). The page route does not refuse the page | On 2026-12-05 the owner chose 'Return partial (Recommended)' |
+| D67 | The harness's `fixture.json` gains an optional `options` object (B12b adds it; B12d uses it for `fonts`) | On 2026-12-05 the owner chose 'Accept (Recommended)' |
+| D68 | `formText: true` is unsupported on the page route (B15c). `unsupportedInPage` keeps refusing it; the Chrome route passes the option to the walker | On 2026-12-05 the owner chose 'Unsupported on the page route (Recommended)' |
+| D69 | C2a's Chrome floor is the CI Chrome (158 today) and newer. The README promises that and makes no claim about 136 | On 2026-12-05 the owner chose 'The CI Chrome and newer (Recommended)' |
+| D70 | C2a offers `noSandbox` as an explicit option that a caller sets on purpose. It is documented and never a default | On 2026-12-05 the owner chose 'Explicit option, documented (Recommended)' |
+| D71 | The command line accepts `--help`, `--version` and the viewport scale suffix (`WxH@S`). Plan 5.5 lists them (C11a) | On 2026-12-05 the owner chose 'Allow them (Recommended)' |
+| D72 | A capture that cannot keep the cookies option is a plain failure with the reason, and the command exits 1 (C7a). It gets no new error code in this decision | On 2026-12-05 the owner chose 'Plain failure with the reason, exit 1 (Recommended)' |
+| D73 | A navigation that ends with an HTTP status of 400 or more throws `NAVIGATION`, with the status in the message (C3) | On 2026-12-05 the owner chose 'Throw for 400 and above (Recommended)' |
+| D74 | C6b flags bytes that may differ from the displayed ones through `via` only. No new report field and no loss | On 2026-12-05 the owner chose '`via` only (Recommended)' |
+| D75 | `profile` is always a dedicated profile. No option or test points packmein at a person's own profile (C7b) | On 2026-12-05 the owner chose 'No, dedicated profiles only (Recommended)' |
+| D76 | The Node 26 run is a separate CI job (C12) | On 2026-12-05 the owner chose 'Separate job (Recommended)' |
+| D77 | C9a's default spool bound (`maxBytes`) is 4 GiB | On 2026-12-05 the owner chose '4 GiB (Recommended)' |
+| D78 | C10 adds no whole-bytes check of the final output. Design A only, as D20 decided | On 2026-12-05 the owner chose 'No, design A only (Recommended)' |
+| D79 | B12d closes an open stylesheet before it appends hoisted fonts. B11a's done record and B12d say so | On 2026-12-05 the owner chose 'Close in B12d (Recommended)' |
+| D80 | B11b checks that a handle's context fits where the rewriter put it, and gains the steps and tests | On 2026-12-05 the owner chose 'Yes, B11b checks it (Recommended)' |
+| D81 | Lazy content that a scroll stop leaves unloaded is a known limit for now (C4), with no loss. The owner decides again after the real-page run | On 2026-12-05 the owner chose 'Known limit now, decide after the real-page run (Recommended)' |
+| D82 | C6a's eager-read budget is 1 GiB of spool, and the real pages of C14 measure it | On 2026-12-05 the owner chose '1 GiB, measure on real pages (Recommended)' |
+| D83 | The route's user-agent token stays `packmein/<version>`. The steps of C3, C14 and H1 that waited on it are satisfied. The owner's typed yes for the live run (C14) was not given and is still needed | On 2026-12-05 the owner chose 'Keep `packmein/<version>` (Recommended)' |
 
 D15 to D18 answer four questions asked after the experiments; section 9.3 records each. D20 and D21 answer the questions that E8 and E9 left open; sections 5.2, 5.7 and 9.1 carry the details.
 
@@ -130,7 +161,7 @@ Our reading of D32 to D34, which the owner may correct: they answer the three qu
 - **D33:** `LOSS_DROPS_CONTENT['state-dropped']` is `true`. The serializer notes `state-dropped` at one site only, for each state record it ignores, so the case in which `formText` is off needs no split: the serializer reports nothing for it today. When the forms and element-state todo (row 9 on forms and canvas in section 9.2) writes state, that todo flips the entry to `false` and reports typed text left out by `formText: false` as the informational loss, as section 5.6 says typed text is saved only with `formText`. A canvas image drawn on the page stays content.
 - **D34:** nothing changes in the code. `limits` gets no `spoolBytes`. The core README says that a host that spools in memory must bound it, as D26 describes.
 
-Our reading of D35 to D52, which the owner may correct: the owner answered these questions in prompts on 2026-12-05, after the experiments E11, E12 and C8a, the builds of B10 and C1a, and the review of B11a. Only D35 is recorded word for word; for the others the table states the question and the recommendation the owner accepted.
+Our reading of D35 to D83, which the owner may correct: the owner answered these questions in prompts on 2026-12-05, after the experiments E11, E12 and C8a, the builds of B10 and C1a, and the review of B11a. Only D35 is recorded word for word among D35 to D52; for those the table states the question and the recommendation the owner accepted. For D53 to D83 the table quotes the label of the option that the owner picked, exactly as the prompt gave it.
 
 - **D35 and D36:** C8b and C8d build design P as the todos proposed. The proxy log names each refusal, because WebSocket, TURN and `loadNetworkResource` raise no Chrome event. A supplied Chrome has no proxy of ours, so C2b sets one per context only when the caller names a proxy that Chrome can reach and has handled WebRTC; without one, `allowPrivateNetwork: false` raises `UNSUPPORTED_OPTION`.
 - **D37 and D38:** B11d keeps the CSSOM text and the base rule of E11, and skips the served-text refetch in the synchronous copy; E11's open question about refetching only the sheets that throw stays with B11d. B16 reads canvases as E12 found, and the early hook wraps `getContext` and `attachShadow` as well as saving getters, so B10's hook grows by those two.
@@ -141,6 +172,18 @@ Our reading of D35 to D52, which the owner may correct: the owner answered these
 - **D46:** B12e builds the poster from the video's current frame when `readyState` is 2 or more and the source is same-origin or CORS. A cross-origin video without CORS keeps today's rule.
 - **D47 and D48:** C8b's classifier refuses `169.254.169.254`, `fd00:ec2::254` and `168.63.129.16` whatever the option, so with `allowPrivateNetwork: true` the proxy still runs with only that list. Ports follow Chrome's restricted list (`ERR_UNSAFE_PORT`); D51 applies the same rule to H1's own proxy, which drops its port allow-list.
 - **D49:** C2a and C2b bound the frame in bytes before they build the message, and `maxMessageChars` in `@packmein/cdp` stays as a second check.
+- **D53 and D54:** B10 stays as built. A script over 1 MiB throws `INVALID_INPUT`, and the `allowBuilds` deny stays. The `cost.ts` change that B10 also made still waits for the owner's nod.
+- **D55:** `run` no longer returns every chunk in one evaluate result. B10d keeps the file in the page, returns the report with a chunk count, and hands out one chunk of 8 MiB raw (about 10.7 MiB of text) per evaluate. C5a reads it that way.
+- **D56 to D58 and D64:** B17 and B15a split the secrets that no earlier todo owned. B17 cleans addresses, including the user and password that a base URL brings into resolved links, and the frame URL. B15a also removes token-like `data-*` attributes (a name that holds a whole word such as `token`, `csrf` or `secret`) and the text of `contenteditable` elements unless `formText` is true. These last two rules are our proposals for the scope the owner chose. `code`, `key` and `state` stay off B17's list, and callers add names with an option.
+- **D59:** B13's report field is our proposal: `shadowRoots`, with `tracked` and `open-only`. A closed root written open reports no loss.
+- **D60 to D63:** B12a gives the packer both the hash and the type. B12e keeps 25 MiB and always drops `autoplay` and `preload`. B11b keeps `style-dropped` informational.
+- **D65:** B18 leaves its hold. B18a builds the first stage, a strict sanitising pass for SVG files in core. The inline SVG stage and the MathML stage are later todos that B18 lists; they are not written, and until the first of them ships a page with inline SVG stays `partial`.
+- **D66 to D68:** B12b returns `partial` for a cross-origin image without CORS. `fixture.json` gets its optional `options`. In a page, `formText: true` is `UNSUPPORTED_OPTION`, as section 5.3 says.
+- **D69 to D78:** the Chrome step's answers. The version floor is the CI Chrome; `noSandbox` is an explicit option; the command line gains `--help`, `--version` and the scale suffix; a broken cookie promise is a plain failure with exit 1; HTTP 400 and above is `NAVIGATION`; `via` alone flags refetched bytes; profiles are dedicated; Node 26 has its own job; the spool bound is 4 GiB; C10 builds design A only.
+- **D79 and D80:** B11a's two open items go to B12d (close the open sheet before hoisting fonts) and B11b (check a handle's context).
+- **D81 to D83:** the scroll stop stays a known limit until the real-page run, the eager budget is 1 GiB until the run measures it, and the route keeps `packmein/<version>`. D83 does not allow the live run: C14 still needs the owner's typed yes, with the numbers, and that yes was not given.
+
+Not decided, and still open as of this record: the exit codes for `UNSUPPORTED_OPTION` and for an abort (C11a); the public names of the codes `hook-missing` and `cookies-stored` and the shape of `capture()`'s result (C5a, C7a, C9b); the cookie file format (C7b); how Bun scores (C12); per-route limits after C13; the live run on real pages and the first public release (C14); and E11's open question whether to refetch the sheets that throw, which stays 'recommended, awaiting owner' with B11d.
 
 ### Which code each place reports
 
@@ -244,7 +287,7 @@ interface CaptureOptions {
 | Browser profile | Unsupported | Node and Bun only | Unsupported |
 | `scroll` | Opt-in, changes the page | Yes | Unsupported |
 
-With `cookies: 'off'`, Chrome sends no `Cookie` header and stores no cookie, for any request or script. packmein writes a profile preference before launch, so page storage and service workers stop working, and the report says so. With a supplied endpoint, including Browser Run, the option raises `UNSUPPORTED_OPTION` until a route is verified there. In a page, fetching without credentials is not cookies off (D17).
+With `cookies: 'off'`, Chrome sends no `Cookie` header and stores no cookie, for any request or script. packmein writes a profile preference before launch, so page storage and service workers stop working, and the report says so. With a supplied endpoint, including Browser Run, the option raises `UNSUPPORTED_OPTION` until a route is verified there. In a page, fetching without credentials is not cookies off (D17). In a page, `formText: true` raises `UNSUPPORTED_OPTION` (D68).
 
 Saved files never contain scripts, whatever `javascript` is set to. Chrome since version 136 will not be driven on a user's default profile, so `profile` means a dedicated one.
 
@@ -269,7 +312,10 @@ A file is `partial` when a resource is not embedded or a loss drops content (D27
 packmein <url> -o <file|-> [--no-js] [--cookies isolated|off] [--cookie-file f] [--profile dir]
   [--endpoint ws] [--browser path] [--viewport 1280x800] [--no-scroll] [--timeout 60s]
   [--form-text] [--media] [--fonts embed|local|omit] [--report f.json] [--allow-private-network]
+  [--help] [--version]
 ```
+
+The viewport takes an optional scale: `--viewport 1280x800@2` (D71). `--help` and `--version` print to standard output and exit 0 (D71).
 
 Exit codes: 0 complete, 2 partial, 1 failed, 64 wrong usage.
 
@@ -472,14 +518,14 @@ Rows 1 to 10, E7 and the in-page rows 11 onward have todo files, and B10 is done
 | 8 | [B8](../todos/done/B8-record-and-report-types.md): record, report and option types in `core` | Typecheck |
 | 9 | Serializer and browser verifier, in seven pull requests: [B9a](../todos/done/B9a-serializer-documents.md) documents, [B9b](../todos/done/B9b-serializer-shadow-and-frames.md) shadow roots and frames, [B9c](../todos/done/B9c-spooling-packer.md) spooling packer, [B9d](../todos/done/B9d-browser-verifier.md) browser verifier, [B9e](../todos/done/B9e-hostile-cases.md) and [B9f](../todos/done/B9f-hostile-generated-trees.md) hostile cases, and [B9g](../todos/done/B9g-nesting-repair.md) the nesting repair loop (D21), which needs B9c and B9d | Hostile cases from E2 |
 | 10 | [B10](../todos/done/B10-page-walker-and-bundle.md): page walker and injected bundle | First fixture passes |
-| 9 and 10, follow-ups | [B9h](../todos/ready/B9h-drop-url-presentation-attributes-on-html.md) drops `url(` presentation attributes on HTML elements (D45); [B10b](../todos/ready/B10b-late-unflagged-reports-partial.md) adds the informational loss `getters-unverified` to a late walk and keeps it `complete` when nothing is flagged (D41, D50); [B10c](../todos/ready/B10c-snapshot-walk-test-never-settles.md) fixes a harness test that never settles | Each todo's own tests |
+| 9 and 10, follow-ups | [B9h](../todos/ready/B9h-drop-url-presentation-attributes-on-html.md) drops `url(` presentation attributes on HTML elements (D45); [B10b](../todos/ready/B10b-late-unflagged-reports-partial.md) adds the informational loss `getters-unverified` to a late walk and keeps it `complete` when nothing is flagged (D41, D50); [B10c](../todos/ready/B10c-snapshot-walk-test-never-settles.md) fixes a harness test that never settles; [B10d](../todos/ready/B10d-chunked-transfer-from-the-page.md) hands the output out of a page one chunk per evaluate (D55) | Each todo's own tests |
 | 11 onward, research | [E11](../todos/done/E11-css-source-in-a-page.md) CSS source in a page; [E12](../todos/done/E12-canvas-and-video-frames-in-a-page.md) canvas and video frames in a page | Results pages |
 | 11 onward, styles | [B11a](../todos/done/B11a-css-reference-rewriter.md) rewriter, [B11c](../todos/ready/B11c-verifier-checks-css.md) verifier check, [B11b](../todos/ready/B11b-serializer-writes-stylesheets.md) `style` elements, [B11e](../todos/ready/B11e-inline-style-attributes.md) `style` attributes, [B11d](../todos/ready/B11d-walker-reads-stylesheets.md) walker, [B11f](../todos/ready/B11f-keep-fragment-url-references.md) fragment-only `url()` kept (D43) | `stylesheet` fixture scores 1 |
 | 11 onward, resources | [B12a](../todos/ready/B12a-media-type-and-hash-in-packer.md) type and hash in the packer, [B12b](../todos/ready/B12b-page-fetch-and-images.md) fetch and images, [B12c](../todos/ready/B12c-srcset-and-picture.md) `srcset`, [B12d](../todos/ready/B12d-fonts.md) fonts, [B12e](../todos/ready/B12e-media-option.md) media | `image`, `srcset`, `font` and `media` fixtures |
 | 11 onward, shadow trees and frames | [B13](../todos/ready/B13-shadow-trees.md), [B14](../todos/ready/B14-frames.md) | `shadow-plain`, `frames-same-origin` |
 | 11 onward, forms and canvas | [B15a](../todos/ready/B15a-secret-fields-in-markup.md) secrets in markup, [B15b](../todos/ready/B15b-write-form-state.md) writes form state, [B15c](../todos/ready/B15c-walk-form-state.md) reads it, [B16](../todos/ready/B16-canvas-to-image.md) canvas | `forms` and `state` fixtures; planted secrets absent |
 | 11 onward, addresses | [B17](../todos/ready/B17-source-address-cleaning.md): credentials and token parameters | Planted tokens absent |
-| 11 onward, on hold | [B18](../todos/ready/B18-svg-and-mathml.md): SVG and MathML, needs an owner decision | None yet |
+| 11 onward, SVG and MathML | [B18](../todos/ready/B18-svg-and-mathml.md) is decided (D65): a staged path. [B18a](../todos/ready/B18a-sanitise-svg-images.md) sanitises SVG files for `img` and CSS images; inline SVG and MathML are later todos, not yet written | SVG attacks of E2 as images make no request and run no code |
 
 [E7](../todos/done/E7-browserless-verification.md) is done and blocks only the step without a browser, which still needs real-page loss measures.
 
@@ -487,7 +533,9 @@ The owner settled the two choices that row 9 waited on. D20: the packer verifies
 
 The owner settled four more choices on 2026-12-05. D22: B10 builds the early hook, the frozen object and the isolated-world walk, and adds the `getters` report field, the `frame-unavailable` flag and the loss `getters-replaced`. D23: B8's types get no changeset until B9 onward gives them a use. D24: B9 to B10 drop all CSS and report `style-dropped`. D25: one set of limits applies on every route for now, with frame depth 8.
 
-The owner settled eighteen more choices on 2026-12-05 (D35 to D52), listed in section 4 with our reading. The todos they change carry a dated note: B10 and B10b (D41, D50), B11a and B11f (D42 to D44), B11d (D37), B12e (D46), B16 (D38, D40), B9h (D45), C1a (D39 and D49), C2a and C2b (D36, D49), C8b to C8d and H1 (D35, D36, D47, D48, D51, D52).
+The owner settled thirty-one more choices on 2026-12-05 (D53 to D83), listed in section 4 with the labels the owner picked. The todos they change carry a dated note: B10 and its README (D53, D54, D55, D56), B10d (new, D55), B11a (D42 to D44, D79, D80), B11b (D63, D80), B12a (D60), B12b (D66, D67), B12d (D67, D79), B12e (D61, D62), B13 (D59), B15a (D56, D58, D64), B15c (D68), B17 (D56, D57, D64), B18 and B18a (new, D65), C2a (D69, D70), C3 (D73, D83), C4 (D81), C6a (D82), C6b (D74), C7a (D72), C7b (D75), C9a (D77), C10 (D78), C11a (D71), C12 (D76), C14 and H1 (D83).
+
+The owner settled eighteen choices earlier the same day (D35 to D52). The todos they change carry a dated note: B10 and B10b (D41, D50), B11a and B11f (D42 to D44), B11d (D37), B12e (D46), B16 (D38, D40), B9h (D45), C1a (D39 and D49), C2a and C2b (D36, D49), C8b to C8d and H1 (D35, D36, D47, D48, D51, D52).
 
 The styles todos of row 11 onward, B11a to B11e, replace the drop of D24, turn the `style` rows of [B9e](../todos/done/B9e-hostile-cases.md) from "absent" into "neutralized", and revisit retagging in [B9g](../todos/done/B9g-nesting-repair.md).
 
@@ -544,17 +592,15 @@ The order is a dependency order, not a calendar: C8a has no dependency and can s
 Decisions that need research or the owner before the todo that holds them:
 
 - C1b: `IsolateSandboxedIframes`.
-- C2a: the Chrome version floor and the `noSandbox` option.
-- C3: HTTP error statuses as `NAVIGATION`, the user-agent token, and `wait-timed-out` as a `partial` loss.
-- C4: whether a scroll stop is a loss.
-- C6a: the eager-read budget.
-- C6b: how to flag bytes that may differ.
-- C7b: the cookie file format, and whether a real profile may ever be used.
-- C9a, C9b: error codes for `hook-missing` and `cookies-stored`, the shape of `capture()`'s result, and the spool bound.
+- C3: `wait-timed-out` as a `partial` loss.
+- C7b: the cookie file format.
+- C9b: error codes for `hook-missing` and `cookies-stored`, and the shape of `capture()`'s result.
 - C11a: the exit codes for `UNSUPPORTED_OPTION` and for an abort.
-- C12: the Node 26 CI job.
+- C12: how Bun scores.
 - C13: per-route limits (D25).
 - C14: the live run on real pages, and the first release.
+
+The owner answered these on 2026-12-05 and the todos carry the answers: the Chrome version floor and the `noSandbox` option (C2a, D69, D70); HTTP error statuses as `NAVIGATION` and the user-agent token (C3, D73, D83); whether a scroll stop is a loss (C4, D81: a known limit for now); the eager-read budget (C6a, D82); how to flag bytes that may differ (C6b, D74); whether a real profile may be used (C7b, D75); the spool bound (C9a, D77); the Node 26 CI job (C12, D76); the whole-bytes check (C10, D78); the additions to the command line (C11a, D71); and the failure when cookies cannot be kept (C7a, D72). Where the cookie failure gets a public code is still the C9b question above.
 
 Some todos need in-page todos of rows 11 onward that are not written yet: resources, styles, forms (secret removal, plan 5.6), media and fonts. C5b, C5c, C6a, C9b, C12, C13 and C14 name what they need from them; C14 is on hold for the forms todo. Until the forms todo is done, no real page may be captured with this route.
 

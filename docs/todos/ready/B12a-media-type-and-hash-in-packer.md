@@ -1,5 +1,7 @@
 # B12a: Let the packer find each resource's type and hash from its bytes
 
+> **Decided 2026-12-05 (D60).** The owner chose 'Yes, the packer owns both (Recommended)': the packer, not the route, owns `sha256` and the media type. The note on B8's open question now has its answer.
+
 | Field | Value |
 |---|---|
 | ID | `B12a` |
@@ -91,7 +93,7 @@ Plan sections 5.4 and 9.2; B8's open question on `sha256` (note the answer in th
 
 ## Risks and open questions
 
-- **Owner:** may the packer, not the route, own `sha256` and the type? Our reading is yes, since the plan says "one packer rewrites, sanitizes, serializes and verifies". The alternative is to keep header values and verify them.
+- **Decided (D60):** the packer owns `sha256` and the type, as the plan says: "one packer rewrites, sanitizes, serializes and verifies". The alternative, to keep header values and verify them, is not taken.
 - **Speed of a pure SHA-256** on Workers and in a page. Measure on 25 MiB; if it is too slow, use `crypto.subtle.digest` where it exists (not on insecure pages).
 - **Signatures are not validation.** A file that starts like a PNG can still be hostile to a decoder; E8 did not fuzz decoders.
 

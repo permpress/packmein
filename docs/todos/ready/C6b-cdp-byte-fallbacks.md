@@ -1,5 +1,7 @@
 # C6b: Fall back to Chrome's content and network reads, and flag possible differences
 
+> **Decided 2026-12-05 (D74).** The owner chose '`via` only (Recommended)': `via` alone flags bytes that may differ from what the page displayed. There is no new report field and no informational loss.
+
 | Field | Value |
 |---|---|
 | ID | `C6b` |
@@ -48,7 +50,7 @@ Rescue what the load-time read misses, in the order E3 gave, with checks at each
 - [ ] Order: load (C6a), then `Page.getResourceContent({ frameId, url })`, then `Network.loadNetworkResource({ frameId, url, options: { disableCache: false, includeCredentials: false } })`, then for `blob:` an `fetch` evaluated in the frame's isolated world. Stop at the first answer that passes the checks.
 - [ ] Checks for every method: status below 400 for the network read (`success` and `httpStatusCode`); not 206; not empty unless 204; length at most `resourceBytes`. A content read of a text type is marked `reencoded: true` internally and used only when no other method answered.
 - [ ] Network read: request the stream with `IO.read({ handle, size: 4 MiB })` until `eof`, joining into at most `resourceBytes`; always `IO.close`, also on error and abort. Read from the frame that owns the request; on a CSP refusal retry once from the nearest same-origin ancestor frame (E3: "asked through the top frame" worked).
-- [ ] Set `via: 'content'`, `'network'` or `'isolated-fetch'`. The report documents that `network` and `isolated-fetch` results may differ from the bytes the page displayed. Proposal: no new field; `via` carries it. Whether the report needs an explicit flag or an informational loss (`resource-refetched`, classified as dropping no content) is an owner question.
+- [ ] Set `via: 'content'`, `'network'` or `'isolated-fetch'`. The report documents that `network` and `isolated-fetch` results may differ from the bytes the page displayed. Decided (D74): no new field; `via` carries it. Whether the report needs an explicit flag or an informational loss (`resource-refetched`, classified as dropping no content) is an owner question.
 - [ ] Cookies: `includeCredentials: false` is not "cookies off" (E3, D17). With `cookies: 'off'` the browser's own setting holds (C7a). With `isolated` the network read may send cookies of the context; the README says so.
 - [ ] `blob:`: evaluate `fetch(url).then(r => r.arrayBuffer())` in the frame's isolated world, return base64 in slices of 4 MiB; abort on `resourceBytes`.
 - [ ] External fetch: **not built.** A fetch from the host bypasses Chrome's cookie rules, its proxy and C8d's policy, and E3 did not measure it. A resource that all three methods miss is `failed`, and C9b's report says why. Revisit only with a measurement and the owner's yes.
@@ -93,7 +95,7 @@ make ci
 
 ## Risks and open questions
 
-1. **How to flag possible differences.** `via` only, or an extra field, or an informational loss. A new report field changes core's public surface (no changeset yet, D23). Needs the owner.
+1. **How to flag possible differences: decided (D74).** `via` only. A new report field would change core's public surface (no changeset yet, D23), and an informational loss would add noise to every file with a network read.
 2. **Service-worker pages.** A page whose service worker answers its requests may show bytes that no network read can reproduce. The route does not install or disable service workers; with `cookies: 'off'` they cannot register (E3).
 3. **Media.** `media: 'embed'` needs whole files; E3's 206 cases returned slices at load. The network read returns the whole file, which for large video exceeds `resourceBytes`. Left to the media todo of row 11.
 4. **Version floor.** `Network.loadNetworkResource` is the newer method (around Chrome 88). The test records the Chrome version where it answered; C2a's floor may move up if an older Chrome lacks it.

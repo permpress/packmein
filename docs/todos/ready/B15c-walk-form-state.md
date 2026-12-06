@@ -1,5 +1,7 @@
 # B15c: Read form and dialog state from a live page
 
+> **Decided 2026-12-05 (D68).** The owner chose 'Unsupported on the page route (Recommended)': `formText: true` stays `UNSUPPORTED_OPTION` in a page, so `unsupportedInPage` keeps refusing it. The walker still reads typed text when its options ask for it, because the Chrome route passes `formText` to the injected walker. The tests that need typed text call the walker (or the injected script) with the option, not `snapshot`.
+
 | Field | Value |
 |---|---|
 | ID | `B15c` |
@@ -14,7 +16,7 @@
 
 ## Goal
 
-Make the walker read what a reader sees in a form: checked boxes and radios, selected options, open dialogs and `details`, and typed text when `formText` is true. It never reads a secret. A new `forms` fixture with planted secrets then passes the state measure through the bundle, and `unsupportedInPage` accepts `formText: true`.
+Make the walker read what a reader sees in a form: checked boxes and radios, selected options, open dialogs and `details`, and typed text when `formText` is true. It never reads a secret. A new `forms` fixture with planted secrets then passes the state measure through the bundle. `unsupportedInPage` keeps refusing `formText: true` (D68); the walker reads typed text only when the Chrome route passes the option.
 
 ## Context
 
@@ -35,11 +37,11 @@ Make the walker read what a reader sees in a form: checked boxes and radios, sel
 |---|---|
 | `packages/browser/src/walk-state.ts` | (new) reads state through saved getters, skipping secrets |
 | `packages/browser/src/getters.ts`, `walk.ts` | save `checked`, `value`, `selected`, `type`, `open`, `autocomplete`, `name` descriptors; call `walkState` in the same copy |
-| `packages/browser/src/snapshot.ts` | `unsupportedInPage` accepts `formText: true`; pass the option to `walk` and `pack` |
+| `packages/browser/src/snapshot.ts` | `unsupportedInPage` keeps `formText: true` unsupported (D68); `walk` takes the option for the Chrome route's injected call, and `pack` receives it from there |
 | `packages/harness/src/state.ts`, `compare.ts` | read `details:open` lines; `readLiveState` and `compareState` take `formText` and leave `value:` lines out of the reference when false |
 | `packages/harness/fixtures/forms/` | (new) `page.html`, `fixture.json`, `saved.html` |
 | `packages/harness/test/snapshot-forms.test.ts`, `state.test.ts` | (new, extended) |
-| `packages/browser/test/unsupported.test.ts` | the `formText` row changes |
+| `packages/browser/test/unsupported.test.ts` | the `formText: true` row stays `UNSUPPORTED_OPTION` (D68); a row shows that `formText: false` is accepted |
 | `docs/agents/layout.md`, `packages/browser/README.md` | document |
 
 ## What it does (proposals)
@@ -48,14 +50,14 @@ Make the walker read what a reader sees in a form: checked boxes and radios, sel
 - A control for which `isSecretField` is true is not read at all. Its value never leaves the page. The walker returns the count so the report holds `state-dropped`.
 - A `select` with a secret `autocomplete` is skipped with its options.
 - A dialog opened with `showModal()` matches `:modal`. It is recorded as open, and `state-dropped` names `modal dialog`, because written non-modal it renders elsewhere.
-- The test passes `formText` itself; `fixture.json` needs no options field here.
+- The test passes `formText` itself, by calling the injected script with the option (D68: `snapshot` refuses `formText: true`); `fixture.json` needs no options field here.
 
 ## Steps
 
 - [ ] Write `walk-state.ts` under E10's call rules; test E2's clobbering case first.
 - [ ] Teach the harness `state.ts` the `details` line and the `formText` filter, with a deletion test each.
 - [ ] Write the `forms` fixture with planted secrets (password, hidden token, `cc-number`, `one-time-code`, `meta` token, a secret `select`).
-- [ ] End-to-end tests with `formText` true and false, in Chrome; Firefox and WebKit offline checks (B6).
+- [ ] End-to-end tests with `formText` true (through the injected script, since the page route refuses it, D68) and false (through `snapshot`), in Chrome; Firefox and WebKit offline checks (B6).
 - [ ] Update docs.
 
 ## Edge cases (must be covered)
@@ -64,6 +66,7 @@ Make the walker read what a reader sees in a form: checked boxes and radios, sel
 |---|---|
 | `forms` fixture, `formText: true` | State score 1; planted secrets absent from the records and the file |
 | Same with `formText: false` | Typed values absent; checked, selected and open state kept; the report lists `state-dropped` for what was withheld |
+| `snapshot` called with `formText: true` (D68) | `UNSUPPORTED_OPTION`; nothing is read |
 | Radio checked by script | Only that radio has `checked` |
 | `textarea` changed by script | Text child holds the new value (`formText: true`) |
 | `input type=password` with a script-set value | Not read; the planted string appears nowhere, including the records |
@@ -92,7 +95,7 @@ make ci
 
 ## Docs to update
 
-Plan sections 5.3, 5.6 and 9.2; B10's note on `formText`; `docs/agents/layout.md`; READMEs.
+Plan sections 5.3 (the sentence on `formText` in a page), 5.6 and 9.2; B10's note on `formText`; `docs/agents/layout.md`; READMEs.
 
 ## Risks and open questions
 

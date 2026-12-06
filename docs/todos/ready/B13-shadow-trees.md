@@ -1,5 +1,7 @@
 # B13: Walk open and closed shadow roots
 
+> **Decided 2026-12-05 (D59).** The owner chose 'A report field, no loss (Recommended)'. This todo adds an optional report field that says whether closed shadow roots were tracked (name proposed, like `getters`), and a closed root written open reports no loss.
+
 | Field | Value |
 |---|---|
 | ID | `B13` |
@@ -36,6 +38,7 @@ Stop dropping shadow trees. The walker emits a `shadow` operation and the root's
 | File | Change |
 |---|---|
 | `packages/browser/src/walk.ts`, `getters.ts` | read `shadowRoot` through the saved getter; emit `shadow` ops; recurse into the root's children |
+| `packages/core/src/report.ts`, `packages/browser/src/install.ts` | (D59) the optional report field `shadowRoots` (`tracked` or `open-only`, proposed name), set by the install mode; a closed root written open adds no loss |
 | `packages/browser/src/closed-roots.ts` | (new) the tracker: wraps `Element.prototype.attachShadow` in the page world, stores closed roots in a `WeakMap`, returns the original's result |
 | `packages/browser/src/install.ts`, `install-entry.ts` | in mode `new-document`, install the tracker before page scripts and expose the lookup on the frozen hook object |
 | `packages/browser/src/hooks.ts`, `snapshot.ts` | `closedShadowRoot` comes from the hook object, or from `SnapshotHooks` when the host gives one; add the `hooks` parameter if [B12b](B12b-page-fetch-and-images.md) has not |
@@ -48,13 +51,14 @@ Stop dropping shadow trees. The walker emits a `shadow` operation and the root's
 - **Open root.** Read `shadowRoot` through the saved getter. Emit one `shadow` op (`mode: 'open'`), then the root's children with `parent` equal to the shadow id, then the host's light children as ordinary children, as the serializer expects.
 - **Closed root.** In `new-document` mode the install script wraps `attachShadow` (frozen, same `name` and `length`, `toString` answered through the saved native one). It stores each closed root by host in a `WeakMap` made at install, whose `get` and `set` are saved and called through the saved `Reflect.apply`. E10 found that `Map` and `Set` can be tampered with by the page after install; the saved methods close that, and a test replaces `WeakMap.prototype.get` after install to show it. The walker asks the lookup for hosts with no open root and records a found root as `mode: 'closed'`.
 - **Isolated world.** The tracker must run in the page's world, which the isolated walker cannot read. The Chrome host resolves closed roots through the debugging interface and passes a `closedShadowRoot` hook (Chrome step). Until then an isolated-world run sees open roots only.
-- **Late injection.** A closed root created before the script ran cannot be seen, and no loss can name it. The report cannot say so today (owner question below).
+- **Late injection.** A closed root created before the script ran cannot be seen, and no loss can name it. The report field of D59 says so: it tells the caller that closed roots were not tracked.
 - **Unreadable.** A root the walker saw but could not read, because the hook threw, adds `shadow-root-dropped` as B10 defines it.
 - **Order and ids.** Ids count in document order with the root's nodes before the host's light children.
 
 ## Steps
 
 - [ ] Replace B10's drop of open roots with the read; keep `shadow-root-dropped` only for unreadable roots.
+- [ ] Add the report field of D59 and set it from the install mode; test that a closed root written open adds no loss and that a late or isolated walk reports `open-only`.
 - [ ] Write `closed-roots.ts` under E10's call rules (frozen, native-looking, no side effect on import) and test it against E10's attacks on `attachShadow`.
 - [ ] Write the fixtures and the end-to-end test.
 - [ ] Run the `shadow-closed` test in `new-document` mode, in the page's world, since the isolated-world runs of B10 cannot read the tracker. `shadow-plain` runs in both modes.
@@ -68,6 +72,7 @@ Stop dropping shadow trees. The walker emits a `shadow` operation and the root's
 | `shadow-plain` fixture (open, nested, slotted, no style) | Text, boxes, pixels, resources and state score 1; no losses |
 | A closed root created after the install script | Read, written open; its text appears |
 | A closed root created before a late injection | Not seen; its text is missing; the text score is below 1; a known limit |
+| Any walk, D59 | The report field says `tracked` in `new-document` mode and `open-only` in the isolated and late modes; a closed root written open adds no loss in every mode |
 | A host that cannot take a root (`input`) | The serializer drops the root with `element-dropped` |
 | Root on a custom element with a valid name | Written; its text keeps order |
 | Nested roots 3 deep | All written; ids in order |
@@ -98,7 +103,7 @@ Plan sections 5.1 and 9.2, B10's note about the page-world hook, `docs/agents/la
 ## Risks and open questions
 
 - **Wrapping `attachShadow`** changes a built-in. Some pages test `toString`. Not measured on real pages. Alternative: only the Chrome step reads closed roots, and the page route reports open roots only.
-- **Owner:** should a closed root written open report a loss (B9b left it open)? Should a page capture tell the caller that closed roots were not tracked, with a report field like `getters`? Our reading: a report field yes, a loss no. Neither is decided.
+- **Decided (D59):** a closed root written open reports no loss, and a page capture tells the caller whether closed roots were tracked through a report field. Proposed name `shadowRoots`, with the values `tracked` (the early hook ran in the page's world, so closed roots were seen) and `open-only` (an isolated world or a late install, so closed roots were not tracked). The field is absent when no walk ran. The name and values are ours, like `getters`.
 - **Manual slot assignment** is not read; unsolved.
 - **A forged tracker entry** (a page calls `attachShadow` on a node it controls) adds page content only, which the serializer judges like all of it.
 

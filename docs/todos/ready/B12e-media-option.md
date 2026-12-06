@@ -1,5 +1,7 @@
 # B12e: Keep video and audio by the `media` option
 
+> **Decided 2026-12-05 (D61, D62).** D61: the owner chose 'Keep 25 MiB (Recommended)', so `media: 'embed'` keeps the default `resourceBytes` of 25 MiB and most video fails with `oversized` unless the caller raises the limit. D62: the owner chose 'Always drop them (Recommended)', so `autoplay` and `preload` are always dropped.
+
 > **Decided 2026-12-05 (D46):** the owner accepted E12's video result. This todo also builds a video's current frame as its poster, for same-origin and CORS video once a frame has loaded (`readyState` 2 or more). A video with no poster and a readable frame gets the frame; a cross-origin video without CORS, or one whose frame has not loaded, keeps today's rule (no poster, `media-omitted` detail `no poster`). Expect L: if the frame work passes about 300 lines, split it into its own todo before claiming.
 
 | Field | Value |
@@ -48,7 +50,7 @@ Make `media: 'poster' | 'embed'` real. By default (`poster`) a `video` keeps its
 
 - **`poster`.** Keep `poster` as a resource. Omit `src` and `source` children; keep `controls`, `loop`, `muted`, `width`, `height`. One `media-omitted` loss with the count of elements in its detail (the log makes one loss per code). A `video` with no `poster`: nothing to show; the entry's detail says `no poster`.
 - **Frame as poster (D46).** For a `video` with no `poster` (or one whose poster failed), when its source is same-origin or CORS and `readyState` is 2 or more, draw the current frame into a canvas with the saved `drawImage` and read it with the saved `toDataURL('image/png')`, in the synchronous copy. The result becomes the `poster` resource, taken by the same path as a canvas image ([B16](B16-canvas-to-image.md)). A throw (`SecurityError` for a cross-origin video without CORS) or a `readyState` below 2 leaves the video as it is today. The frame is one instant, the copy's, and a paused video shows the same frame.
-- **`embed`.** Embed `currentSrc` when its bytes pass the type check; others fail with `media-type-refused`. Drop `autoplay` and `preload` always, so a saved file never starts to play by itself (reader's choice; owner may disagree).
+- **`embed`.** Embed `currentSrc` when its bytes pass the type check; others fail with `media-type-refused`. Drop `autoplay` and `preload` always, so a saved file never starts to play by itself (D62).
 - **Size.** A file over `resourceBytes` is `oversized`, so `resource-unreadable`, `partial`; the message tells the caller which option raises the limit.
 - **Report.** Media resources appear in `resources` like images.
 
@@ -102,8 +104,8 @@ Plan sections 5.3 and 7.2; `docs/agents/commands.md` if the harness gains a comm
 
 - **E12 result (2026-12-05), accepted by the owner (D46):** a video's current frame can be read from the page when the source is same-origin or CORS-enabled and `readyState` is 2 or more (`drawImage` into a canvas, then `toDataURL`), in Chrome, Firefox and WebKit; a cross-origin video without CORS throws `SecurityError`, and a video that has not loaded a frame reads blank. A frame as poster is therefore possible for those cases only. See the [results](../../research/capture-engine/canvas-and-video-frames.md). The owner decided to build it (D46).
 - **A video with no poster and no readable frame loses its picture.** By D27 that is informational. D46 builds the frame capture for the readable cases; whether the unreadable ones should be `partial` is not decided.
-- **Dropping `autoplay`** is our rule, not the plan's.
-- **Default 25 MiB** makes `embed` fail on most video. Owner: keep it, or raise it when `media` is `embed`.
+- **Dropping `autoplay` and `preload`** is decided (D62). It is our rule, not the plan's, and the owner chose it.
+- **Default 25 MiB** makes `embed` fail on most video. Decided (D61): keep it. A caller who wants whole video raises `resourceBytes`; the message of an `oversized` resource says so.
 - **Captions are lost** and no todo owns them.
 - **Range requests.** A page's video loads in ranges, so a full fetch may differ from what played, and hashing it for the media score may be impossible for some servers. Unmeasured.
 - **Loss code.** Core's policy codes (`element-dropped-by-policy`, D32) cover elements the policy requires dropped; an omission that follows an option, such as `media-omitted`, is a separate informational code.

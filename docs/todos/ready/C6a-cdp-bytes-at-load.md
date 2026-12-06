@@ -1,5 +1,7 @@
 # C6a: Hand over resource bytes that Chrome read when each load finished
 
+> **Decided 2026-12-05 (D82).** The owner chose '1 GiB, measure on real pages (Recommended)': the eager-read budget is 1 GiB of spool, and the real-page run measures it.
+
 | Field | Value |
 |---|---|
 | ID | `C6a` |
@@ -94,7 +96,7 @@ make ci
 
 ## Risks and open questions
 
-1. **Eager or lazy reading.** E3 recommends reading at load; D26 says a loaded but unused resource no longer counts. Reading everything costs transfer. The 1 GiB budget is ours. Needs a measurement here, and the owner's view if it is higher than a few hundred MiB on a real page.
+1. **Eager or lazy reading.** E3 recommends reading at load; D26 says a loaded but unused resource no longer counts. Reading everything costs transfer. The 1 GiB budget is decided (D82); the real pages of C14 measure it. If a real page needs a higher number, the owner decides again.
 2. **Charset of text bodies.** Chrome returns decoded characters for text at load. Whether the stylesheet path must always use the network method for non-UTF-8 text is settled by the Latin-1 case in the fixture.
 3. **Media type.** Chrome's `mimeType` is what the server said, sometimes corrected. The packer's allowlist (D28, E8's hardening) is the trust boundary; this todo adds none.
 4. **Spool in memory.** Until C9a, a large page lives in memory (E4: "pack in memory is the shape to avoid"). The tests stay under 50 MiB.

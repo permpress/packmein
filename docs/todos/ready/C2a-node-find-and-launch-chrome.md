@@ -1,5 +1,7 @@
 # C2a: Create `@packmein/node` and start a Chrome of our own over pipes
 
+> **Decided 2026-12-05 (D69, D70).** D69: the owner chose 'The CI Chrome and newer (Recommended)': the README promises the CI Chrome (158 today) and newer, and makes no claim about 136. D70: the owner chose 'Explicit option, documented (Recommended)': `noSandbox` is an explicit option that a caller sets on purpose, documented, and never a default.
+
 > **Decided 2026-12-05 (D39, D49).** `scripts/check-package-direction.mjs` lets `@packmein/node` import only `@packmein/cdp`, and the owner accepted that `cdp` re-exports the core names that `node` and `cli` need, as [C1a](../done/C1a-cdp-client.md) built it (D39). The message limit is counted in bytes and enforced by the transport (D49): `pipeConnection` counts the bytes of each message as the chunks arrive and closes the connection with a protocol reason once the count passes the limit, before it joins the pieces. The client's `maxMessageChars` stays as a backstop.
 
 | Field | Value |
@@ -50,7 +52,7 @@ Create the private package `@packmein/node` and give it its first job. It finds 
 - [ ] Create the package from `packages/browser`'s shape. Add `@packmein/cdp` as `workspace:*`.
 - [ ] `findChrome`: use `options.browser` if given (it must exist and be executable, else `NO_BROWSER` naming the path). Otherwise search, in order: macOS `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome` and `/Applications/Chromium.app/Contents/MacOS/Chromium`; Linux `google-chrome`, `google-chrome-stable`, `chromium`, `chromium-browser` on `PATH` and under `/usr/bin`, `/snap/bin`. Windows is not supported until a test runs there; say so in the error. The error lists every place it looked. No download, ever.
 - [ ] `chromeVersion(path)`: run `<path> --version` with the minimal environment and a 10 s limit; parse `<name> <major>.<minor>.<build>.<patch>`. Anything else is `NO_BROWSER` ("not a Chromium browser"). Only Chromium browsers are supported (plan section 6); Edge and Brave work only if they answer to the same protocol and are untested.
-- [ ] `MIN_CHROME_MAJOR`: a constant with its reason in a comment. Proposal: 136, the version from which Chrome ignores the debugging switches on a default profile, so older versions are out of what the plan describes; raise it when C3, C6a and C6b find a method that needs a newer one. The CI Chrome is the one version with evidence. Not decided (see the risks).
+- [ ] `MIN_CHROME_MAJOR` (D69): a constant with its reason in a comment. It is the major version of the Chrome that CI runs (158 today), and the README promises that version and newer; it makes no claim about 136 or any older version. The profile rule of plan 5.3 (Chrome since 136 will not be driven on a default profile) is a separate fact and stays in the plan. Raise the constant when C3, C6a and C6b find a method that needs a newer one, and when CI moves to a newer Chrome.
 - [ ] `launchChrome`: make a profile folder with `mkdtemp` under the caller's `TMPDIR` (a test asserts `--user-data-dir` lies under it, because H1 kills leftover processes by that folder); write `Default/Preferences` with the preferences the harness uses to stop Chrome's own background traffic (spell check, Safe Browsing, WebRTC leak); spawn with `detached: true`, `stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe']`, and an environment of `PATH`, `HOME` and `TMPDIR` set to the profile, and `LANG`. Switches: `--headless=new`, `--remote-debugging-pipe`, `--user-data-dir`, `--no-first-run`, `--no-default-browser-check`, `--disable-extensions`, `--disable-background-networking`, `--disable-component-update`, `--disable-breakpad`, `--disable-quic`, `--use-mock-keychain`, `--password-store=basic`, `about:blank`. Copy the harness's own-traffic list as well, each with its reason: the features `AimEnabled`, `AutofillServerCommunication`, `NetworkTimeServiceQuerying`, `OptimizationHints` and `PreconnectToSearch`, and `--gaia-url=http://127.0.0.1:9`. Without them Chrome calls Google on its own, and the egress proxy would refuse those calls. Say in a comment why any other switch differs.
 - [ ] After the spawn, send `Browser.getVersion` through the connection within `launchMs` (default 30,000, proposal). A browser that never answers, exits at once, or reports a major below the floor is closed and raises `NO_BROWSER` with the last 4,000 characters of its error output and the reason.
 - [ ] A browser that runs as root on Linux needs `--no-sandbox`. Do not add it. Raise `NO_BROWSER` that names this and the option `noSandbox: true`, which a caller may set on purpose. Never default it: the browser renders hostile pages.
@@ -68,7 +70,7 @@ Create the private package `@packmein/node` and give it its first job. It finds 
 | A Chrome whose major is below `MIN_CHROME_MAJOR` | `NO_BROWSER` naming both versions; the process is not started |
 | A browser that exits at once with an error | `NO_BROWSER` with the end of its error output; profile removed |
 | A browser that starts and never answers `Browser.getVersion` | `NO_BROWSER` after `launchMs`; the process group is killed; profile removed |
-| Root on Linux, no `noSandbox` | `NO_BROWSER` naming the sandbox |
+| Root on Linux, no `noSandbox` | `NO_BROWSER` naming the sandbox and the `noSandbox` option (D70) |
 | `close()` twice, or after Chrome crashed | No error the second time; nothing left behind |
 | The caller's process is killed | Chrome leaves when its pipes close; no profile cleanup is promised then (documented) |
 | A 90 MiB message from Chrome | Arrives whole in one `onMessage` |
@@ -102,11 +104,11 @@ make ci
 
 ## Risks and open questions
 
-- **The version floor is a guess.** 136 comes from the profile rule in the plan, not from a test of older Chrome. The owner may prefer "the CI Chrome and newer" (smaller promise).
+- **The version floor: decided (D69).** The floor is the CI Chrome and newer, which is the one version with evidence. Older versions are not promised; they may work and are not tested.
 - **An environment variable for the browser path.** Not added. `--browser` and the `browser` option are enough; a variable would be a second way to pick code to run. Say if you want one.
 - **Duplicate launch code.** The harness keeps its own sealed launcher. Whether `harness/src/chrome.ts` should call this one with a proxy flag is for C8d to decide, when the proxy flags exist.
 - **Windows.** Unsupported and unmeasured; a process group kill does not exist there.
-- **Sandbox.** Containers that run as root cannot use Chrome's sandbox. Documenting the explicit option is the least bad answer found so far; the owner may want a stricter rule.
+- **Sandbox: decided (D70).** Containers that run as root cannot use Chrome's sandbox. An explicit, documented `noSandbox` option is the answer; the README says what it costs, and no default turns it on.
 
 ## Definition of done
 
