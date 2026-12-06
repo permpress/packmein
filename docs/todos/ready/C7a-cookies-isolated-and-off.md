@@ -1,5 +1,7 @@
 # C7a: Cookies `isolated` and `off` on a Chrome that packmein starts
 
+> **Decided 2026-12-05 (D72).** The owner chose 'Plain failure with the reason, exit 1 (Recommended)': a capture that cannot keep the cookies option fails with the reason in its message and exits 1. No new error code is added for it; whether the failure gets a public name such as `cookies-stored` is part of the open question on the codes `hook-missing` and `cookies-stored` (see C9b).
+
 | Field | Value |
 |---|---|
 | ID | `C7a` |
@@ -91,7 +93,7 @@ make ci
 
 ## Risks and open questions
 
-- **An error name for a broken promise.** Plan 5.4 has no code for "the cookies option could not be kept". Proposed: report it as a plain failure with the reason, exit 1. A new code would be a public change; the owner decides.
+- **An error name for a broken promise: decided (D72).** A plain failure with the reason, exit 1. The internal `cookies-stored` name used above is a reason for the message, not a public code.
 - **Untested.** HTTPS, HTTP/2, partitioned cookies, third-party blocking differences and other Chrome versions. The first real-page run (C14) is the first test beyond local HTTP.
 - **Rendering loss.** Pages render differently with cookies off (BBC News in E3). A capture with `off` can therefore score low on the real-page gate; that is the option working, not a fault.
 - **The preference is private behaviour.** `default_content_setting_values` is a Chrome profile key, not a documented API. A Chrome update may change it; the post-load check above is the guard.

@@ -1,5 +1,7 @@
 # B12b: Fetch a page's images in the page and embed them
 
+> **Decided 2026-12-05 (D66, D67).** D66: the owner chose 'Return partial (Recommended)', so a page capture with a cross-origin image that lacks CORS returns `partial` with `resource-unreadable`; the page route does not refuse the page. D67: the owner chose 'Accept (Recommended)', so `fixture.json` gains the optional `options` object that this todo adds.
+
 | Field | Value |
 |---|---|
 | ID | `B12b` |
@@ -101,7 +103,7 @@ Plan sections 5.1, 5.4 and 9.2, `docs/agents/layout.md`, `packages/browser/READM
 ## Risks and open questions
 
 - **Size.** This is the largest resource todo. If the diff passes 900 lines, move `createPageFetcher` and its tests to a pull request of their own; the walker and `snapshot` then take a fake hook.
-- **Cross-origin images stay lost in a page** unless the page sets CORS. Drawing to a canvas taints and cannot help. Owner: should the page route refuse such pages instead of returning `partial`? Our reading: `partial`, as the fixture expects.
+- **Cross-origin images stay lost in a page** unless the page sets CORS. Drawing to a canvas taints and cannot help. Decided (D66): the page route returns `partial` and does not refuse such pages, as the fixture expects.
 - **The early hook's saved `fetch`.** B10's saved list has no `fetch`; this todo adds it and `Response` reading. Not tested against a hostile `Response.prototype`.
 - **Re-fetched bytes may differ** from the displayed ones; unsolved in a page.
 - **Concurrency** is unmeasured.

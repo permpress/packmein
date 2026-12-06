@@ -1,5 +1,7 @@
 # H1: Score real pages live, three captures each
 
+> **Note, 2026-12-05 (D83).** The owner chose 'Keep `packmein/<version>` (Recommended)' for the route's user-agent token, so the route sends `packmein/<version>` with no caller-set suffix. Open question 7 is answered for the route. The `packmein-harness` token that this todo describes for the live browser and for robots matching is not covered by D83: the route cannot carry it, so the runner must either match robots on `packmein` for the route's loads or the owner must allow a caller-set suffix. This is not decided here.
+
 > **On hold.** This todo cannot start until the Chrome and command line step has delivered a route that captures a real page and the egress tests of plan section 5.6. The todos are written (plan section 9.4): [C11b](C11b-cli-binary-and-output.md) delivers the `packmein` command that this runner starts, and [C8c](C8c-egress-tests.md) delivers the egress tests, which must pass before the route's own Chrome reaches the public internet from CI. Both are in `Depends on` below. This banner stays until both are in `done/`, and it overrides `Depends on` until then (see the [todos README](../README.md)).
 
 | Field | Value |
@@ -280,7 +282,7 @@ make ci
 4. May a `noisy` page leave the 60% share? Proposed: yes, listed, with a limit of 20% of the pages that were not removed for other reasons.
 5. Is a page's verdict the middle of three captures, or must all three pass?
 6. Is checking robots for the page address enough, or must subresources be checked?
-7. Is it right to add a product token to Chrome's user agent? It identifies us, and some sites then serve a different page.
+7. Is it right to add a product token to Chrome's user agent? It identifies us, and some sites then serve a different page. Decided 2026-12-05 (D83) for the route: yes, `packmein/<version>`. Whether H1's own `packmein-harness` token stays is open (see the note at the top).
 8. Should SingleFile ever run in CI as a separate program, given its AGPL licence? This todo keeps it local.
 9. Which time budget and page concurrency are right for CI (proposed: a budget set from the first measured run, two pages at once)?
 

@@ -1,5 +1,7 @@
 # C11a: Create `@packmein/cli`: arguments, usage errors, exit codes and the report file
 
+> **Decided 2026-12-05 (D71).** The owner chose 'Allow them (Recommended)': `--help`, `--version` and the viewport scale suffix (`WxH@S`) are accepted additions to plan 5.5, and plan 5.5 now lists them. The exit codes for `UNSUPPORTED_OPTION` and for an abort stay open.
+
 > **Owner decision first.** `scripts/check-package-direction.mjs` lets `@packmein/node` import only `@packmein/cdp`. These todos assume the proposal in [C1a](../done/C1a-cdp-client.md): `cdp` re-exports the core names that `node` and `cli` need. If the owner prefers a core line in the `node` row of plan section 6, change this todo before claiming it.
 
 | Field | Value |
@@ -100,11 +102,11 @@ make ci
 
 ## Docs to update
 
-`packages/cli/README.md` (the flags and exit codes), `docs/agents/layout.md`, `docs/agents/commands.md`, plan section 5.5 (add `--help`, `--version` and `@S` if kept), plan section 9.4.
+`packages/cli/README.md` (the flags and exit codes), `docs/agents/layout.md`, `docs/agents/commands.md`, plan section 5.5 (add `--help`, `--version` and `@S`; done with D71), plan section 9.4.
 
 ## Risks and open questions
 
-1. **Additions to plan 5.5.** `--help`, `--version` and the viewport scale suffix are ours. The plan's list is exact; the owner may refuse them.
+1. **Additions to plan 5.5: decided (D71).** `--help`, `--version` and the viewport scale suffix are allowed, and plan 5.5 lists them.
 2. **`UNSUPPORTED_OPTION` is exit 64** (proposal). The plan names 64 "wrong usage" and does not say where an option the route cannot honour falls. The alternative is 1.
 3. **Exit code for an abort.** A signal gives `ABORTED` and exit 1 here. Unix convention is 130 or 143. The plan lists four codes only. Proposed: keep 1.
 4. **`--media` takes no value** in the plan's line. It maps to `embed`; there is no flag for `poster` since that is the default.

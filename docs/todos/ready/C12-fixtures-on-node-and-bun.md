@@ -1,5 +1,7 @@
 # C12: Run the fixtures on Node 24, Node 26 and Bun, with nested cross-origin frames
 
+> **Decided 2026-12-05 (D76).** The owner chose 'Separate job (Recommended)': the Node 26 run is its own CI job, not a matrix entry. How Bun scores stays open.
+
 | Field | Value |
 |---|---|
 | ID | `C12` |
@@ -92,7 +94,7 @@ make ci
 
 ## Risks and open questions
 
-1. **Node 26 in CI.** The job installs a major that `.nvmrc` does not pin. The repo's pins are "the oldest Node major"; a second major is new. The owner may prefer a matrix over a separate job; this todo proposes a separate job to leave the existing ones alone.
+1. **Node 26 in CI: decided (D76).** The job installs a major that `.nvmrc` does not pin. The repo's pins are "the oldest Node major"; a second major is new. The owner chose a separate job, which leaves the existing ones alone.
 2. **We do not yet know what Bun cannot do.** The size of the gap depends on the first failures. If Bun cannot run the CDP pipe, the proxy or the scorer, the gate wording ("Fixtures on ... Bun") means capture on Bun and scoring on Node. Needs the owner to confirm that reading before the gate is called met.
 3. **CI time.** Eight fixtures on three runtimes start Chrome 24 times. Measure; if over ten minutes, share one browser per runtime.
 4. **Local runs of Node 26.** A laptop without Node 26 cannot run the Node 26 case. The README names the CI job as the evidence.

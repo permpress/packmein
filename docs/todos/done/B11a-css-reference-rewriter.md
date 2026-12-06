@@ -170,10 +170,10 @@ make ci
 
 ### Still open
 
-- Decided by the owner (relayed 2026-12-05): accept the `<` fidelity loss for now. Every delimiter `<` becomes the name `\3c`, so a range query such as `@media (width < 600px)` becomes invalid and its rules never apply (a loss of fidelity, not of safety).
-- Decided by the owner (relayed 2026-12-05): accept the refusal for now. A sheet of about 300 KB that is dense with unresolved references grows past `RECORD_LIMITS.textLength` when each `url()` becomes the neutral value, and is refused.
-- A sheet that ends inside an at-rule or selector prelude (`@media x`) is left open there, so text that B12d hoists after it would become its block.
-- `rewriteSegments` does not check that a handle's context fits where it stands.
-- Decided: keep `url(#id)` as written (it loads nothing). Follow-up needed: today it is resolved against `baseUrl` and neutralized when no handle comes, which breaks SVG filters, clip-paths and gradients styled from CSS.
+- Decided by the owner (relayed 2026-12-05, D42): accept the `<` fidelity loss for now. Every delimiter `<` becomes the name `\3c`, so a range query such as `@media (width < 600px)` becomes invalid and its rules never apply (a loss of fidelity, not of safety).
+- Decided by the owner (relayed 2026-12-05, D44): accept the refusal for now. A sheet of about 300 KB that is dense with unresolved references grows past `RECORD_LIMITS.textLength` when each `url()` becomes the neutral value, and is refused.
+- A sheet that ends inside an at-rule or selector prelude (`@media x`) is left open there, so text that B12d hoists after it would become its block. Decided 2026-12-05 (D79): the owner chose 'Close in B12d (Recommended)'. [B12d](../ready/B12d-fonts.md) closes the open sheet before it appends hoisted fonts.
+- `rewriteSegments` does not check that a handle's context fits where it stands. Decided 2026-12-05 (D80): the owner chose 'Yes, B11b checks it (Recommended)'. [B11b](../ready/B11b-serializer-writes-stylesheets.md) gains the check.
+- Decided (D43): keep `url(#id)` as written (it loads nothing). Follow-up needed: today it is resolved against `baseUrl` and neutralized when no handle comes, which breaks SVG filters, clip-paths and gradients styled from CSS.
 - No changeset (D23): the owner decides when core's surface ships.
 - `make ci`: see the pull request.

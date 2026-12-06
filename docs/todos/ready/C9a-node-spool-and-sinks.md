@@ -1,5 +1,7 @@
 # C9a: Spool large pages to disk and write output files only after verification
 
+> **Decided 2026-12-05 (D77).** The owner chose '4 GiB (Recommended)': the default spool bound (`maxBytes`) is 4 GiB.
+
 > **Owner decision first.** `scripts/check-package-direction.mjs` lets `@packmein/node` import only `@packmein/cdp`. These todos assume the proposal in [C1a](../done/C1a-cdp-client.md): `cdp` re-exports the core names that `node` and `cli` need. If the owner prefers a core line in the `node` row of plan section 6, change this todo before claiming it.
 
 | Field | Value |
@@ -89,7 +91,7 @@ make ci
 
 ## Risks and open questions
 
-- **Spool bound.** The default for `maxBytes` is ours: proposal 4 GiB, so a page can use `totalBytes` times a few, but not 24 GiB. D26 makes the bound the host's call; the owner may set another number.
+- **Spool bound: decided (D77).** The default for `maxBytes` is 4 GiB, so a page can use `totalBytes` times a few, but not 24 GiB. D26 makes the bound the host's call, and a caller may set another number.
 - **Temporary folder location.** Under the system's temporary folder by default. A page of 200 MiB may fill a small `tmpfs`. The README says how to choose the folder; no option is added yet.
 - **Atomic rename across file systems.** The partial file is in the target folder, so rename is atomic. A target on a network share is unmeasured.
 

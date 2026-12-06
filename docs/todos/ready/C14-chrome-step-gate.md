@@ -1,5 +1,7 @@
 # C14: Close the Chrome and command line step with dated evidence
 
+> **Decided 2026-12-05 (D83).** The user-agent token is decided: the route sends `packmein/<version>`. The step below that waited on it is satisfied. The typed yes for the live run is still needed and was NOT given: the owner has not agreed to the real-page run, so this todo still stops before it.
+
 | Field | Value |
 |---|---|
 | ID | `C14` |
@@ -46,7 +48,7 @@ Decide whether the step's gate is met, and write down the proof. The gate (plan 
 ## Steps
 
 - [ ] Before anything live, check the evidence that needs no live call: C12 (CI run on `main` that includes Node 24, Node 26 and the Bun result), C8c (the matrix, with its residual cases), C13 (the results page). Copy each date and commit into the evidence page. If any is missing or red, stop and report; do not run the live part.
-- [ ] Check that the user-agent token decision is made (C3, risk 2): H1 matches robots rules on its own token, and the route sends `packmein/`. If the owner has not decided, stop before the run.
+- [ ] Check that the user-agent token decision is made (C3, risk 2). It is (D83, 2026-12-05): the route sends `packmein/<version>`. H1 matches robots rules on its own token, `packmein-harness`; see H1's note. This check no longer stops the run, and the next step still does.
 - [ ] Check the merged list: `packages/harness/real-pages/pages.json` is merged, and `listDirty` will be false. Check `gh pr list` for open changes to it.
 - [ ] **Ask the owner.** State: about 120 pages, six loads each (three references, three captures), about 720 page loads and their subresources, third-party sites, no cost in money, the user-agent token and rate limits of H1, no stored copies. Quote the owner's words in the decision log format of `stop-and-ask.md`. Without a typed yes, stop and report.
 - [ ] Run, from the clean `main` checkout of the merged list: from `packages/harness`: `node src/real-run-cli.ts --live --route '../cli/dist/main.js {url} -o {out} --report {out}.json --timeout 50s --viewport 800x600' --runtime node --gate chrome-step --out run-node.json`, and again with `--runtime bun`; use H1's exact argument form if it changed. Never through `pnpm` (exit codes). Keep the JSON out of the repository; copy only the summary into the evidence page.
