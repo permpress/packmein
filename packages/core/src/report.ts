@@ -22,9 +22,12 @@ export const GETTERS_SOURCES = ['early', 'isolated', 'late-unflagged', 'late-fla
 export type GettersSource = (typeof GETTERS_SOURCES)[number]
 
 /**
- * Whether the capture could see closed shadow roots: `tracked` when the early hook in the page's
- * own world (or a host's `closedShadowRoot` hook) supplied them, `open-only` when only open roots
+ * Whether the capture could look up closed shadow roots: `tracked` when the early hook in the page's
+ * own world (or a host's `closedShadowRoot` hook) was there, `open-only` when only open roots
  * could be read (an isolated world, a late install, or a page that replaced `attachShadow`).
+ * `tracked` is no proof that every closed root was found: the early hook sees only roots made by
+ * the page's own `attachShadow` after document start, not parser-made declarative roots, clones
+ * or roots made through another realm.
  */
 export const SHADOW_ROOTS_SOURCES = ['tracked', 'open-only'] as const
 export type ShadowRootsSource = (typeof SHADOW_ROOTS_SOURCES)[number]

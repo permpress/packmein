@@ -23,7 +23,9 @@ export interface WalkOptions {
   limits?: Pick<NonNullable<CaptureOptions['limits']>, 'nodes'>
   /**
    * The host's way to a closed shadow root, which a page cannot read. It takes precedence over the
-   * early hook's. It may throw or return anything; a root that is not the host's own is refused.
+   * early hook's, which it replaces whole: a root only the early hook knows is not read. It may
+   * throw or return anything; a root that is not the host's own is refused. A late walk calls it
+   * twice for each host (the frame comparison reads again), so it should have no side effect.
    */
   closedShadowRoot?: ClosedShadowRootOf
 }
@@ -222,7 +224,12 @@ function rootOf(
   unreadable: NameCounts,
 ): FoundRoot | undefined {
   const open = saved.call(saved.shadowRoot, element)
-  if (open !== null) return { root: open, mode: 'open' }
+  if (open !== null) {
+    if (isRootOf(saved, open, element)) return { root: open, mode: 'open' }
+    // A late page may fake the getter: an answer that is no root of this host is not read.
+    unreadable.note(name)
+    return undefined
+  }
   if (closedRoots === undefined) return undefined
   let answer: unknown
   try {
@@ -241,7 +248,8 @@ function rootOf(
 interface Resume {
   host: Node
   hostId: number
-  firstLightChild: Node | null
+  /** False for a `textarea`, whose children are never read. */
+  readsLightChildren: boolean
 }
 
 /**
@@ -314,7 +322,7 @@ export function readTree(
           openChildrenOf(found.root, shadowId, {
             host: node,
             hostId: element.id,
-            firstLightChild,
+            readsLightChildren: keepsChildren,
           })
         }
       }
@@ -336,12 +344,16 @@ export function readTree(
       depth -= 1
       if (resume === undefined) {
         next = depth >= 0 ? call(saved.nextSibling, closed) : null
-      } else if (resume.firstLightChild !== null) {
-        // The shadow root is read: its host's light children follow, under the host again.
-        openChildrenOf(resume.host, resume.hostId, undefined)
-        next = resume.firstLightChild
       } else {
-        next = depth >= 0 ? call(saved.nextSibling, resume.host) : null
+        // The shadow root is read: its host's light children follow, under the host again. They
+        // are read now, not before the root, because a host's hook may have run in between.
+        const firstLight = resume.readsLightChildren ? call(saved.firstChild, resume.host) : null
+        if (firstLight !== null) {
+          openChildrenOf(resume.host, resume.hostId, undefined)
+          next = firstLight
+        } else {
+          next = depth >= 0 ? call(saved.nextSibling, resume.host) : null
+        }
       }
     }
   }

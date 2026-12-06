@@ -3,7 +3,7 @@ import type { SnapshotHooks } from './hooks.ts'
 import { type Installed, install } from './install.ts'
 import { verifyBytes } from './verify.ts'
 import { VERSION } from './version.ts'
-import { walk } from './walk.ts'
+import { type WalkOptions, walk } from './walk.ts'
 
 export interface SnapshotResult {
   bytes: Uint8Array
@@ -117,9 +117,11 @@ export async function snapshotWith(
   }
   // `walk` checks that `nodes` is a count.
   const limits = read.nodes === undefined ? {} : { limits: { nodes: read.nodes as number } }
-  const { closedShadowRoot } = hooks
-  const hook = closedShadowRoot === undefined ? {} : { closedShadowRoot }
-  const walked = walk(document, installedOf(), { ...limits, ...hook })
+  const installed = installedOf()
+  // An own data property only: a function that a page put on `Object.prototype` is not the host's hook.
+  const closedShadowRoot = installed.saved.ownValue(hooks, 'closedShadowRoot')
+  const hook = typeof closedShadowRoot === 'function' ? { closedShadowRoot } : {}
+  const walked = walk(document, installed, { ...limits, ...hook } as WalkOptions)
   // A report with nothing to flag leaves `flags` out.
   const flags = walked.flags.length > 0 ? { flags: walked.flags } : {}
   const output = collectingSink()

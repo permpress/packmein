@@ -51,7 +51,8 @@ function sameTree(a: Tree, b: Tree): boolean {
 /**
  * Reads `document` again through the getters of a fresh `about:blank` frame, and compares that
  * read with `pageRead`. A page that replaced a getter with a Proxy or a faked native function
- * passes the other late checks and can still fail this one. The closed roots come from the same lookup in both reads. The frame adds one node, two mutation
+ * passes the other late checks and can still fail this one.
+ * The closed roots come from the same lookup in both reads. The frame adds one node, two mutation
  * records and one `load` event to the page, and is removed before the second read.
  */
 export function compareWithFrame(

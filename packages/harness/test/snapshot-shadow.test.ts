@@ -481,6 +481,54 @@ test(
 )
 
 test(
+  'a page cannot run its code, or fake tracked, through the check that the wrapper is intact',
+  BROWSER_TEST,
+  async () => {
+    const own = await openLimitedSession({
+      url: pages.url('plain.html'),
+      localOrigins: pages.server.origins,
+      earlyScripts: [{ source: installScript('new-document', HOOK) }],
+    })
+    try {
+      const answer = (await own.evaluate(`(() => {
+      const wrapper = Element.prototype.attachShadow
+      let ran = false
+      Object.defineProperty(Element.prototype, 'attachShadow', { get() { return wrapper }, configurable: true })
+      Object.defineProperty(Object.prototype, 'value', { get() { ran = true; return wrapper }, configurable: true })
+      const result = ${hookWalkExpression(HOOK)}
+      return { ran, shadowRoots: result.shadowRoots }
+    })()`)) as { ran: boolean; shadowRoots: string }
+      assert.deepEqual(answer, { ran: false, shadowRoots: 'open-only' })
+    } finally {
+      await own.close()
+    }
+  },
+)
+
+test(
+  'a closedShadowRoot that a page put on Object.prototype is not the hook of a late snapshot',
+  BROWSER_TEST,
+  async () => {
+    const own = await openLimitedSession({
+      url: pages.url('plain.html'),
+      localOrigins: pages.server.origins,
+    })
+    try {
+      const answer = (await own.evaluate(`(async () => {
+      window.planted = false
+      Object.prototype.closedShadowRoot = () => { window.planted = true; return null }
+      const result = await (${injectedExpression(randomHookName())}).run('{}')
+      delete Object.prototype.closedShadowRoot
+      return { planted: window.planted, shadowRoots: result.report.shadowRoots }
+    })()`)) as { planted: boolean; shadowRoots: string }
+      assert.deepEqual(answer, { planted: false, shadowRoots: 'open-only' })
+    } finally {
+      await own.close()
+    }
+  },
+)
+
+test(
   'every root counts toward limits.nodes, and one over the limit is refused',
   BROWSER_TEST,
   async () => {

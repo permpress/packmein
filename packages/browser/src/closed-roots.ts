@@ -2,8 +2,10 @@
 // `Element.prototype.attachShadow` once, at document start, and keeps each closed root by its host.
 // Nothing here runs on import: `Element` does not exist in Node or Bun.
 //
-// The wrapper is a `Proxy` of the native function, so its `name`, `length` and `toString` are the
-// native ones and the page's own call still reaches the original with its arguments unchanged. The
+// The wrapper is a `Proxy` of the native function, so its `name` and `length` are the native ones,
+// its `toString` shows `[native code]` (V8 prints a Proxy without the name), and the page's own call
+// still reaches the original with its arguments unchanged. An error that the original throws carries
+// the trap's stack frame, which a page could use to tell the wrapper from the native function. The
 // handler has no prototype, because a `get` or `apply` that a page put on `Object.prototype` would
 // otherwise run when the page reads the wrapper's properties.
 
@@ -65,11 +67,8 @@ export function trackClosedRoots(
 
   const lookup: ClosedShadowRootOf = (host) => apply(getRoot, rootsByHost, [host]) ?? null
   const isIntact = (): boolean => {
-    const current: PropertyDescriptor | undefined = apply(getDescriptor, ObjectConstructor, [
-      prototype,
-      'attachShadow',
-    ])
-    return current !== undefined && current.value === wrapper
+    // Own data property only: an accessor's `value` would be read from `Object.prototype`.
+    return saved.ownValue(prototype, 'attachShadow') === wrapper
   }
   return freeze({ lookup: freeze(lookup), isIntact: freeze(isIntact) })
 }
