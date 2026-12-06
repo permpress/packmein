@@ -600,7 +600,7 @@ Written on 2026-12-05, before any of them started. Section 8 guessed 6 to 9 pull
 | C1c | [C1c](../todos/done/C1c-cdp-request-tracking.md): request table across targets | Every subresource of every frame listed |
 | C2a | [C2a](../todos/done/C2a-node-find-and-launch-chrome.md): find, version-check and start Chrome over pipes (creates `@packmein/node`) | `NO_BROWSER` cases; no process or profile left |
 | C2b | [C2b](../todos/done/C2b-node-connect-to-endpoint.md): connect to a supplied WebSocket endpoint | Browser still running after close |
-| C3 | [C3](../todos/ready/C3-cdp-navigate-and-wait.md): navigate, wait, scripts off, viewport, timeouts | Slow, endless and failing pages |
+| C3 | [C3](../todos/done/C3-cdp-navigate-and-wait.md): navigate, wait, scripts off, viewport, timeouts | Slow, endless and failing pages |
 | C4 | [C4](../todos/ready/C4-cdp-scroll.md): scroll for lazy content | `lazy` fixture |
 | C5a | [C5a](../todos/ready/C5a-cdp-capture-driver.md): top frame through the injected bundle in an isolated world | `text` fixture equals `saved.html` |
 | C5b | [C5b](../todos/ready/C5b-cdp-frames.md): child frames, cross-origin ones (on hold for rows 11 onward) | `frames` fixture |
