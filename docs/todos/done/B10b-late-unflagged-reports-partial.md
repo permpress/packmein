@@ -103,7 +103,7 @@ Plan section 9.2 and the D22 notes; `packages/core/README.md` and `packages/brow
 - [x] Both `/code-review` rounds run per `AGENTS.md`; findings and fixes in commit messages
 - [x] `/write-readable-code` run if code changed; findings fixed or explained, listed in commit messages
 - [x] Prose drafted with `/writing` and reviewed with `/writing-review` (a self-review by the author)
-- [ ] `make check` and `make test` green (`make ci` result below)
+- [x] `make check` and `make test` green
 - [x] Moved `ongoing/` -> `done/` in the last work commit; plan updated; Implementation Record added
 
 ## Implementation Record (2026-12-06)
@@ -127,7 +127,7 @@ Plan section 9.2 and the D22 notes; `packages/core/README.md` and `packages/brow
 - `snapshot-walk.test.ts` 28 pass and `snapshot-hostile.test.ts` 7 pass, each run alone.
 - Reviews: a readability review (read by an agent with no author context, no fresh subagent could be started for it): 8 findings, comments clarified in a separate commit. Opus first round (two commits of fixes; the squash body lists them): stale bundle, broken links, unrecorded planted fault, missing `frame-unavailable` core case, an overstated test title and an overlong comment; all fixed here.
 - Opus second round: the Definition of done ticks, the record's claim about the core log, the stale branch and title fields, two core test strengths and two comments; all fixed.
-- `make ci`: see the pull request.
+- `make ci` on the final tree, 2026-12-06: script tests 57 pass; package tests on Node 1,228 pass, 0 fail; on Bun 1,228 ran, 415 skipped (the Chrome tests skip under Bun by design), 0 fail.
 
 ### Still open
 
