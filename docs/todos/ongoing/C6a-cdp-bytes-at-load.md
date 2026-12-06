@@ -5,11 +5,11 @@
 | Field | Value |
 |---|---|
 | ID | `C6a` |
-| Status | `ready` |
+| Status | `ongoing` |
 | Plan | [packmein v1](../../plans/packmein-v1.md), sections 5.1, 5.4 and 9.1 ("Still proposed, from E3 and E4"), 9.4 (row C6a) |
 | Depends on | C1c, C5a |
 | ADRs | None |
-| Branch | `feat/c6a-cdp-bytes-at-load` |
+| Branch | `feat/c6a-resource-bytes` |
 | PR title | `feat(cdp): fetch resource bytes from Chrome when each load finishes` |
 | Size | M (planned 300 lines with tests) |
 | PR | — |
