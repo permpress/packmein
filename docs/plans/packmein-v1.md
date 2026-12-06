@@ -564,7 +564,7 @@ Written on 2026-12-05, before any of them started. Section 8 guessed 6 to 9 pull
 | Order | Pull request | Proof |
 |---|---|---|
 | C1a | [C1a](../todos/done/C1a-cdp-client.md): the protocol client over a supplied connection (creates `@packmein/cdp`) | Fake-connection tests on Node and Bun |
-| C1b | [C1b](../todos/ready/C1b-cdp-targets.md): attach to every frame and worker, isolated contexts | Real Chrome, `frames` fixture |
+| C1b | [C1b](../todos/ongoing/C1b-cdp-targets.md): attach to every frame and worker, isolated contexts | Real Chrome, `frames` fixture |
 | C1c | [C1c](../todos/ready/C1c-cdp-request-tracking.md): request table across targets | Every subresource of every frame listed |
 | C2a | [C2a](../todos/done/C2a-node-find-and-launch-chrome.md): find, version-check and start Chrome over pipes (creates `@packmein/node`) | `NO_BROWSER` cases; no process or profile left |
 | C2b | [C2b](../todos/ready/C2b-node-connect-to-endpoint.md): connect to a supplied WebSocket endpoint | Browser still running after close |
