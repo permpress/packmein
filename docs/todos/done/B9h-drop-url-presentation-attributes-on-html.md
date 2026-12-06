@@ -107,7 +107,7 @@ Plan section 5.7 and the "Which code each place reports" table; `packages/core/R
 
 ### What was built
 
-- **The rule** (`serialize.ts`, `rules.ts`). `keptAttributeValue` drops `fill`, `stroke`, `filter`, `mask`, `clip-path`, `cursor`, `marker`, `marker-start`, `marker-mid`, `marker-end` and `color-profile` when the value, after CSS escapes are decoded and lower-cased, holds `url(`. It reports `attribute-dropped-by-policy` and the file stays `complete` (D32, D45). The check runs before any token claim, so a dropped attribute never takes a token. The name list equals the offline scan's `STYLED` list without `style`, so the union the todo asks for is that list.
+- **The rule** (`serialize.ts`, `rules.ts`). `keptAttributeValue` drops `fill`, `stroke`, `filter`, `mask`, `clip-path`, `cursor`, `marker`, `marker-start`, `marker-mid`, `marker-end` and `color-profile` on an HTML element when `needsCssReading` is true: the value holds `url(`, `src(`, `image(`, `image-set(` or `cross-fade(`, or it has a character outside letters, digits, `-`, `_`, `#`, `%`, `.`, `,`, `+`, parentheses and white space (so a quote, a backslash, `@` or `/` drops it, and so do CSS escapes and comments). It reports `attribute-dropped-by-policy` and the file stays `complete` (D32, D45). The check runs before any token claim, so a dropped attribute never takes a token. The name list equals the offline scan's `STYLED` list without `style`, so the union the todo asks for is that list.
 - **The fuzz excuse is gone.** `STYLED_ATTRIBUTE`, `isStyledAttributeOnHtml`, the filter argument and the unused `isExcused` parameter of `assertInert` are removed.
 - **Docs.** The plan table "Which code each place reports" has a new row, section 5.7 a new bullet, and the B9f record notes that the question is answered. The core README names the case.
 - **Tests.** Core: 19 new cases in `serialize.test.ts` (each of the 11 names, case and escapes, kept values, a comment or NUL inside `url`, two attributes with one loss, upper-case names, a shadow root, an `iframe` document, an SVG element, a resource handle). Harness: two rows in the `attribute names` topic of `hostile.test.ts`, whose minimum went from 4 to 6.
@@ -119,10 +119,9 @@ Plan section 5.7 and the "Which code each place reports" table; `packages/core/R
 
 ### Deviations and notes
 
-- **Only `url(` is dropped, as D45 says.** The scan also flags other fetching functions (`image-set(`, `src(`, `@import`) and unreadable CSS in these attributes, and the serializer keeps such values on an HTML element. The owner confirmed on 2026-12-06 to keep `url(` only and to widen the rule only if the 10,000-seed fuzz finds others.
+- **The rule is wider than D45's `url(`.** The first version dropped only `url(`, as D45 and the todo say. The 300-seed run then failed on seed 47: `filter="\"><script>1</script>"` on an `img` was kept and the scan reported CSS that cannot be read. The Opus review had predicted the class (`image-set(`, `src(`, `@import`, unterminated strings, `@charset`). The owner had said on 2026-12-06 to widen the rule if the fuzz found others, so `needsCssReading` replaced the `url(` test. It over-drops: any value with a quote, a backslash, `@`, `/` or a non-ASCII letter goes, though a browser ignores these attributes on an HTML element anyway. Plain values such as `red` and `blur(2px)` stay. The loss code is unchanged.
 - `FILL` and `Fill` are not lowercased by the serializer; a name outside lowercase letters is dropped earlier as `attribute-dropped` (content), as before.
-- A value with `url\(` (escaped parenthesis) is dropped too; this over-drops a value that is no CSS `url(` token, which is harmless.
-- A comment or NUL inside `url` (`u/**/rl(`, `u\0rl(`) does not make a `url(` in CSS, so those stay; the todo's last row says "dropped if the decoded text holds `url(`", and it does not.
+- A comment or a NUL inside `url` (`u/**/rl(`, `u\0rl(`) is dropped too, because `/` and U+FFFD (what `cleanText` writes for NUL) are outside the plain set.
 
 ### Reviews
 
@@ -132,7 +131,9 @@ Plan section 5.7 and the "Which code each place reports" table; `packages/core/R
 
 ### Fuzz runs
 
-FUZZ_PLACEHOLDER
+- Seed 47 fails with the `url(`-only rule and passes after the widening (replayed alone). A stale `packages/core/dist` made one replay fail until `pnpm --filter @packmein/core build` ran: the harness reads the built core.
+- Default 300 seeds, Chrome 158, run alone: 14 pass, 0 fail (released 194, refused 106; 16 files opened offline).
+- `HOSTILE_SEEDS=10000` by hand: 14 pass, 0 fail (released 6,337, refused 3,663; 1,011 released files with a frame, 251 with a shadow root; the same counts as the B9f record). The seven `FAILED seed` lines at the top of each run come from the run's own self-test, which feeds it active markup on purpose.
 
 ### Verification
 
