@@ -1,6 +1,17 @@
-/** Lone surrogates and NUL become U+FFFD, as a browser reads them. */
-export function cleanText(text: string): string {
-  return text.toWellFormed().replaceAll('\0', '\uFFFD')
+/** Every control character except tab, line feed and carriage return (so `\f`, `\v`, `\x7f`): the offline scan refuses these. */
+const REPLACED_CONTROL_CHARACTER = /(?![\t\n\r])\p{Cc}/gu
+
+export interface CleanedText {
+  text: string
+  /** True when a control character, NUL included, was replaced, so a loss can say so. */
+  hadControlCharacter: boolean
+}
+
+/** Lone surrogates and control characters become U+FFFD. Each is one code unit, so `value.length` limits still hold. */
+export function cleanText(text: string): CleanedText {
+  const wellFormed = text.toWellFormed()
+  const cleaned = wellFormed.replace(REPLACED_CONTROL_CHARACTER, '\uFFFD')
+  return { text: cleaned, hadControlCharacter: cleaned !== wellFormed }
 }
 
 const TEXT_ESCAPES: Record<string, string> = {

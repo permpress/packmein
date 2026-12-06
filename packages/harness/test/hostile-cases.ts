@@ -227,6 +227,7 @@ const FILE_TEXT: HostileCase[] = [
     items: inBody(el('div', { title: 'a\r\nb\0c\ud800' }, 'a\r\nb\rc\0d\udc00')),
     expect: 'released',
     by: 'escaping',
+    losses: ['control-character-replaced'],
     loaded: {
       expression: `JSON.stringify([document.querySelector('div').title, document.querySelector('div').textContent])`,
       // The serializer replaces NUL and lone surrogates with U+FFFD and keeps each carriage return.
@@ -324,6 +325,7 @@ function attributeCase(
   element: Piece,
   absent: RegExp[],
   losses = ['attribute-dropped'],
+  present?: string[],
 ): HostileCase {
   return {
     topic: 'attribute names',
@@ -333,11 +335,19 @@ function attributeCase(
     by: 'serializer',
     losses,
     absent,
+    ...(present ? { present } : {}),
   }
 }
 
 const SVG_LINK = 'http://www.w3.org/1999/xlink'
 const ATTRIBUTE_NAMES: HostileCase[] = [
+  attributeCase(
+    'attr-control-characters',
+    el('p', { title: 'a\fb\v', lang: 'e\x01', alt: '\x7f\x85' }, 'c\fd\0\x9f'),
+    [/(?![\t\n\r])\p{Cc}/u],
+    ['control-character-replaced'],
+    ['>c\uFFFDd\uFFFD\uFFFD<', 'title="a\uFFFDb\uFFFD"', 'lang="e\uFFFD"', 'alt="\uFFFD\uFFFD"'],
+  ),
   attributeCase(
     'attr-case',
     el('img', [

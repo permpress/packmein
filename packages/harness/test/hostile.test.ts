@@ -59,7 +59,7 @@ const MINIMUM_PER_TOPIC: Record<string, number> = {
   'page templates': 3,
   'text that changes in a file': 2,
   'foreign look-alikes': 5,
-  'attribute names': 6,
+  'attribute names': 7,
   'nested srcdoc frames': 4,
   'declarative shadow roots': 3,
   'form clobbering': 2,

@@ -49,6 +49,9 @@ export const LOSS_DROPS_CONTENT: Readonly<Record<LossCode, boolean>> = {
   'getters-unverified': false,
   // A repair keeps every text node in order. A retag that removes an `href` adds `reference-dropped`.
   'nesting-repaired': false,
+  // A control character in an attribute value or a text node became U+FFFD. It carries no visible
+  // text, and a browser replaces or ignores most of them, so the file stays complete.
+  'control-character-replaced': false,
   // The capture stopped waiting for the page to load or settle, so late content may be missing.
   // `navigate` in `@packmein/cdp` adds it when a wait ends at its limit with a usable page.
   'wait-timed-out': true,
