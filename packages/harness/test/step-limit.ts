@@ -4,7 +4,7 @@
 import { loadavg } from 'node:os'
 import { type ChromeSession, type InChromeOptions, openChromeSession } from '../src/in-chrome.ts'
 
-/** Below `BROWSER_TEST`'s 120 s, so that the step's message comes before the runner's. */
+/** Below `BROWSER_TEST`'s 120 s, so that a test's one slow step reports itself before the runner's timeout does. */
 export const STEP_LIMIT_MS = 100_000
 /** A session that lasts a whole file: 15 minutes, well over the 9 minutes one file took under a load average of 200. */
 export const FILE_SESSION_LIMIT_MS = 900_000

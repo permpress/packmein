@@ -119,6 +119,7 @@ I did not reproduce the stall with Chrome under load, because another agent's `m
 ### Open
 
 - A step that times out is abandoned, not cancelled. A page stuck in a loop keeps Chrome busy, so later steps of the same shared session fail at their own limit.
+- A step that times out leaves its Chrome running until the session's own limit (15 minutes for a shared session, 30 for `hostile.test.ts`), so the file ends within that limit, not at the step's.
 - Sessions that tests open with the default 60 s limit still fail with the browser's message ("the browser did not finish within 60000 ms") before the 100 s step message can appear. The message names no step.
 - `snapshot-text.test.ts` and some `evaluateInChrome` calls in `verify-browser.test.ts` have no step limit; they are bounded by the browser's session limit only.
 - A separate load failure in `c1a/ci-run2-loadfail.out`: `the page asked for more than the local origins: a connection that named no destination`. The sinkhole counts a connection when it arrives, so one still in its handshake when the session checks reads as refused. It needs its own todo.
