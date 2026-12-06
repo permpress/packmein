@@ -278,10 +278,10 @@ async function usingDefaultContext(client: CdpClient, site: Site): Promise<unkno
       `${path} loading in the default context`,
       waitForAsync(async () => {
         const { result } = await session.send<{ result: { value: string } }>('Runtime.evaluate', {
-          expression: 'document.readyState',
+          expression: 'document.readyState + " " + location.href',
           returnByValue: true,
         })
-        return result.value === 'complete' && site.hits(path) > 0
+        return result.value === `complete ${site.origins[0]}${path}`
       }),
     )
     await client.send('Target.closeTarget', { targetId })
@@ -329,10 +329,18 @@ test('a Chrome that ignores the setting fails the check with cookies-stored', BR
   }),
 )
 
+const POLL_MS = 50
+
+/** Polls until `condition` holds; stops by itself after `STEP_LIMIT_MS`, so a failed step leaves no timer running. */
 async function waitFor(condition: () => boolean): Promise<void> {
-  while (!condition()) await new Promise((done) => setTimeout(done, 50))
+  await waitForAsync(async () => condition())
 }
 
 async function waitForAsync(condition: () => Promise<boolean>): Promise<void> {
-  while (!(await condition())) await new Promise((done) => setTimeout(done, 50))
+  const stopAt = Date.now() + STEP_LIMIT_MS
+  // A page that is committing can reject an evaluation; that only means "not yet".
+  while (!(await condition().catch(() => false))) {
+    if (Date.now() > stopAt) throw new Error('the condition did not hold in time')
+    await new Promise((done) => setTimeout(done, POLL_MS))
+  }
 }

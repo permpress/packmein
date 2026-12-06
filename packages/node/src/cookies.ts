@@ -17,9 +17,9 @@ const STORAGE_DISABLED_DETAIL =
   'page storage, the Cache API and service workers are unavailable with cookies off, so the page may have rendered differently'
 
 // Chrome's own content setting for cookies (2 is "block"), written as the profile preference that
-// the settings page writes. Nothing else stopped a cookie from being sent and stored in Chrome 158:
+// the settings page writes. No protocol method or header trick stopped a cookie from being sent and stored in Chrome 158:
 // `Emulation.setDocumentCookieDisabled`, `Network.setCookieControls`, empty `Cookie` headers, `Fetch`
-// interception and storage-access denial all failed (docs/research/capture-engine/byte-retrieval.md, "Cookies off needs a launch preference").
+// interception and storage-access denial all failed (docs/research/capture-engine/byte-retrieval.md, "Cookies off needs a launch preference"); the settings page worked too, but it is private.
 // The settings page itself is private and may change, so do not retry those, and rely on the check
 // after the load (`requireNoStoredCookies`) to catch a Chrome that ignores this key.
 const COOKIES_OFF_PREFERENCES = Object.freeze({
@@ -46,9 +46,11 @@ const OFF: CookiePolicy = Object.freeze({
 export function requireCookiesShape(cookies: unknown): void {
   if (cookies === undefined || cookies === 'isolated' || cookies === 'off') return
   if (typeof cookies === 'object' && cookies !== null && !Array.isArray(cookies)) {
-    const { file, profile } = cookies as { file?: unknown; profile?: unknown }
-    const named = [file, profile].filter((path) => path !== undefined)
-    if (named.length === 1 && typeof named[0] === 'string' && named[0] !== '') return
+    // Exactly one key, so that no other option can ride along with a file or a profile.
+    const [key, ...others] = Object.keys(cookies)
+    const path =
+      key === 'file' || key === 'profile' ? (cookies as Record<string, unknown>)[key] : undefined
+    if (others.length === 0 && typeof path === 'string' && path !== '') return
   }
   throw new PackmeinError(
     'INVALID_INPUT',

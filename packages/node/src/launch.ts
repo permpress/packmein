@@ -300,8 +300,8 @@ function closeOnce(endGroup: () => Promise<void>, connection: PipeConnection, pr
 export async function launchChrome(options: LaunchChromeOptions = {}): Promise<LaunchedChrome> {
   requireValidOptions(options)
   const { launchMs = DEFAULT_LAUNCH_MS, noSandbox = false, maxMessageBytes } = options
-  requireSandboxableUser(noSandbox)
   const policy = cookiePolicy(options.cookies)
+  requireSandboxableUser(noSandbox)
   const path = await findChrome({ browser: options.browser })
   const version = await chromeVersion(path)
   requireSupportedVersion(path, version)

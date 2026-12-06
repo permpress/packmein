@@ -45,7 +45,7 @@ test('a combined value or a list is a type error and is refused when it runs', (
   assert.throws(
     // @ts-expect-error cookies takes one value
     () => cookiePolicy({ profile: '/p', off: true }),
-    { code: 'UNSUPPORTED_OPTION' },
+    { code: 'INVALID_INPUT' },
   )
   assert.throws(
     // @ts-expect-error a list of values is not a value
@@ -67,7 +67,16 @@ test('the shared policies cannot be changed by a caller', () => {
 })
 
 test('a path must be text, and a misspelt value is refused by the shape check', () => {
-  for (const cookies of ['OFF', 42, {}, { file: 5 }, { file: '' }, { file: 'a', profile: 'b' }]) {
+  for (const cookies of [
+    'OFF',
+    42,
+    {},
+    { file: 5 },
+    { file: '' },
+    { file: 'a', profile: 'b' },
+    { profile: '/p', off: true },
+    { file: 'a', profile: undefined },
+  ]) {
     assert.throws(() => requireCookiesShape(cookies), { code: 'INVALID_INPUT' }, String(cookies))
   }
 })

@@ -32,14 +32,14 @@ The promise is Chrome 158 (the version CI runs) and newer. `MIN_CHROME_MAJOR` ho
 
 ## Cookies
 
-`launchChrome({ cookies })` and `cookiePolicy(cookies)` cover two of the four values of the `cookies` option. A cookie file and a dedicated profile are `UNSUPPORTED_OPTION` here for now.
+`launchChrome({ cookies })` and `cookiePolicy(cookies)` cover two of the four values of the `cookies` option. A cookie file and a dedicated profile are `UNSUPPORTED_OPTION` here for now, and a value that holds more than one key is `INVALID_INPUT`.
 
 - `'isolated'` is the default. Each capture makes a browser context of its own (`createContext`, from `@packmein/cdp`). Chrome keeps that context's cookies in memory and drops them when the context is disposed, so a second capture starts with none, and two captures at once share none. Nothing is read from or written to a profile beyond Chrome's own temporary one.
 - `'off'` means Chrome sends no `Cookie` header and stores no cookie. That holds for every request and script, including workers, frames, redirects and beacons. Only a Chrome that packmein starts can run with cookies off. `launchChrome` writes the profile preference `profile.default_content_setting_values.cookies = 2` into `Default/Preferences` before Chrome starts, and it applies to every context of that browser. A supplied Chrome (`connectEndpoint`) refuses it with `UNSUPPORTED_OPTION`.
 
 `'off'` changes how some pages render. With cookies blocked, Chrome 158 throws `SecurityError` from `localStorage`, `sessionStorage` and the Cache API, fails IndexedDB, and registers no service worker. Some pages then render differently: in the E3 experiment BBC News showed 129 characters of main text instead of about 7,500. A capture reports the informational loss `storage-disabled` (`cookiePolicy('off').losses`) whether or not the page used storage, and the file stays `complete`.
 
-`cookiePolicy` returns what a capture needs: the `preferences` for the launcher, `expectsNoCookies`, and the `losses`. After the page has loaded, a capture with `expectsNoCookies` calls `requireNoStoredCookies(client, context)` from `@packmein/cdp`. Chrome's setting is private and may change in a release, so a cookie in the context fails the capture with a `CdpError` of kind `cookies-stored`, which names domains and never cookie names or values. `cookies-stored` is a plain failure with a reason, not a public error code. No protocol command stops cookies instead of this preference: the other eight methods that E3 tried all failed.
+`cookiePolicy` returns what a capture needs: the `preferences` for the launcher, `expectsNoCookies`, and the `losses`. After the page has loaded, a capture with `expectsNoCookies` calls `requireNoStoredCookies(client, context)` from `@packmein/cdp`. Chrome's setting is private and may change in a release, so a cookie in the context fails the capture with a `CdpError` of kind `cookies-stored`, which names domains and never cookie names or values. `cookies-stored` is a plain failure with a reason, not a public error code. No protocol command stops cookies instead of this preference: six other protocol and header methods that E3 tried all failed, and the settings page, which worked, is private.
 
 The check sees only cookies that exist when it runs. A cookie that Chrome sets and then deletes escapes it. `launchChrome` returns the policy it used as `cookies`, and a capture takes the check and the loss from there.
 
@@ -75,7 +75,7 @@ try {
 - Any path is accepted, because a hosted browser has its own. A page address (`/devtools/page/<id>`) connects but cannot create contexts.
 - A refused connection, a server that is not Chrome (its product must be `Chrome` or `HeadlessChrome`), a Chrome older than `MIN_CHROME_MAJOR`, and a browser that stays silent for `connectMs` (10,000 by default, covering the connection and `Browser.getVersion`) are `NO_BROWSER`.
 - `close()` closes the socket and nothing else. It waits 2 seconds for the server to answer the close. The built-in `WebSocket` cannot be destroyed, so a server that never answers leaves the socket open and the process running; a command line must exit on its own. It never sends `Browser.close`, and it does not remove the context: the caller disposes it first, and a connection that ends takes its `disposeOnDetach` contexts with it.
-- `cookies: 'off'` and `cookies: { profile }` are `UNSUPPORTED_OPTION` (`unsupportedForEndpoint` names them). A cookie file and `isolated` work. Whether `allowPrivateNetwork: false` can be honoured on a supplied Chrome is decided elsewhere (D36): it needs a proxy that the browser can reach.
+- `cookies: 'off'` and `cookies: { profile }` are `UNSUPPORTED_OPTION` (`unsupportedForEndpoint` names them). `isolated` works. A cookie file is refused for now, as it is by `launchChrome`. Whether `allowPrivateNetwork: false` can be honoured on a supplied Chrome is decided elsewhere (D36): it needs a proxy that the browser can reach.
 - A context isolates cookies and storage. It does not isolate CPU, memory, or the other tabs on that Chrome, and a capture can slow or disturb them.
 
 ### Message limit

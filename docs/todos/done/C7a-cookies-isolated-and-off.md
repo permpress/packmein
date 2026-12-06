@@ -136,10 +136,10 @@ make ci
 
 - Opus first round, two single-area reviews (production code, tests). Fixed: the policy returned by the launcher so a capture need not recompute it, frozen shared policies, a misspelt value accepted by `connectEndpoint`, a control that did not cover the frame, beacon, service worker and session storage, a 10 s poll in the page wait, a beacon race, the default-context case with no control and a race, and a favicon that broke a count. Not fixed: the cookie file on disk (above) and the end-to-end capture rows (C9b).
 - Readability: a fresh subagent given only the diff and the skill. Fixed in its own commit: plan IDs in comments, a wrong error code in a doc comment, a parameter that took more than it used, shadowed and unclear test names. Left: the `REASONS` lookup in `unsupported.ts`.
-- Opus second round: see the pull request.
+- Opus second round, independent: `connectEndpoint` silently dropped a cookie file (now `UNSUPPORTED_OPTION`, as in `launchChrome`); the shape check let `{ profile, off }` through (now exactly one key); a bad value was masked by the sandbox check; the default-context test could pass before the page committed and its poll loops never stopped; two wrong statements about E3. All fixed. Left: the `writeFile` mock covers the whole process while it runs (safe today).
 - Prose: drafted with the writing guidelines. An independent fresh subagent ran `writing-review`; its fixes (shorter sentences, one term for each thing, a next step in two error messages, one copy of the limit of the check) are in the last commit. Its advice to split the long rows of `layout.md` is left to the owner.
 
 ### Open
 
 - Not tested: HTTPS, HTTP/2, partitioned cookies, third-party blocking differences, other Chrome versions, and Bun for the real-Chrome file (it runs on Node, as the other browser tests do).
-- `make ci`: see the pull request. The GitHub `code` job, with Bun, is the gate.
+- `make ci`: not run locally. The GitHub `code` job (the full `make ci` with Bun) is the gate; the pull request says what it showed. `pnpm run check-code` passed before every push, and each new test file passed on Node on its own (`node-cookies.test.ts` 11 of 11, `cookies`, `launch`, `endpoint` and `cookie-check` unit files); `cookies.test.ts` and `launch.test.ts` also passed on Bun.
