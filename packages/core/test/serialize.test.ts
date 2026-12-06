@@ -247,11 +247,64 @@ test('a presentation url() on an SVG element is dropped with the element, not by
   assert.deepEqual(lossCodes(result), ['element-dropped'])
 })
 
-test('a resource handle in a presentation attribute is a dropped reference', () => {
-  const context = contextFor(loadedResource('r1', 'image/png'))
-  const result = serializePage([h('ruby', { fill: { resource: 'r1' } }, 'x')], { context })
-  assert.ok(!result.html.includes('fill'))
+const handleContext = () => contextFor(loadedResource('r1', 'image/png'))
+
+for (const name of PRESENTATION_NAMES) {
+  test(`a resource handle in ${name} on an HTML element goes by policy, with no token`, () => {
+    const result = serializePage([h('ruby', { [name]: { resource: 'r1' }, id: 'k' }, 'x')], {
+      context: handleContext(),
+    })
+    assert.equal(bodyHtml(result), '<ruby id="k">x</ruby>')
+    assert.deepEqual(result.losses, droppedByPolicy(`${name} (1)`))
+    assert.deepEqual(result.uses, [])
+  })
+}
+
+test('two dropped handles make one policy loss that names both, with no token', () => {
+  const page = h('ruby', { fill: { resource: 'r1' }, stroke: { resource: 'r1' } }, 'x')
+  const result = serializePage([page], { context: handleContext() })
+  assert.deepEqual(result.losses, droppedByPolicy('fill (1), stroke (1)'))
+  assert.deepEqual(result.uses, [])
+})
+
+test('a dropped handle does not take the token that a kept handle after it gets', () => {
+  const page = h('img', { fill: { resource: 'r1' }, src: { resource: 'r1' } })
+  const result = serializePage([page], { context: handleContext() })
+  assert.equal(bodyHtml(result), '<img src="data:image/png;base64,tok00000000">')
+  assert.deepEqual(result.losses, droppedByPolicy('fill (1)'))
+  assert.equal(result.uses.length, 1)
+})
+
+test('a handle in src or href is still a dropped reference', () => {
+  const unloaded = contextFor()
+  const result = serializePage([h('a', { href: { resource: 'zz' } }, 'x')], { context: unloaded })
   assert.deepEqual(lossCodes(result), ['reference-dropped'])
+})
+
+test('a handle in an upper-case presentation name is a malformed name and goes as content', () => {
+  const result = serializePage([h('ruby', { FILL: { resource: 'r1' } }, 'x')], {
+    context: handleContext(),
+  })
+  assert.deepEqual(lossCodes(result), ['attribute-dropped'])
+})
+
+test('a handle in a presentation attribute goes by policy in a shadow root and a frame', () => {
+  const handle = { resource: 'r1' }
+  const shadow = serializePage([withShadow(h('div', {}), [h('ruby', { fill: handle }, 'x')])], {
+    context: handleContext(),
+  })
+  assert.deepEqual(shadow.losses, droppedByPolicy('fill (1)'))
+  const context = withFrames(handleContext(), [frameInput(1, [h('ruby', { stroke: handle }, 'x')])])
+  const frame = serializePage([iframeOf(1)], { context })
+  assert.deepEqual(frame.losses, droppedByPolicy('stroke (1)'))
+  assert.deepEqual(frame.uses, [])
+})
+
+test('a handle in a presentation attribute on an SVG element goes with the element', () => {
+  const result = serializePage([h('svg', { fill: { resource: 'r1' } }, 'a')], {
+    context: handleContext(),
+  })
+  assert.deepEqual(lossCodes(result), ['element-dropped'])
 })
 
 test('an attribute in another namespace goes', () => {
