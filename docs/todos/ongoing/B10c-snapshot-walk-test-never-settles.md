@@ -3,11 +3,11 @@
 | Field | Value |
 |---|---|
 | ID | `B10c` |
-| Status | `ready` |
+| Status | `ongoing` |
 | Plan | [packmein v1](../../plans/packmein-v1.md), section 9.2 (follow-up to row 10) |
 | Depends on | B10 |
 | ADRs | None |
-| Branch | `test/b10c-snapshot-walk-settles` |
+| Branch | `fix/b10c-snapshot-test-settles` |
 | PR title | `test(harness): fail snapshot-walk tests that never settle, with a message` |
 | Size | S (under 200 changed lines) |
 | PR | — |
