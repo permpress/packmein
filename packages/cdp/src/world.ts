@@ -1,7 +1,7 @@
 import { INJECTED_SCRIPT, INSTALL_SCRIPT } from '@packmein/browser'
 import { PackmeinError } from '@packmein/core'
 import { CdpError, type CdpSession } from './client.ts'
-import { evaluateInContext, HOOK_MISSING_MARK } from './walk-read.ts'
+import { evaluateInContext } from './walk-read.ts'
 
 /** The three names that a capture keeps from the page, each new for every capture. */
 export interface CaptureNames {
@@ -12,6 +12,9 @@ export interface CaptureNames {
   /** The property that holds the walk's text between reads. */
   holder: string
 }
+
+/** The text in a script error that says the hook was not there; the driver turns it into `hook-missing`. */
+export const HOOK_MISSING_MARK = 'packmein-hook-missing'
 
 const NAME_BYTES = 16
 
@@ -53,14 +56,16 @@ export const walkSource = (hook: string, optionsJson: string): string =>
   })()`
 
 /**
- * The context of the named isolated world in the page's main frame, whose document must be the one with `loaderId`. Chrome gives the same name in
- * the same frame the same world, so for a document that the early script ran in this is the world
- * that holds the hook. The number belongs to the document that is on show now.
+ * Asks Chrome for the named isolated world of the page's main frame, which Chrome makes when none
+ * of that name exists and otherwise answers with the one that exists. For a document that the
+ * early script ran in, that is the world that holds the hook.
+ * With a `loaderId`, the document on show must be the one with that loader, and the number
+ * belongs to it; without one, nothing is checked.
  */
-export async function isolatedWorldOf(
+export async function createOrFindIsolatedWorld(
   session: CdpSession,
   worldName: string,
-  loaderId: string,
+  loaderId: string | undefined,
   signal?: AbortSignal,
 ): Promise<number> {
   const frameId = await mainFrameOnShow(session, loaderId, signal)
@@ -81,7 +86,7 @@ export async function isolatedWorldOf(
 /** The main frame's id, or `NAVIGATION` when the document on show is not the one with `loaderId`. */
 async function mainFrameOnShow(
   session: CdpSession,
-  loaderId: string,
+  loaderId: string | undefined,
   signal: AbortSignal | undefined,
 ): Promise<string> {
   const { frameTree } = await session.send<{
@@ -91,7 +96,7 @@ async function mainFrameOnShow(
   if (typeof id !== 'string' || typeof onShow !== 'string') {
     throw new CdpError('protocol', 'Page.getFrameTree answered without a main frame')
   }
-  if (onShow !== loaderId) {
+  if (loaderId !== undefined && onShow !== loaderId) {
     throw new PackmeinError('NAVIGATION', 'the page navigated away before it was copied')
   }
   return id

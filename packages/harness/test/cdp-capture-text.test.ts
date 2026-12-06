@@ -14,6 +14,7 @@ import {
   packTopFrame,
   prepareTopFrame,
   SLICE_CHARS,
+  TEXT_START,
   walkTopFrame,
 } from '@packmein/cdp'
 import type { CaptureRecord, Report, Sink, TreeDocument } from '@packmein/core'
@@ -26,7 +27,7 @@ import { BROWSER_TEST } from './offline-helpers.ts'
 import { inPool, type ServedPages, servePages, treeOfRecords } from './snapshot-helpers.ts'
 import { ATTACKS, pageHtml } from './snapshot-pages.ts'
 import { withinLimit } from './step-limit.ts'
-import { assertScoresLikeHandWritten, readLiveMeasures } from './text-scores.ts'
+import { assertScoresLikeSavedTextFixture, readLiveMeasures } from './text-scores.ts'
 
 const SLOW_BROWSER_TEST = { ...BROWSER_TEST, timeout: 300_000 }
 const STEP_LIMIT_MS = 100_000
@@ -145,7 +146,7 @@ async function assertTextFixtureScoresLikeSavedFile(report: Report, bytes: Buffe
   const path = join(folder, 'text.html')
   await writeFile(path, bytes)
   assert.deepEqual(await checkOffline(path), [])
-  await assertScoresLikeHandWritten(path, await readLiveMeasures(url, served().origins))
+  await assertScoresLikeSavedTextFixture(path, await readLiveMeasures(url, served().origins))
   const expected = (await loadManifest('text')).routes.chrome
   assert.equal(report.url, url)
   assert.equal(report.finalUrl, url)
@@ -165,7 +166,7 @@ function watchSession(tab: Tab, onKeep: () => void) {
   session.send = ((method, params, options) => {
     seen.push(method)
     const { expression = '' } = (params ?? {}) as { expression?: string }
-    if (expression.includes("'the result is not text'")) onKeep()
+    if (expression.includes(TEXT_START)) onKeep()
     return original(method, params, options)
   }) as typeof session.send
   return seen
@@ -368,7 +369,7 @@ test(
           await assert.rejects(limited('walking', walkTopFrame(session, prepared, navigation)), {
             code: 'NAVIGATION',
             // Chrome may answer the walk's command with a lost context before the crash event arrives.
-            message: /crashed|gone before it was copied|lost/,
+            message: /crashed|context was gone|lost/,
           })
         } finally {
           await prepared.release()

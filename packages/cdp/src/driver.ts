@@ -16,12 +16,13 @@ import { CdpError, type CdpSession } from './client.ts'
 import { type CaptureTab, navigate } from './navigate.ts'
 import { chromeVerifier } from './verifier.ts'
 import { resolveTimeouts, type Timeouts } from './wait.ts'
-import { readWalk } from './walk-read.ts'
+import { printable, readJson } from './walk-read.ts'
 import {
   type CaptureNames,
+  createOrFindIsolatedWorld,
+  HOOK_MISSING_MARK,
   installInto,
   installSource,
-  isolatedWorldOf,
   newCaptureNames,
   walkSource,
 } from './world.ts'
@@ -115,7 +116,8 @@ function watchForCrash(session: CdpSession) {
   return { signal: crashed.signal, stop }
 }
 
-interface WalkAnswer {
+/** What the walk read in the top frame. */
+export interface TopFrameWalk {
   url: string
   records: CaptureRecord[]
   losses: Loss[]
@@ -123,13 +125,9 @@ interface WalkAnswer {
   flags: ReportFlag[]
 }
 
-/** Chrome's words and the page's go into a message only cut and printable. */
-const printable = (value: unknown): string =>
-  (typeof value === 'string' ? value : 'no message').slice(0, 200).replace(/[^\x20-\x7e]/g, '?')
-
 /** The answer is the bundle's own, but it crossed the protocol: check its shape, not its contents. */
-function walkAnswer(value: unknown): WalkAnswer {
-  const answer = (value ?? {}) as Partial<Record<keyof WalkAnswer | 'failure', unknown>>
+function checkedWalk(value: unknown): TopFrameWalk {
+  const answer = (value ?? {}) as Partial<Record<keyof TopFrameWalk | 'failure', unknown>>
   const { failure } = answer
   if (typeof failure === 'object' && failure !== null) {
     const { code, message } = failure as { code?: unknown; message?: unknown }
@@ -152,12 +150,19 @@ function walkAnswer(value: unknown): WalkAnswer {
       'the walk did not read through the hook of the isolated world',
     )
   }
-  return { url, records, losses, getters, flags } as WalkAnswer
+  return { url, records, losses, getters, flags } as TopFrameWalk
 }
 
 /** A page that is lost or silent during the copy is a navigation failure with a reason. */
 function namedFailure(error: unknown): unknown {
   if (!(error instanceof CdpError)) return error
+  if (error.kind === 'protocol' && error.message.includes(HOOK_MISSING_MARK)) {
+    return new CdpError(
+      'hook-missing',
+      'the install script left no frozen hook in the isolated world, so nothing was copied',
+      { cause: error },
+    )
+  }
   if (error.kind === 'detached') {
     return new PackmeinError('NAVIGATION', 'the page was lost while it was copied', {
       cause: error,
@@ -175,11 +180,12 @@ export interface WalkOptions extends Pick<TopFrameOptions, 'limits' | 'signal'> 
   /** `performance.now()` by which the copy must be done; `TIMEOUT_NO_SNAPSHOT` after it. */
   deadlineAt?: number | undefined
   /**
-   * The document was loaded before the early script was registered, so the install script runs in
-   * the world now. Chrome's own isolated world keeps its own copies of the DOM, so the getters are
-   * still clean. Without it, a document that the script did not reach is `hook-missing`.
+   * Runs the install script in the world before the walk, for a document that was loaded before
+   * the early script was registered. Chrome's own isolated world keeps its own copies of the DOM,
+   * so the getters are still clean. Without it, a document that the script did not reach is
+   * `hook-missing`.
    */
-  loadedDocument?: boolean | undefined
+  installNow?: boolean | undefined
 }
 
 /**
@@ -194,7 +200,7 @@ export async function walkTopFrame(
   prepared: PreparedTopFrame,
   expected: { loaderId: string },
   options: WalkOptions = {},
-): Promise<WalkAnswer> {
+): Promise<TopFrameWalk> {
   const { names } = prepared
   const crash = watchForCrash(session)
   const deadline =
@@ -212,13 +218,18 @@ export async function walkTopFrame(
   try {
     // Only a session that listens for it is told that its page crashed.
     await session.send('Inspector.enable', undefined, { signal })
-    const contextId = await isolatedWorldOf(session, names.world, expected.loaderId, signal)
-    if (options.loadedDocument) await installInto(session, contextId, names.hook, signal)
+    const contextId = await createOrFindIsolatedWorld(
+      session,
+      names.world,
+      expected.loaderId,
+      signal,
+    )
+    if (options.installNow) await installInto(session, contextId, names.hook, signal)
     const walkOptions = JSON.stringify(
       options.limits === undefined ? {} : { limits: options.limits },
     )
-    const answer = walkAnswer(
-      await readWalk(session, contextId, walkSource(names.hook, walkOptions), {
+    const answer = checkedWalk(
+      await readJson(session, contextId, walkSource(names.hook, walkOptions), {
         holder: names.holder,
         signal,
         timeoutMs,
@@ -293,8 +304,11 @@ export async function captureTopFrame(
   }
 }
 
-/** `pack` reports a verifier that threw as `UNSAFE_OUTPUT`; the verifier's own refusal of the input is the caller's to see. */
-function verifierRefusal(error: unknown): PackmeinError | undefined {
+/**
+ * `pack` wraps any verifier error in `UNSAFE_OUTPUT`. A skeleton that the verifier refused as too
+ * large is a problem with the caller's input, so the inner `INVALID_INPUT` is rethrown.
+ */
+function unwrapVerifierRefusal(error: unknown): PackmeinError | undefined {
   const cause = error instanceof PackmeinError ? error.cause : undefined
   return cause instanceof PackmeinError && cause.code === 'INVALID_INPUT' ? cause : undefined
 }
@@ -344,7 +358,7 @@ export async function packTopFrame(
       },
     })
   } catch (error) {
-    throw verifierRefusal(error) ?? error
+    throw unwrapVerifierRefusal(error) ?? error
   } finally {
     await capture?.release()
     await verifier.close().catch(() => {})

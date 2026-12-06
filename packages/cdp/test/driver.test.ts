@@ -8,7 +8,7 @@ import {
   walkTopFrame,
 } from '../src/driver.ts'
 import type { CaptureTab } from '../src/navigate.ts'
-import { readText } from '../src/walk-read.ts'
+import { readText, TEXT_END, TEXT_START } from '../src/walk-read.ts'
 import { newCaptureNames, walkSource } from '../src/world.ts'
 import { contextGone, type VmSession, vmSession } from './vm-session.ts'
 
@@ -25,7 +25,7 @@ const LOADER = 'loader-1'
 const EXPECTED = { loaderId: LOADER }
 
 const isInstall = (expression: string) => expression.startsWith('((PACKMEIN_MODE')
-const isKeep = (expression: string) => expression.includes("'the result is not text'")
+const isKeep = (expression: string) => expression.includes(TEXT_START)
 
 /** What a page's world answers to the setup commands of a walk. */
 const SETUP_ANSWERS = {
@@ -45,8 +45,8 @@ function pageWith(walk: unknown = WALK, extra: Parameters<typeof vmSession>[1] =
       if (isInstall(expression)) return 'undefined'
       if (!isKeep(expression)) return expression
       const text = JSON.stringify(JSON.stringify(walk))
-      const start = expression.indexOf('const text = ') + 'const text = '.length
-      const end = expression.indexOf(';\n    if (typeof text')
+      const start = expression.indexOf(TEXT_START)
+      const end = expression.lastIndexOf(TEXT_END) + TEXT_END.length
       return `${expression.slice(0, start)}${text}${expression.slice(end)}`
     },
   })
@@ -117,7 +117,7 @@ test('the walk expression refuses a missing, writable, configurable, listed or u
     // With the hook accepted, the bundle then fails in a context that has no DOM: the failure is the walk's.
     const reading = readText(session, 3, walkSource(hook, '{}'), { holder: 'pm_holder' })
     if (isAccepted) assert.match(await reading, /"failure"/, name)
-    else await assert.rejects(reading, { kind: 'hook-missing' }, name)
+    else await assert.rejects(reading, { message: /packmein-hook-missing/ }, name)
   }
 })
 
@@ -252,11 +252,11 @@ test('an answer that is not a walk is a protocol failure', async () => {
 })
 
 test('a document loaded before the early script gets the install script in its world, and only then', async () => {
-  for (const loadedDocument of [true, false]) {
+  for (const installNow of [true, false]) {
     const { page, prepared } = pageWith()
-    await walkTopFrame(page.session, prepared, EXPECTED, { loadedDocument })
+    await walkTopFrame(page.session, prepared, EXPECTED, { installNow })
     const installs = page.expressions.filter(isInstall)
-    assert.equal(installs.length, loadedDocument ? 1 : 0)
+    assert.equal(installs.length, installNow ? 1 : 0)
   }
 })
 

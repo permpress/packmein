@@ -28,7 +28,7 @@ import {
   failedScores,
 } from '../src/thresholds.ts'
 
-/** Every measure of the harness, for the file at `path` against the live page at `url`. */
+/** Every measure of the harness, for the file at `path` against the live measures `live`. */
 async function scoresOf(path: string, live: LiveMeasures) {
   const [text, resources, boxes, pixels, state] = await Promise.all([
     readSavedText(path),
@@ -61,7 +61,10 @@ export async function readLiveMeasures(url: string, origins: readonly string[]) 
 }
 
 /** Fails unless `path` passes every threshold and scores exactly what the hand-written `text/saved.html` scores. */
-export async function assertScoresLikeHandWritten(path: string, live: LiveMeasures): Promise<void> {
+export async function assertScoresLikeSavedTextFixture(
+  path: string,
+  live: LiveMeasures,
+): Promise<void> {
   const made = await scoresOf(path, live)
   const handWritten = await scoresOf(join(FIXTURES_ROOT, 'text', 'saved.html'), live)
   assert.deepEqual(failedScores(made.text, FIXTURE_THRESHOLDS), [])

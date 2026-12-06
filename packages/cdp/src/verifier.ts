@@ -1,8 +1,9 @@
 import { parseTree, verifyWith } from '@packmein/browser'
 import { PackmeinError, type TreeDocument, type Verifier } from '@packmein/core'
-import { type CdpClient, CdpError } from './client.ts'
+import type { CdpClient } from './client.ts'
 import { type CaptureContext, createContext, openPage } from './context.ts'
-import { readWalk } from './walk-read.ts'
+import { readJson } from './walk-read.ts'
+import { createOrFindIsolatedWorld } from './world.ts'
 
 /**
  * The longest message, in UTF-8 bytes, that is sent to Chrome in one message. Research E8 found
@@ -64,20 +65,8 @@ export function chromeVerifier(
     try {
       const { session } = await openPage(client, context, { signal })
       await session.send('Emulation.setScriptExecutionDisabled', { value: true }, { signal })
-      const { frameTree } = await session.send<{ frameTree: { frame: { id: string } } }>(
-        'Page.getFrameTree',
-        undefined,
-        { signal },
-      )
-      const made = await session.send<{ executionContextId?: unknown }>(
-        'Page.createIsolatedWorld',
-        { frameId: frameTree.frame.id, worldName: WORLD_NAME },
-        { signal },
-      )
-      if (typeof made?.executionContextId !== 'number') {
-        throw new CdpError('protocol', 'Page.createIsolatedWorld answered without a context')
-      }
-      return { context, contextId: made.executionContextId, sessionId: session.sessionId }
+      const contextId = await createOrFindIsolatedWorld(session, WORLD_NAME, undefined, signal)
+      return { context, contextId, sessionId: session.sessionId }
     } catch (error) {
       await context.dispose().catch(() => {})
       throw error
@@ -99,7 +88,7 @@ export function chromeVerifier(
     opening ??= openVerifierPage()
     const { contextId, sessionId } = await opening
     // `matchTrees` throws on a tree of the wrong shape, so a page cannot turn this cast into a pass.
-    return (await readWalk(client.session(sessionId), contextId, expression, {
+    return (await readJson(client.session(sessionId), contextId, expression, {
       holder: HOLDER,
       signal,
     })) as TreeDocument

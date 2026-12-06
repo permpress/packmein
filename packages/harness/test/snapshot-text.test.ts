@@ -18,7 +18,7 @@ import {
   randomHookName,
   runExpression,
 } from './snapshot-helpers.ts'
-import { assertScoresLikeHandWritten, readLiveMeasures } from './text-scores.ts'
+import { assertScoresLikeSavedTextFixture, readLiveMeasures } from './text-scores.ts'
 
 const SLOW_BROWSER_TEST = { ...BROWSER_TEST, timeout: 300_000 }
 const WORLD = 'packmein-walker'
@@ -48,7 +48,7 @@ test(
       await writeFile(path, bytesOf(result))
       assert.deepEqual(await checkOffline(path), [])
 
-      await assertScoresLikeHandWritten(path, await readLiveMeasures(url, server.origins))
+      await assertScoresLikeSavedTextFixture(path, await readLiveMeasures(url, server.origins))
 
       const expected = (await loadManifest('text')).routes.page
       assert.equal(result.report.status, 'complete')

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { CdpError } from '../src/client.ts'
-import { readText, readWalk, SLICE_CHARS } from '../src/walk-read.ts'
+import { readJson, readText, SLICE_CHARS } from '../src/walk-read.ts'
 import { contextGone, vmSession } from './vm-session.ts'
 
 const HOLDER = 'pm_holder'
@@ -65,7 +65,7 @@ test('a context that a navigation destroyed is NAVIGATION, not a protocol failur
   const { session } = vmSession({}, { failOn: () => contextGone() })
   await assert.rejects(readText(session, 1, textOf('x'), { holder: HOLDER }), {
     code: 'NAVIGATION',
-    message: /gone before it was copied/,
+    message: /context was gone/,
   })
 })
 
@@ -123,17 +123,17 @@ test('an aborted signal stops the read', async () => {
   })
 })
 
-test('readWalk parses the text, and text that is not JSON is a protocol failure', async () => {
+test('readJson parses the text, and text that is not JSON is a protocol failure', async () => {
   const { session } = vmSession()
   const walk = { records: [{ kind: 'frame', url: 'https://a.test/' }], note: 'é😀\u0000' }
   assert.deepEqual(
-    await readWalk(session, 1, `JSON.stringify(${JSON.stringify(walk)})`, {
+    await readJson(session, 1, `JSON.stringify(${JSON.stringify(walk)})`, {
       holder: HOLDER,
       sliceChars: 7,
     }),
     walk,
   )
-  await assert.rejects(readWalk(session, 1, textOf('not json'), { holder: HOLDER }), {
+  await assert.rejects(readJson(session, 1, textOf('not json'), { holder: HOLDER }), {
     kind: 'protocol',
   })
 })
@@ -150,16 +150,6 @@ test('a result over the most that the host reads is refused before any slice is 
     false,
   )
   assert.equal(expressions.length, 2)
-})
-
-test('a script error that names the missing hook is hook-missing', async () => {
-  const { session } = vmSession()
-  await assert.rejects(
-    readText(session, 1, "(() => { throw new Error('packmein-hook-missing') })()", {
-      holder: HOLDER,
-    }),
-    { kind: 'hook-missing' },
-  )
 })
 
 test('an error reply that is not about a lost context is not called a navigation', async () => {

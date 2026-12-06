@@ -20,6 +20,7 @@ export {
   prepareTopFrame,
   type TopFrameCapture,
   type TopFrameOptions,
+  type TopFrameWalk,
   walkTopFrame,
 } from './driver.ts'
 export {
@@ -81,4 +82,4 @@ export {
   waitDeadline,
   waitForPage,
 } from './wait.ts'
-export { readText, readWalk, SLICE_CHARS } from './walk-read.ts'
+export { readJson, readText, SLICE_CHARS, TEXT_END, TEXT_START } from './walk-read.ts'

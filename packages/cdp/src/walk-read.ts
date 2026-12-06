@@ -14,8 +14,6 @@ const MIN_SLICE_CHARS = 2
  * about 512 Mi characters. A page is refused above this rather than failing with a bare RangeError.
  */
 export const MAX_READ_CHARS = 128 * 1024 * 1024
-/** The text in a script error that says the hook was not there; `evaluateInContext` turns it into `hook-missing`. */
-export const HOOK_MISSING_MARK = 'packmein-hook-missing'
 /** Releasing the held text must not wait long: the context may already be gone. */
 const RELEASE_TIMEOUT_MS = 2_000
 
@@ -39,7 +37,8 @@ interface Evaluated<Value> {
 const CONTEXT_LOST = /context|navigated or closed/i
 
 /** A script error or a lost context, as Chrome words it, never trusted as a whole message. */
-const quoted = (value: unknown): string =>
+/** Chrome's words and the page's go into a message cut and printable, so that they cannot flood or garble it. */
+export const printable = (value: unknown): string =>
   (typeof value === 'string' ? value : 'no message').slice(0, 200).replace(/[^\x20-\x7e]/g, '?')
 
 /** Runs `expression` in one execution context and returns its value, which must be JSON. */
@@ -61,7 +60,7 @@ export async function evaluateInContext<Value>(
       // Chrome's reply for a context that a navigation destroyed.
       throw new PackmeinError(
         'NAVIGATION',
-        `the page's document was gone before it was copied: ${quoted(error.message)}`,
+        `the context was gone before the read finished: ${printable(error.message)}`,
         { cause: error },
       )
     }
@@ -70,21 +69,19 @@ export async function evaluateInContext<Value>(
   const { exceptionDetails, result } = answer ?? {}
   if (exceptionDetails !== undefined) {
     const text = exceptionDetails.exception?.description ?? exceptionDetails.text
-    if (typeof text === 'string' && text.includes(HOOK_MISSING_MARK)) {
-      throw new CdpError(
-        'hook-missing',
-        'the install script left no frozen hook in the isolated world, so nothing was copied',
-      )
-    }
-    throw new CdpError('protocol', `the walk threw in the page: ${quoted(text)}`)
+    throw new CdpError('protocol', `the script threw in the page: ${printable(text)}`)
   }
   return result?.value as Value
 }
 
+/** Around the expression in the kept-text script, so that a test can swap the page's answer without parsing the script. */
+export const TEXT_START = '/*text:*/'
+export const TEXT_END = '/*:text*/'
+
 /** The text is kept in the context, not sent: only its length comes back. */
 const keepExpression = (holder: string, textExpression: string): string =>
   `(() => {
-    const text = ${textExpression};
+    const text = ${TEXT_START}${textExpression}${TEXT_END};
     if (typeof text !== 'string') throw new TypeError('the result is not text');
     Object.defineProperty(globalThis, ${JSON.stringify(holder)}, { value: text, configurable: true });
     return text.length;
@@ -158,7 +155,8 @@ export async function readText(
       )
     }
     const pieces: string[] = []
-    for (let start = 0; start < total; ) {
+    let start = 0
+    while (start < total) {
       const answer = await evaluateInContext<unknown>(
         session,
         contextId,
@@ -179,7 +177,7 @@ export async function readText(
 }
 
 /** `readText` of a JSON text, parsed. The page's data is untrusted: the caller checks what it holds. */
-export async function readWalk(
+export async function readJson(
   session: CdpSession,
   contextId: number,
   jsonExpression: string,
@@ -189,6 +187,6 @@ export async function readWalk(
   try {
     return JSON.parse(text)
   } catch (cause) {
-    throw new CdpError('protocol', 'the page returned a result that is not JSON', { cause })
+    throw new CdpError('protocol', 'the page returned text that is not JSON', { cause })
   }
 }
