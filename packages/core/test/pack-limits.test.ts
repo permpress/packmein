@@ -404,7 +404,9 @@ test('a caller can raise limits.resourceBytes above the default', async () => {
   )
 })
 
-test('a caller who sets only limits.resourceBytes still gets the default for totalBytes', async () => {
+test('a caller who sets only limits.resourceBytes still gets the default for totalBytes', {
+  timeout: 30_000,
+}, async () => {
   const { items, spool } = sizedResource(DEFAULT_TOTAL_BYTES + 1)
   const limits = { resourceBytes: DEFAULT_TOTAL_BYTES + 1 }
   const result = await rejectionOf(items(), { spool, options: { limits } })

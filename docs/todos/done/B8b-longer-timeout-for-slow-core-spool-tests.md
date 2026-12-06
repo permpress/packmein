@@ -94,7 +94,9 @@ None.
 
 ### What was built
 
-- The three tests now take `{ timeout: 30_000 }` as the options argument of `test(...)`: `a caller can raise limits.totalBytes above the default` (`pack-limits.test.ts`), `200 MiB in 800 pieces matches node:crypto` (`sha256.test.ts`) and the 800-chunk `limits.resourceBytes` test (`pack.test.ts`). Biome splits the long title line in `pack.test.ts` over three lines. No assertion or limit changed.
+- Four tests now take `{ timeout: 30_000 }` as the options argument of `test(...)`: `a caller can raise limits.totalBytes above the default` (`pack-limits.test.ts`), `200 MiB in 800 pieces matches node:crypto` (`sha256.test.ts`) and the 800-chunk `limits.resourceBytes` test (`pack.test.ts`). Biome splits the long title line in `pack.test.ts` over three lines. No assertion or limit changed.
+
+- **A fourth test.** The Opus review found that `a caller who sets only limits.resourceBytes still gets the default for totalBytes` (`pack-limits.test.ts`) hashes the same 200 MiB before it is refused, and it timed out at 5 s in the loaded Bun run. It carries the same timeout. The todo named three; this is a deviation.
 
 ### Which form, and the proof
 
@@ -111,4 +113,4 @@ None.
 
 ### Open
 
-- The grep for other slow core tests found 25 MiB cases in `pack-limits.test.ts` (around 1 to 2 s unloaded). They are not in D135's list, so they were left alone. If GitHub's Bun run times out on them, they need the same option.
+- The grep for other slow core tests found 25 MiB cases in `pack-limits.test.ts` (around 1 to 2 s unloaded). They were left alone. If GitHub's Bun run times out on them, they need the same option.
