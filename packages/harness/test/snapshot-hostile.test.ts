@@ -186,6 +186,8 @@ test(
         const { walked, truth } = await read(index, 'late')
         const detail = walked.losses.find((loss) => loss.code === 'getters-replaced')?.detail ?? ''
         const problems: string[] = []
+        if (!walked.losses.some((loss) => loss.code === 'getters-unverified'))
+          problems.push('no getters-unverified loss')
         if (expected === 'unflagged' || expected === 'frame-unavailable') {
           if (walked.getters !== 'late-unflagged') problems.push(`getters is ${walked.getters}`)
           if (detail !== '') problems.push(`flagged: ${detail}`)
@@ -248,7 +250,10 @@ test(
       const clean = (await reportOf('clean.html')).report
       assert.equal(clean.status, 'complete')
       assert.equal(clean.getters, 'late-unflagged')
-      assert.deepEqual(clean.losses, [])
+      assert.deepEqual(
+        clean.losses.map((loss) => loss.code),
+        ['getters-unverified'],
+      )
       assert.equal('flags' in clean, false)
 
       const flagged = (await reportOf('wrapped.html')).report
@@ -256,7 +261,7 @@ test(
       assert.equal(flagged.getters, 'late-flagged')
       assert.deepEqual(
         flagged.losses.map((loss) => loss.code),
-        ['getters-replaced'],
+        ['getters-replaced', 'getters-unverified'],
       )
     } finally {
       await own.close()
@@ -280,6 +285,10 @@ test(
       try {
         const walked = (await session.evaluate(walkExpression(randomHookName()))) as WalkResult
         assert.equal(walked.getters, 'late-unflagged', JSON.stringify(walked.losses))
+        assert.deepEqual(
+          walked.losses.map((loss) => loss.code),
+          ['getters-unverified'],
+        )
         assert.notDeepEqual(treeOfRecords(walked.records), await session.readTrueTree())
       } finally {
         await session.close()

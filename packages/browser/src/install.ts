@@ -27,7 +27,10 @@ export interface Installed {
   readonly saved: SavedGetters
   readonly getters: GettersSource
   readonly flags: readonly ReportFlag[]
-  /** Holds `getters-replaced` when a check found a replacement. */
+  /**
+   * Early installs: `getters-replaced` when a suspect was found at save time. Late installs: always
+   * empty; `judge` returns `getters-replaced` (if flagged) and `getters-unverified` with the read.
+   */
   readonly losses: readonly Loss[]
   /**
    * `walk` as it was at document start, with these getters. A hook that the install script
@@ -47,6 +50,9 @@ const REPLACED_NOTE =
   'A JavaScript function stands where a native getter was, which a harmless library can also cause.'
 const DIFFERS_NOTE =
   'The page read through its own getters differs from a read through a fresh frame, so a getter may have been replaced.'
+
+const UNVERIFIED_DETAIL =
+  "The getters were saved after the page's scripts ran and could not be shown clean. A caller who needs proof uses the early hook."
 
 function replacementLoss(saved: SavedGetters, suspects: readonly string[], differs: boolean): Loss {
   const reasons: string[] = []
@@ -99,6 +105,9 @@ function late(saved: SavedGetters, suspects: readonly string[]): Installed {
     if (verdict === 'unavailable') saved.append(flags, 'frame-unavailable')
     const losses: Loss[] = []
     if (flagged) saved.append(losses, replacementLoss(saved, suspects, differs))
+
+    // Always: a late read can never show its getters clean (D50).
+    saved.append(losses, { code: 'getters-unverified', detail: UNVERIFIED_DETAIL })
     return { getters: flagged ? 'late-flagged' : 'late-unflagged', flags, losses }
   }
   return {

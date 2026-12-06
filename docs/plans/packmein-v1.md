@@ -206,6 +206,7 @@ Not decided, and still open as of this record: the exit codes for `UNSUPPORTED_O
 | `style` element, `style` attribute, stylesheet record (D24) | `style-dropped` | `complete` |
 | An open shadow root that the page walker does not record (B10) | `shadow-root-dropped` | `partial` |
 | A getter that the page replaced before a late read, or a late read that differs from a fresh frame's (D22) | `getters-replaced` | `partial` |
+| Every late walk, flagged or not: its getters were saved after the page's scripts ran and could not be shown clean (D50) | `getters-unverified` | `complete` |
 | State record, any kind (D33) | `state-dropped` | `partial` |
 | Element in the SVG or MathML namespace | `foreign-content-dropped` | `partial` |
 | Child element of `title`, `textarea` or `iframe` | `invalid-nesting-dropped` | `partial` |
@@ -505,7 +506,7 @@ Still **proposed**, from E3 and E4, for the Chrome step's own todos to settle:
 
 ### 9.2 The first todos
 
-Rows 1 to 10, E7 and the in-page rows 11 onward have todo files, and B10 is done. Three follow-ups to done todos are ready: [B10b](../todos/ready/B10b-late-unflagged-reports-partial.md) and [B10c](../todos/ready/B10c-snapshot-walk-test-never-settles.md) after B10, and [B9h](../todos/done/B9h-drop-url-presentation-attributes-on-html.md) after B9f. The rows 11 onward were written against the walker shape that B10 planned, so revise them if the built shape differs. The harness step closes with row 7.
+Rows 1 to 10, E7 and the in-page rows 11 onward have todo files, and B10 is done. Of the follow-ups to done todos, [B10b](../todos/done/B10b-late-unflagged-reports-partial.md) and [B9h](../todos/done/B9h-drop-url-presentation-attributes-on-html.md) are done; [B10c]($2) (after B10) is ready. The rows 11 onward were written against the walker shape that B10 planned, so revise them if the built shape differs. The harness step closes with row 7.
 
 | Order | Pull request | Proof |
 |---|---|---|
@@ -520,7 +521,7 @@ Rows 1 to 10, E7 and the in-page rows 11 onward have todo files, and B10 is done
 | 8 | [B8](../todos/done/B8-record-and-report-types.md): record, report and option types in `core` | Typecheck |
 | 9 | Serializer and browser verifier, in seven pull requests: [B9a](../todos/done/B9a-serializer-documents.md) documents, [B9b](../todos/done/B9b-serializer-shadow-and-frames.md) shadow roots and frames, [B9c](../todos/done/B9c-spooling-packer.md) spooling packer, [B9d](../todos/done/B9d-browser-verifier.md) browser verifier, [B9e](../todos/done/B9e-hostile-cases.md) and [B9f](../todos/done/B9f-hostile-generated-trees.md) hostile cases, and [B9g](../todos/done/B9g-nesting-repair.md) the nesting repair loop (D21), which needs B9c and B9d | Hostile cases from E2 |
 | 10 | [B10](../todos/done/B10-page-walker-and-bundle.md): page walker and injected bundle | First fixture passes |
-| 9 and 10, follow-ups | [B9h](../todos/done/B9h-drop-url-presentation-attributes-on-html.md) drops `url(` presentation attributes on HTML elements (D45); [B10b](../todos/ready/B10b-late-unflagged-reports-partial.md) adds the informational loss `getters-unverified` to a late walk and keeps it `complete` when nothing is flagged (D41, D50); [B10c](../todos/ready/B10c-snapshot-walk-test-never-settles.md) fixes a harness test that never settles; [B10d](../todos/ready/B10d-chunked-transfer-from-the-page.md) hands the output out of a page one chunk per evaluate (D55) | Each todo's own tests |
+| 9 and 10, follow-ups | [B9h](../todos/done/B9h-drop-url-presentation-attributes-on-html.md) drops `url(` presentation attributes on HTML elements (D45); [B10b](../todos/done/B10b-late-unflagged-reports-partial.md) adds the informational loss `getters-unverified` to a late walk and keeps it `complete` when nothing is flagged (D41, D50); [B10c](../todos/ready/B10c-snapshot-walk-test-never-settles.md) fixes a harness test that never settles; [B10d](../todos/ready/B10d-chunked-transfer-from-the-page.md) hands the output out of a page one chunk per evaluate (D55) | Each todo's own tests |
 | 11 onward, research | [E11](../todos/done/E11-css-source-in-a-page.md) CSS source in a page; [E12](../todos/done/E12-canvas-and-video-frames-in-a-page.md) canvas and video frames in a page | Results pages |
 | 11 onward, styles | [B11a](../todos/done/B11a-css-reference-rewriter.md) rewriter, [B11c](../todos/ready/B11c-verifier-checks-css.md) verifier check, [B11b](../todos/ready/B11b-serializer-writes-stylesheets.md) `style` elements, [B11e](../todos/ready/B11e-inline-style-attributes.md) `style` attributes, [B11d](../todos/ready/B11d-walker-reads-stylesheets.md) walker, [B11f](../todos/ready/B11f-keep-fragment-url-references.md) fragment-only `url()` kept (D43) | `stylesheet` fixture scores 1 |
 | 11 onward, resources | [B12a](../todos/ready/B12a-media-type-and-hash-in-packer.md) type and hash in the packer, [B12b](../todos/ready/B12b-page-fetch-and-images.md) fetch and images, [B12c](../todos/ready/B12c-srcset-and-picture.md) `srcset`, [B12d](../todos/ready/B12d-fonts.md) fonts, [B12e](../todos/ready/B12e-media-option.md) media | `image`, `srcset`, `font` and `media` fixtures |

@@ -1,16 +1,16 @@
-# B10b: Report an informational note for a late walk that raised no flag
+# B10b: Note that every late walk's getters are unverified
 
 | Field | Value |
 |---|---|
 | ID | `B10b` |
-| Status | `ready` |
+| Status | `done` |
 | Plan | [packmein v1](../../plans/packmein-v1.md), sections 5.4 and 9.2 (follow-up to row 10); decisions D22, D27, D41 and D50 |
 | Depends on | B10 |
 | ADRs | None |
-| Branch | `feat/b10b-late-unverified-note` |
+| Branch | `feat/b10b-late-walk-unverified` |
 | PR title | `feat(browser): note that a late walk's getters are unverified` |
 | Size | S (under 200 changed lines) |
-| PR | — |
+| PR | pending |
 
 ## Goal
 
@@ -49,11 +49,11 @@ The walker therefore does three things on a late walk. It adds the informational
 
 ## Steps
 
-- [ ] Add the code and its `false` table row; the typecheck forces the row.
-- [ ] Add the loss in `late()`'s `judge` for every late walk; leave the `getters` values and the status rule alone.
-- [ ] Rebuild the bundle and commit it (`test/bundle.test.ts` fails on a stale file).
-- [ ] Change the expectations that assumed `complete`; add the tests below.
-- [ ] Update the READMEs and the plan note.
+- [x] Add the code and its `false` table row; the typecheck forces the row.
+- [x] Add the loss in `late()`'s `judge` for every late walk; leave the `getters` values and the status rule alone.
+- [x] Rebuild the bundle and commit it (`test/bundle.test.ts` fails on a stale file).
+- [x] Change the expectations that assumed `complete`; add the tests below.
+- [x] Update the READMEs and the plan note.
 
 ## Edge cases (must be covered)
 
@@ -98,10 +98,38 @@ Plan section 9.2 and the D22 notes; `packages/core/README.md` and `packages/brow
 
 ## Definition of done
 
-- [ ] Claimed: first commit moved this file `ready/` -> `ongoing/`
-- [ ] Follows the applicable guidelines
-- [ ] Both `/code-review` rounds run per `AGENTS.md`; findings and fixes in commit messages
-- [ ] `/write-readable-code` run if code changed; findings fixed or explained, listed in commit messages
-- [ ] Prose drafted with `/writing` and reviewed with `/writing-review`
-- [ ] `make check` and `make test` green
-- [ ] Moved `ongoing/` -> `done/` in the last work commit; plan updated; Implementation Record added
+- [x] Claimed: first commit moved this file `ready/` -> `ongoing/`
+- [x] Follows the applicable guidelines
+- [x] Both `/code-review` rounds run per `AGENTS.md`; findings and fixes in commit messages
+- [x] `/write-readable-code` run if code changed; findings fixed or explained, listed in commit messages
+- [x] Prose drafted with `/writing` and reviewed with `/writing-review` (a self-review by the author)
+- [x] `make check` and `make test` green
+- [x] Moved `ongoing/` -> `done/` in the last work commit; plan updated; Implementation Record added
+
+## Implementation Record (2026-12-06)
+
+### What was built
+
+- `getters-unverified` joined `LOSS_CODES` in core, with `LOSS_DROPS_CONTENT['getters-unverified'] = false` and a comment that cites D50.
+- `late()`'s `judge` in `packages/browser/src/install.ts` adds the loss on every late walk, after `getters-replaced` when that is flagged. The `getters` values and the status rule are unchanged. Early and isolated walks add nothing.
+- The injected bundle was rebuilt in its own commit. Both READMEs, a doc comment in `snapshot.ts` and the plan (loss table, section 9.2 links) say that a late capture carries the loss and stays `complete` unless a getter is flagged.
+- Tests: the list of informational codes in `pack.test.ts` gained the new code (a first `make ci` run caught it). Core has three new cases (the code is informational and a report with only it is complete; a flagged late capture is partial and keeps both losses; a late capture with `frame-unavailable` is complete). The harness gained a late `run()` that drops a shadow root and gets one `getters-unverified` and `partial`. The hostile file expects the loss on every late attack, on the clean page (`complete`), on the flagged page (`getters-replaced`, then `getters-unverified`, `partial`) and on the Proxy residual (`complete`).
+
+### Deviations
+
+- None from the todo, except the branch name in the header, which follows the owner's assignment. The todo file keeps its old name, because the plan and other todos link to it.
+- The `frame-unavailable` row is proved in core for the status and in the hostile file for the walk. No single test runs a real Chrome `run()` with the frame refused.
+- The row "one loss per code" holds because one walk adds the loss once.
+
+### Verification
+
+- Planted fault: dropping the loss in `judge` (bundle rebuilt) made the clean-late hostile test fail. Without a bundle rebuild it still passed, because the harness reads the generated bundle.
+- `snapshot-walk.test.ts` 28 pass and `snapshot-hostile.test.ts` 7 pass, each run alone.
+- Reviews: a readability review (read by an agent with no author context, no fresh subagent could be started for it): 8 findings, comments clarified in a separate commit. Opus first round (two commits of fixes; the squash body lists them): stale bundle, broken links, unrecorded planted fault, missing `frame-unavailable` core case, an overstated test title and an overlong comment; all fixed here.
+- Opus second round: the Definition of done ticks, the record's claim about the core log, the stale branch and title fields, two core test strengths and two comments; all fixed.
+- `make ci` on the final tree, 2026-12-06: script tests 57 pass; package tests on Node 1,228 pass, 0 fail; on Bun 1,228 ran, 415 skipped (the Chrome tests skip under Bun by design), 0 fail.
+
+### Still open
+
+- Our name `getters-unverified` is a proposal; the owner may prefer another.
+- A page built to hide its tampering stays `complete` with the loss (D50, accepted).
