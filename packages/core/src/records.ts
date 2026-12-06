@@ -54,7 +54,17 @@ export interface NodesRecord {
   ops: NodeOp[]
 }
 
-export type CssSegment = string | { resource: ResourceHandle }
+/** Where a stylesheet reference sits: a font `src` entry, or any other `url()`. */
+export const CSS_CONTEXTS = ['image', 'font'] as const
+export type CssContext = (typeof CSS_CONTEXTS)[number]
+
+/** One `url()` of a stylesheet, standing for the resource's bytes. */
+export interface CssResourceSegment {
+  resource: ResourceHandle
+  context: CssContext
+}
+
+export type CssSegment = string | CssResourceSegment
 
 export interface StylesheetRecord {
   kind: 'stylesheet'

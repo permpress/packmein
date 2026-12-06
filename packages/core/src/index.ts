@@ -1,4 +1,12 @@
 export { base64Chunks, encodeUtf8 } from './bytes.ts'
+export {
+  type CssReference,
+  type CssRewrite,
+  type CssRewriteOptions,
+  type NeutralizedPart,
+  rewriteCss,
+  rewriteSegments,
+} from './css.ts'
 export { ERROR_CODES, type ErrorCode, PackmeinError } from './errors.ts'
 export type { CaptureFrame, CaptureHooks, FetchResource, ResourceRequest } from './hooks.ts'
 export {
@@ -24,6 +32,8 @@ export type {
   AttributeValue,
   CaptureItem,
   CaptureRecord,
+  CssContext,
+  CssResourceSegment,
   CssSegment,
   ElementOp,
   ElementState,

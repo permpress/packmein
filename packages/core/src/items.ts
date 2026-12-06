@@ -2,6 +2,7 @@ import { PackmeinError } from './errors.ts'
 import { boundsViolation, RECORD_LIMITS } from './limits.ts'
 import type {
   CaptureItem,
+  CssContext,
   ElementState,
   FrameRecord,
   NodesRecord,
@@ -10,6 +11,7 @@ import type {
   StateRecord,
   StylesheetRecord,
 } from './records.ts'
+import { CSS_CONTEXTS } from './records.ts'
 import { copyOperationOrRefuse, isRecordObject } from './source.ts'
 
 function refuse(message: string): never {
@@ -92,7 +94,11 @@ function copyStylesheet(raw: Record<string, unknown>): StylesheetRecord {
       if (textLength > RECORD_LIMITS.textLength) {
         refuse(`a stylesheet holds more than ${RECORD_LIMITS.textLength} code units`)
       }
-    } else if (!isRecordObject(segment) || typeof segment.resource !== 'string') {
+    } else if (
+      !isRecordObject(segment) ||
+      typeof segment.resource !== 'string' ||
+      !CSS_CONTEXTS.includes(segment.context as CssContext)
+    ) {
       refuse(`segment ${index} of a stylesheet has a shape no record has`)
     }
   }

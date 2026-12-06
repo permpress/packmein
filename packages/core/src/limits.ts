@@ -8,6 +8,7 @@ import type {
   ResourceChunk,
   StylesheetRecord,
 } from './records.ts'
+import { CSS_CONTEXTS } from './records.ts'
 
 /**
  * The numbers come from the table of provisional limits in experiment E4 (large-page memory).
@@ -131,7 +132,11 @@ function nodesViolation(record: NodesRecord): string | undefined {
 }
 
 function segmentViolation(segment: CssSegment): string | undefined {
-  if (typeof segment !== 'string') return undefined
+  if (typeof segment !== 'string') {
+    return CSS_CONTEXTS.includes(segment.context)
+      ? undefined
+      : `stylesheet segment has the unknown context ${String(segment.context)}`
+  }
   return overLimit('stylesheet segment', segment.length, RECORD_LIMITS.textLength, 'code units')
 }
 

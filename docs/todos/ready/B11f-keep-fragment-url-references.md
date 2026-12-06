@@ -18,7 +18,7 @@ Make core's CSS rewriter keep `url(#id)` as written. A reference that starts wit
 
 ## Context
 
-- [B11a](B11a-css-reference-rewriter.md): `rewriteCss` and its neutralizing rules. PR #62 was not merged when this todo was written, so the link points to `ready/`. When B11a is merged, its file is in `done/`: change this link then and read its Implementation Record before you start.
+- [B11a](../done/B11a-css-reference-rewriter.md): `rewriteCss` and its neutralizing rules. PR #62 was not merged when this todo was written, so the link pointed to `ready/`. B11a is now in `done/`: read its Implementation Record before you start.
 - D43, and D42 and D44 (the other accepted B11a limits).
 - [E8, CSS section](../../research/capture-engine/skeleton-verification.md): a token is written only as `url("data:<type>;base64,<token>")`; the anchor rejects other forms. A kept `url(#id)` must therefore be a form that the verifier and the offline scan accept, which [B11c](B11c-verifier-checks-css.md) decides.
 
