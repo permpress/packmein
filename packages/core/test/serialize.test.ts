@@ -13,14 +13,17 @@ import {
   bodyHtml,
   build,
   contextFor,
+  frameInput,
   frameRecord,
   h,
+  iframeOf,
   loadedResource,
   lossCodes,
   POLICY_LITERAL,
   SCAFFOLD_HEAD,
   serializePage,
   serializeRoot,
+  withFrames,
   withShadow,
 } from './helpers.ts'
 
@@ -154,6 +157,83 @@ test('attribute names outside the HTML pattern and prefixed names go', () => {
   const names = ['a"b', '1x', 'xlink:href', 'zz:href', 'xml:lang', 'Class', 'a b']
   const attributes = Object.fromEntries(names.map((name) => [name, 'v']))
   assert.equal(body(h('p', { ...attributes, id: 'k' }, 'x')), '<p id="k">x</p>')
+})
+
+const PRESENTATION_NAMES = [
+  'fill',
+  'stroke',
+  'filter',
+  'mask',
+  'clip-path',
+  'cursor',
+  'marker',
+  'marker-start',
+  'marker-mid',
+  'marker-end',
+  'color-profile',
+]
+
+const droppedByPolicy = (detail: string) => [{ code: 'attribute-dropped-by-policy', detail }]
+
+for (const name of PRESENTATION_NAMES) {
+  test(`${name} with a url() on an HTML element goes by policy`, () => {
+    const result = serializePage([h('ruby', { [name]: 'url(x)', id: 'k' }, 'x')])
+    assert.equal(bodyHtml(result), '<ruby id="k">x</ruby>')
+    assert.deepEqual(result.losses, droppedByPolicy(`${name} (1)`))
+  })
+}
+
+test('a url( in any letter case or with CSS escapes goes', () => {
+  const values = [
+    'URL(x)',
+    'Url( x )',
+    'u\\72 l(x)',
+    '\\75\\52\\4c(x)',
+    'none url(#a)',
+    '<svg><style>>url(é',
+  ]
+  for (const value of values) {
+    const result = serializePage([h('ruby', { fill: value }, 'x')])
+    assert.equal(bodyHtml(result), '<ruby>x</ruby>', value)
+    assert.deepEqual(result.losses, droppedByPolicy('fill (1)'), value)
+  }
+})
+
+test('a presentation attribute without a url( stays', () => {
+  const page = h('ruby', { fill: 'red', filter: 'blur(2px)', cursor: 'url', mask: 'ur l(x)' }, 'x')
+  const result = serializePage([page])
+  assert.equal(
+    bodyHtml(result),
+    '<ruby fill="red" filter="blur(2px)" cursor="url" mask="ur l(x)">x</ruby>',
+  )
+  assert.deepEqual(result.losses, [])
+})
+
+test('a url( split by a comment or a replaced NUL is not a url( and stays', () => {
+  const result = serializePage([h('ruby', { fill: 'u/**/rl(x)', stroke: 'u\0rl(x)' }, 'x')])
+  assert.deepEqual(result.losses, [])
+})
+
+test('two presentation attributes with a url( make one loss that names both', () => {
+  const result = serializePage([h('ruby', { fill: 'url(a)', stroke: 'url(b)' }, 'x')])
+  assert.equal(bodyHtml(result), '<ruby>x</ruby>')
+  assert.deepEqual(result.losses, droppedByPolicy('fill (1), stroke (1)'))
+})
+
+test('an upper-case presentation name is a malformed name and goes as content', () => {
+  const result = serializePage([h('ruby', { FILL: 'url(x)', Fill: 'red' }, 'x')])
+  assert.equal(bodyHtml(result), '<ruby>x</ruby>')
+  assert.deepEqual(lossCodes(result), ['attribute-dropped'])
+})
+
+test('a presentation url() goes inside a shadow root and an iframe document too', () => {
+  const shadow = serializePage([withShadow(h('div', {}), [h('ruby', { fill: 'url(x)' }, 'x')])])
+  assert.deepEqual(shadow.losses, droppedByPolicy('fill (1)'))
+  assert.ok(!shadow.html.includes('url('))
+  const context = withFrames(contextFor(), [frameInput(1, [h('ruby', { fill: 'url(x)' }, 'x')])])
+  const frame = serializePage([iframeOf(1)], { context })
+  assert.deepEqual(frame.losses, droppedByPolicy('fill (1)'))
+  assert.ok(!frame.html.includes('url('))
 })
 
 test('an attribute in another namespace goes', () => {

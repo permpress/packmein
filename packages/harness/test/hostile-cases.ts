@@ -376,6 +376,32 @@ const ATTRIBUTE_NAMES: HostileCase[] = [
     [/a"b/, /x\/onerror/, /onload/],
     ['attribute-dropped', 'attribute-dropped-by-policy'],
   ),
+  attributeCase(
+    'attr-presentation-url',
+    el(
+      'ruby',
+      {
+        fill: '<svg><style>>url(é',
+        stroke: 'URL(http://hostile.invalid/s)',
+        filter: 'u\\72 l(http://hostile.invalid/f)',
+        cursor: 'auto',
+      },
+      'x',
+    ),
+    [/url\(/i, /hostile\.invalid/, /fill=/, /stroke=/, /filter=/],
+    ['attribute-dropped-by-policy'],
+  ),
+  attributeCase(
+    'attr-presentation-url-everywhere',
+    el(
+      'div',
+      {},
+      el('b', { mask: 'url(#m)', 'clip-path': 'url(#c)' }, 'a'),
+      el('i', { 'marker-end': 'url(#e)', 'color-profile': 'url(x)' }, 'b'),
+    ),
+    [/url\(/i, /mask=/, /clip-path=/, /marker-end=/, /color-profile=/],
+    ['attribute-dropped-by-policy'],
+  ),
 ]
 
 function frameCase(name: string, root: Piece, expect: Partial<HostileCase>): HostileCase {

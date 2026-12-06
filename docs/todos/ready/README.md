@@ -6,7 +6,6 @@ Todos that can be claimed once everything in their `Depends on` is in `done/`. C
 |---|---|
 | [H1](H1-real-page-runner.md) | On hold: the real-page runner |
 | [H2](H2-scheduled-real-page-runs.md) | On hold: nightly and weekly real-page runs |
-| [B9h](B9h-drop-url-presentation-attributes-on-html.md) | Drop `url(` presentation attributes on HTML elements, with a loss |
 | [B10b](B10b-late-unflagged-reports-partial.md) | A late walk reports the informational loss `getters-unverified`; it stays `complete` unless a getter is flagged |
 | [B10c](B10c-snapshot-walk-test-never-settles.md) | `snapshot-walk.test.ts` fails with a message when a step never settles |
 | [B10d](B10d-chunked-transfer-from-the-page.md) | The page keeps the output and hands it out one chunk per evaluate (D55) |

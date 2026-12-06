@@ -142,5 +142,6 @@ make ci
 ### Still open
 
 - Owner question 1: the offline scan reads `fill` and its kin as CSS on HTML elements, and the serializer keeps them. Drop them in the serializer with a loss, or have the scan skip HTML elements?
+  - Answered 2026-12-05 (D45), built in [B9h](B9h-drop-url-presentation-attributes-on-html.md): the serializer drops these attributes with `attribute-dropped-by-policy`, and the fuzz run no longer excuses them.
 - Random testing cannot show that no other bypass exists. Seeds and files are a cost choice. The default 300 seeds is cheap (about a second); the file loads are what cost time, so `HOSTILE_LOADS` is the knob.
 - The generator has no stylesheets, comments, `state` records or lying media types.

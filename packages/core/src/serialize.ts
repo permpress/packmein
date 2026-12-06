@@ -1,3 +1,4 @@
+import { decodeEscapes } from './css-tokens.ts'
 import { PackmeinError } from './errors.ts'
 import { MAX_FRAME_DEPTH, MAX_SKELETON_LENGTH, RECORD_LIMITS } from './limits.ts'
 import { createLossLog, type LossCode, type LossLog } from './losses.ts'
@@ -25,6 +26,7 @@ import {
   IFRAME_POLICY_ATTRIBUTES,
   isKeptLinkAddress,
   isPolicyAttribute,
+  isPresentationAttribute,
   LINK_ELEMENTS,
   MAX_DIR_LENGTH,
   MAX_ELEMENT_DEPTH,
@@ -280,6 +282,9 @@ function claimResourceAddress(
   return `data:${mediaType};base64,${token}`
 }
 
+/** True when a browser would read `url(` in the value as CSS, after escapes such as `u\72 l(`. */
+const holdsCssUrl = (value: string): boolean => decodeEscapes(value).toLowerCase().includes('url(')
+
 /**
  * The value to write, or `undefined` after noting why the attribute goes. It can take a token
  * (through `claimResourceAddress`), so call it once per attribute, and only for one to keep.
@@ -312,6 +317,10 @@ function keptAttributeValue(
   }
 
   const text = cleanText(value)
+  if (isPresentationAttribute(name) && holdsCssUrl(text)) {
+    writer.log.note('attribute-dropped-by-policy', name)
+    return undefined
+  }
   const isHref = name === 'href'
   const isKeptLink = isHref && LINK_ELEMENTS.has(elementName) && isKeptLinkAddress(text)
   if (ADDRESS_ATTRIBUTES.has(name) || (isHref && !isKeptLink)) {

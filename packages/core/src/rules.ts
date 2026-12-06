@@ -225,6 +225,26 @@ export const MAX_ELEMENT_DEPTH = 512
 export const POLICY =
   "default-src 'none'; img-src data:; media-src data:; font-src data:; style-src 'unsafe-inline' data:; frame-src 'self' data:; base-uri 'none'; form-action 'none'"
 
+/**
+ * Presentation attributes that a browser reads as CSS on an SVG element and ignores on an HTML
+ * one. The offline scan reads them as CSS on every element, so a `url(` in one is dropped (D45).
+ */
+const PRESENTATION_ATTRIBUTES: ReadonlySet<string> = new Set([
+  'fill',
+  'stroke',
+  'filter',
+  'mask',
+  'clip-path',
+  'cursor',
+  'marker',
+  'marker-start',
+  'marker-mid',
+  'marker-end',
+  'color-profile',
+])
+
+export const isPresentationAttribute = (name: string): boolean => PRESENTATION_ATTRIBUTES.has(name)
+
 /** A browser strips every character up to and including the space from the start of an address. */
 const LAST_STRIPPED_CODE_UNIT = 0x20
 
