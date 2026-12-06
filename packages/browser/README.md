@@ -14,7 +14,7 @@
 | `isolated-world` | An isolated world, at document start    | `isolated`                         |
 | `late`           | After the page's scripts                | `late-unflagged` or `late-flagged` |
 
-A late install checks that each saved function looks native, then reads the page again through the getters of a fresh `about:blank` frame and compares. A function that is not native, or a tree that differs, adds the loss `getters-replaced` and makes the capture `late-flagged` and `partial`. `late-unflagged` is no guarantee: a page that wraps the native getters in a Proxy, in its own realm and in each new frame, passes every check. If the frame cannot be made or read, the report gets the flag `frame-unavailable`. The frame adds one node, two mutation records and one `load` event to the page.
+A late install checks that each saved function looks native, then reads the page again through the getters of a fresh `about:blank` frame and compares. A function that is not native, or a tree that differs, adds the loss `getters-replaced` and makes the capture `late-flagged` and `partial`. Every late walk also adds the informational loss `getters-unverified`, because its getters could not be shown clean; a late walk that flags nothing stays `complete`. `late-unflagged` is no guarantee: a page that wraps the native getters in a Proxy, in its own realm and in each new frame, passes every check, and callers who need proof use the early hook. If the frame cannot be made or read, the report gets the flag `frame-unavailable`. The frame adds one node, two mutation records and one `load` event to the page.
 
 ```ts
 import { snapshot } from '@packmein/browser'

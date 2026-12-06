@@ -77,3 +77,56 @@ test('a late-flagged capture is partial through the loss getters-replaced', asyn
   assert.equal(report.status, 'partial')
   assert.equal(report.getters, 'late-flagged')
 })
+
+test('getters-unverified is an informational loss code, so a report with only it is complete', async () => {
+  assert.ok(LOSS_CODES.includes('getters-unverified'))
+  assert.equal(LOSS_DROPS_CONTENT['getters-unverified'], false)
+  assert.equal(dropsContent({ code: 'getters-unverified', detail: '' }), false)
+  const report = await pack(
+    pageItems(pageOf()),
+    setupFor(collectingSink().sink, {
+      getters: 'late-unflagged',
+      losses: [{ code: 'getters-unverified', detail: 'saved after the page ran' }],
+    }),
+  )
+  assert.equal(report.status, 'complete')
+  assert.deepEqual(
+    report.losses.map((loss) => loss.code),
+    ['getters-unverified'],
+  )
+})
+
+test('a flagged late capture is partial and keeps getters-replaced before getters-unverified', async () => {
+  const report = await pack(
+    pageItems(pageOf()),
+    setupFor(collectingSink().sink, {
+      getters: 'late-flagged',
+      losses: [
+        { code: 'getters-replaced', detail: 'nonnative:firstChild' },
+        { code: 'getters-unverified', detail: '' },
+      ],
+    }),
+  )
+  assert.equal(report.status, 'partial')
+  assert.deepEqual(
+    report.losses.map((loss) => loss.code),
+    ['getters-replaced', 'getters-unverified'],
+  )
+})
+
+test('a late capture whose frame check was unavailable is complete with the flag and getters-unverified', async () => {
+  const report = await pack(
+    pageItems(pageOf()),
+    setupFor(collectingSink().sink, {
+      getters: 'late-unflagged',
+      flags: ['frame-unavailable'],
+      losses: [{ code: 'getters-unverified', detail: '' }],
+    }),
+  )
+  assert.equal(report.status, 'complete')
+  assert.deepEqual(report.flags, ['frame-unavailable'])
+  assert.deepEqual(
+    report.losses.map((loss) => loss.code),
+    ['getters-unverified'],
+  )
+})

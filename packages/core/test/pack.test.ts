@@ -383,6 +383,7 @@ test('adding a code that keeps a report complete needs this list updated', () =>
   assert.deepEqual(INFORMATIONAL_LOSSES.slice().sort(), [
     'attribute-dropped-by-policy',
     'element-dropped-by-policy',
+    'getters-unverified',
     'nesting-repaired',
     'quirks-mode-changed',
     'style-dropped',
