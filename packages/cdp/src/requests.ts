@@ -43,6 +43,8 @@ export interface RequestRecord {
   readonly initiator: string | undefined
   /** A WebSocket or an event stream. It may stay open for as long as the page lives. */
   readonly longLived: boolean
+  /** The session whose event came last. Chrome keeps the body here, so a read of it goes to this session. */
+  readonly lastSessionId: string
 }
 
 export interface RequestTableOptions {
@@ -174,6 +176,7 @@ export class RequestTable {
   readonly #starts: Array<{ record: TrackedRequest; at: number }> = []
   readonly #watched = new Set<string>()
   readonly #wakeWaiters = new Set<() => void>()
+  readonly #endListeners = new Set<(record: RequestRecord) => void>()
   readonly #stopListening: () => void
   #urlChars = 0
   #truncated = false
@@ -212,6 +215,17 @@ export class RequestTable {
     this.#stopped = true
     this.#stopListening()
     this.#notify()
+  }
+
+  /**
+   * Calls `listener` with the record of each request as it finishes or fails, once per request, so
+   * that a body can be read while Chrome still holds it. A request that ended before this call is
+   * not reported. A listener that throws is ignored: the table's own state must not depend on it.
+   * Returns the function that removes the listener.
+   */
+  onEnded(listener: (record: RequestRecord) => void): () => void {
+    this.#endListeners.add(listener)
+    return () => this.#endListeners.delete(listener)
   }
 
   /** True once the table stopped recording new requests because it was full. */
@@ -459,15 +473,15 @@ export class RequestTable {
         record.fromCache = true
         break
       case 'Network.loadingFinished':
-        this.#end(record, 'finished')
         record.encodedBytes = positiveOrZero(event.encodedDataLength)
+        this.#end(record, 'finished')
         break
       case 'Network.loadingFailed':
-        this.#end(record, 'failed')
         record.failure = {
           errorText: label(event.errorText) ?? '',
           blockedReason: label(event.blockedReason),
         }
+        this.#end(record, 'failed')
         break
       case 'Network.webSocketClosed':
         this.#end(record, 'finished')
@@ -517,8 +531,17 @@ export class RequestTable {
   }
 
   #end(record: TrackedRequest, state: 'finished' | 'failed'): void {
+    const alreadyEnded = record.state !== 'pending'
     record.state = state
     this.#pending.delete(record)
+    if (alreadyEnded) return
+    for (const listener of [...this.#endListeners]) {
+      try {
+        listener(record)
+      } catch {
+        // See `onEnded`.
+      }
+    }
   }
 
   #link(sessionId: string, requestId: string, record: TrackedRequest): void {
