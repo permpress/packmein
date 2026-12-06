@@ -14,7 +14,7 @@
 | Branch | `feat/c2a-node-launch-chrome` |
 | PR title | `feat(node): find and start Chrome over pipes` |
 | Size | M (planned 300 lines with tests) |
-| PR | pending |
+| PR | [#67](https://github.com/permpress/packmein/pull/67) |
 
 ## Goal
 
