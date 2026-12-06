@@ -7,7 +7,6 @@ Todos that can be claimed once everything in their `Depends on` is in `done/`. C
 | [H1](H1-real-page-runner.md) | On hold: the real-page runner |
 | [H2](H2-scheduled-real-page-runs.md) | On hold: nightly and weekly real-page runs |
 | [E13](E13-page-crash-on-linux.md) | Research: why `Page.crash` on a frame's session shows no crash on Linux, and what the tree can rely on (D90) |
-| [B9i](B9i-handle-in-dropped-attribute-is-policy.md) | A resource handle in an attribute that B9h drops reports `attribute-dropped-by-policy` (D86) |
 | [B9j](B9j-control-characters-in-output.md) | Control characters in attribute values and text are replaced with a loss, so the file is not refused |
 | [B10c](B10c-snapshot-walk-test-never-settles.md) | `snapshot-walk.test.ts` fails with a message when a step never settles |
 | [B10d](B10d-chunked-transfer-from-the-page.md) | The page keeps the output and hands it out one chunk per evaluate (D55) |
