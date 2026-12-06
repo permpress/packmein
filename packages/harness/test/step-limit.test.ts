@@ -12,7 +12,7 @@ test('a step that never settles rejects at its limit with its name, the limit an
   )
 })
 
-test('a step that settles in time gives its value or its own error, and leaves no timer', async () => {
+test('a step that settles in time gives its value or its own error.', async () => {
   assert.equal(await withinLimit('quick', 1_000, Promise.resolve(7)), 7)
   await assert.rejects(withinLimit('quick', 1_000, Promise.reject(new Error('boom'))), /boom/)
 })
@@ -35,8 +35,5 @@ test('a long expression is cut in the message', async () => {
     { evaluate: never, evaluateIsolated: never, readTrueTree: never, close: never },
     20,
   )
-  await assert.rejects(limited.evaluate('x'.repeat(500)), (error: Error) => {
-    assert.ok(error.message.length < 200)
-    return /\.\.\./.test(error.message)
-  })
+  await assert.rejects(limited.evaluate('x'.repeat(500)), /"x{80}\.\.\."/)
 })

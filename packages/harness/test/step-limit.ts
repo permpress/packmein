@@ -6,18 +6,21 @@ import { type ChromeSession, type InChromeOptions, openChromeSession } from '../
 
 /** Below `BROWSER_TEST`'s 120 s, so that the step's message comes before the runner's. */
 export const STEP_LIMIT_MS = 100_000
-/** A session that lasts a whole file, as long as the file takes under heavy load. */
+/** A session that lasts a whole file: 15 minutes, well over the 9 minutes one file took under a load average of 200. */
 export const FILE_SESSION_LIMIT_MS = 900_000
 
-const SHOWN_STEP_CHARS = 80
+const EXCERPT_CHARS = 80
 
 /** Settles as `work` does; rejects with the step, the limit and the load once `limitMs` has passed. */
 export async function withinLimit<T>(step: string, limitMs: number, work: Promise<T>): Promise<T> {
   let timer: NodeJS.Timeout | undefined
   const expiry = new Promise<never>((_, reject) => {
-    const [load = 0] = loadavg()
-    const message = `${step} did not settle within ${limitMs} ms (load average ${load.toFixed(1)})`
-    timer = setTimeout(reject, limitMs, new Error(message))
+    timer = setTimeout(() => {
+      const [load = 0] = loadavg()
+      reject(
+        new Error(`${step} did not settle within ${limitMs} ms (load average ${load.toFixed(1)})`),
+      )
+    }, limitMs)
   })
   try {
     return await Promise.race([work, expiry])
@@ -26,24 +29,19 @@ export async function withinLimit<T>(step: string, limitMs: number, work: Promis
   }
 }
 
-const shown = (expression: string) =>
+/** The expression in quotes, cut to `EXCERPT_CHARS` characters. */
+const quotedExcerpt = (expression: string) =>
   JSON.stringify(
-    expression.length > SHOWN_STEP_CHARS
-      ? `${expression.slice(0, SHOWN_STEP_CHARS)}...`
-      : expression,
+    expression.length > EXCERPT_CHARS ? `${expression.slice(0, EXCERPT_CHARS)}...` : expression,
   )
 
 /** The session with each evaluation and the close under a limit that names the step. */
 export function withStepLimits(session: ChromeSession, limitMs = STEP_LIMIT_MS): ChromeSession {
+  const limitedEvaluation = (method: 'evaluate' | 'evaluateIsolated') => (expression: string) =>
+    withinLimit(`${method} ${quotedExcerpt(expression)}`, limitMs, session[method](expression))
   return {
-    evaluate: (expression) =>
-      withinLimit(`evaluate ${shown(expression)}`, limitMs, session.evaluate(expression)),
-    evaluateIsolated: (expression) =>
-      withinLimit(
-        `evaluateIsolated ${shown(expression)}`,
-        limitMs,
-        session.evaluateIsolated(expression),
-      ),
+    evaluate: limitedEvaluation('evaluate'),
+    evaluateIsolated: limitedEvaluation('evaluateIsolated'),
     readTrueTree: () => withinLimit('readTrueTree', limitMs, session.readTrueTree()),
     close: () => withinLimit('closing the session', limitMs, session.close()),
   }
@@ -52,6 +50,11 @@ export function withStepLimits(session: ChromeSession, limitMs = STEP_LIMIT_MS):
 /** `openChromeSession`, with the opening and each later step limited. */
 export async function openLimitedSession(options: InChromeOptions = {}): Promise<ChromeSession> {
   const opening = openChromeSession(options)
-  const session = await withinLimit('opening the session', STEP_LIMIT_MS, opening)
-  return withStepLimits(session)
+  try {
+    return withStepLimits(await withinLimit('opening the session', STEP_LIMIT_MS, opening))
+  } catch (error) {
+    // A session that opens after the limit has no owner, so it ends here with its browser.
+    opening.then((late) => late.close()).catch(() => {})
+    throw error
+  }
 }

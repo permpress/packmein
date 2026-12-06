@@ -11,7 +11,7 @@ let session: ChromeSession
 before(async () => {
   session = await openLimitedSession({ timeLimitMs: FILE_SESSION_LIMIT_MS })
 }, BROWSER_TEST)
-after(() => session.close(), BROWSER_TEST)
+after(() => session?.close(), BROWSER_TEST)
 
 const verify = (html: string | Uint8Array, intended: TreeDocument) =>
   chromeVerify(session)(typeof html === 'string' ? encodeUtf8(html) : html, intended)

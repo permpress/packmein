@@ -26,7 +26,7 @@ let session: ChromeSession
 before(async () => {
   session = await openLimitedSession({ timeLimitMs: SESSION_LIMIT_MS })
 }, BROWSER_TEST)
-after(() => session.close(), BROWSER_TEST)
+after(() => session?.close(), BROWSER_TEST)
 
 const noCheck = { checkSkeleton: () => {} }
 
