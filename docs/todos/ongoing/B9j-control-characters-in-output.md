@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | ID | `B9j` |
-| Status | `ready` |
+| Status | `ongoing` |
 | Plan | [packmein v1](../../plans/packmein-v1.md), section 9.2 (follow-up to row 9) |
 | Depends on | B9h |
 | ADRs | None |
