@@ -43,7 +43,9 @@ A Chrome that runs as root on Linux cannot start its sandbox. `launchChrome` doe
 `connectEndpoint(url, { connectMs?, maxMessageBytes?, cookies? })` connects to the WebSocket address of a running Chrome, for example the `webSocketDebuggerUrl` in the answer of `http://127.0.0.1:9222/json/version`, or the `DevToolsActivePort` file of a Chrome started with `--remote-debugging-port`. It returns the same `{ connection, version, close }` as `launchChrome`. The connection uses the runtime's built-in `WebSocket`, so no package is added.
 
 ```ts
-const { connection, version, close } = await connectEndpoint('ws://127.0.0.1:9222/devtools/browser/<id>')
+const { connection, version, close } = await connectEndpoint(
+  'ws://127.0.0.1:9222/devtools/browser/<id>',
+)
 const client = new CdpClient(connection)
 const context = await createContext(client)
 try {

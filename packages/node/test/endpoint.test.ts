@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
 import { CdpClient, PackmeinError } from '@packmein/cdp'
-import { connectEndpoint, unsupportedForEndpoint, WebSocketCloseError } from '../src/index.ts'
+import {
+  connectEndpoint,
+  unsupportedForEndpoint,
+  WebSocketCloseError,
+  websocketConnection,
+} from '../src/index.ts'
 import { type FakeServer, startFakeChromeServer, startFakeServer } from './fake-websocket-server.ts'
 
 const servers: FakeServer[] = []
@@ -276,6 +281,7 @@ test('a text frame over maxMessageBytes closes the socket with message-too-large
   assert.deepEqual(delivered, [])
   assert.equal((closes[0] as WebSocketCloseError).reason, 'message-too-large')
   assert.equal(server.clients[0]?.closeRequest?.reason, 'message-too-large')
+  assert.equal(server.clients[0]?.closeRequest?.code, 4000)
   assert.doesNotMatch(closes[0]?.message ?? '', /xxx/)
 })
 
@@ -327,4 +333,25 @@ test('a listener that throws closes the connection and later listeners are not c
   await nextTurn()
   assert.deepEqual(later, [])
   assert.equal((closes[0] as WebSocketCloseError).reason, 'listener-failed')
+})
+
+test('a close listener that closes the connection does not replace the reason the server hears', async () => {
+  const server = await chromeServer()
+  const { connection } = await connectEndpoint(server.url, { maxMessageBytes: 200 })
+  connection.onClose(() => connection.close())
+  server.clients[0]?.sendText('x'.repeat(300))
+  await nextTurn()
+  assert.equal(server.clients[0]?.closeRequest?.reason, 'message-too-large')
+})
+
+test('a socket that is not open when wrapped: connecting is refused, closed is reported as lost', async () => {
+  const server = await chromeServer()
+  const connecting = new WebSocket(server.url)
+  assert.throws(() => websocketConnection(connecting), { code: 'INVALID_INPUT' })
+  await new Promise((resolve) => connecting.addEventListener('open', resolve))
+  connecting.close()
+  await new Promise((resolve) => connecting.addEventListener('close', resolve))
+  const closes = closeReasonsOf(websocketConnection(connecting))
+  await nextTurn()
+  assert.equal((closes[0] as WebSocketCloseError).reason, 'connection-lost')
 })
