@@ -1,5 +1,4 @@
 import { spawn } from 'node:child_process'
-import { tmpdir } from 'node:os'
 import { PackmeinError } from '@packmein/cdp'
 
 /**
@@ -51,12 +50,8 @@ function readVersionOutput(path: string, timeLimitMs: number): Promise<string> {
     const child = spawn(path, ['--version'], {
       detached: true,
       stdio: ['ignore', 'pipe', 'ignore'],
-      env: {
-        PATH: process.env.PATH || '/usr/bin:/bin',
-        HOME: tmpdir(),
-        TMPDIR: tmpdir(),
-        LANG: 'en_US.UTF-8',
-      },
+      // No HOME: Chrome would create folders under it, even to print its version.
+      env: { PATH: process.env.PATH || '/usr/bin:/bin', LANG: 'en_US.UTF-8' },
     })
     const pieces: Buffer[] = []
     let bytes = 0
