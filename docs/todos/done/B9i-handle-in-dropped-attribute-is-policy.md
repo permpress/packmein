@@ -124,5 +124,5 @@ The plan table in section 5.7 (the B9h row names the handle, D86), the section 9
 ### Verification
 
 - `node --test packages/core/test/*.test.ts`: 607 pass. Typecheck passes.
-- `make ci` through the shared queue: see the PR.
+- `make ci` through the shared queue, 2026-12-06: exit 0. Node: 1,344 pass, 0 fail. Bun: 1,344 tests in 66 files pass. The injected bundle equals a fresh build. `hostile.test.ts` (34 pass) and `hostile-fuzz.test.ts` (14 pass) were run alone first.
 - The `writing-review` pass on this record is a self-review.
