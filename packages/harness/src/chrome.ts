@@ -204,7 +204,7 @@ function killGroup(leader: number): boolean {
 }
 
 // Chrome's helper processes can outlast its main process, so wait until the whole group is gone.
-async function stop(browser: ChildProcess): Promise<void> {
+export async function stop(browser: ChildProcess): Promise<void> {
   if (browser.pid === undefined) return
   const deadline = Date.now() + STOP_TIME_LIMIT_MS
   while (killGroup(browser.pid)) {

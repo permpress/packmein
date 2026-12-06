@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { CdpClient, createContext, openPage } from '@packmein/cdp'
 import { connectEndpoint, MIN_CHROME_MAJOR } from '@packmein/node'
-import { type EndpointChrome, isRunning, withEndpointChrome } from './endpoint-chrome.ts'
+import { type EndpointChrome, withEndpointChrome } from './endpoint-chrome.ts'
 import { leavesNothingBehind } from './offline-helpers.ts'
 
 // Not skipped under Bun: the WebSocket client is the runtime's own, so each runtime must show that
@@ -30,7 +30,7 @@ test(
   'a capture context is made and disposed on a supplied Chrome, which keeps running',
   OPTIONS,
   () =>
-    withChrome(async ({ endpoint, pid }) => {
+    withChrome(async ({ endpoint, isRunning }) => {
       const connected = await connectEndpoint(endpoint)
       assert.ok(connected.version.major >= MIN_CHROME_MAJOR)
       const client = new CdpClient(connected.connection)
@@ -47,7 +47,9 @@ test(
       assert.deepEqual(await contextIds(client), before)
       await connected.close()
 
-      assert.equal(isRunning(pid), true, 'close left the browser running')
+      // A browser that was told to quit needs a moment to do so.
+    await sleep(500)
+    assert.equal(isRunning(), true, 'close left the browser running')
       const again = await connectEndpoint(endpoint)
       assert.equal(again.version.full, connected.version.full)
       await again.close()
@@ -87,32 +89,32 @@ test('two captures on one Chrome get two contexts and share no cookies', OPTIONS
 )
 
 test('a connection that ends takes its context with it and leaves the browser', OPTIONS, () =>
-  withChrome(async ({ endpoint, pid }) => {
+  withChrome(async ({ endpoint, isRunning }) => {
     const watcher = await connectEndpoint(endpoint)
     const watcherClient = new CdpClient(watcher.connection)
     const capture = await connectEndpoint(endpoint)
     const context = await createContext(new CdpClient(capture.connection))
     assert.ok((await contextIds(watcherClient)).includes(context.browserContextId))
 
-    // The capture's process dies here: nothing disposes the context.
+    // The connection ends here, as when the capture's process leaves: nothing disposes the context.
     await capture.close()
     await untilGone(watcherClient, context.browserContextId)
-    assert.equal(isRunning(pid), true)
+    assert.equal(isRunning(), true)
     await watcher.close()
   }),
 )
 
-test('a message of 20 MiB arrives whole from Chrome', OPTIONS, () =>
+test('a message of 40 MiB arrives whole from Chrome', OPTIONS, () =>
   withChrome(async ({ endpoint }) => {
     const connected = await connectEndpoint(endpoint)
     const client = new CdpClient(connected.connection)
     const context = await createContext(client)
     const { session } = await openPage(client, context)
     const answer = await session.send<{ result: { value: string } }>('Runtime.evaluate', {
-      expression: "'a'.repeat(20 * 1024 * 1024)",
+      expression: "'a'.repeat(40 * 1024 * 1024)",
       returnByValue: true,
     })
-    assert.equal(answer.result.value.length, 20 * 1024 * 1024)
+    assert.equal(answer.result.value.length, 40 * 1024 * 1024)
     await context.dispose()
     await connected.close()
   }),

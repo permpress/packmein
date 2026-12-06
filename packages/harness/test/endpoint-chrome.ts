@@ -10,55 +10,37 @@ import {
   OWN_TRAFFIC_FEATURES,
   OWN_TRAFFIC_SWITCHES,
   PREFERENCES,
+  stop,
   withCleanUp,
 } from '../src/chrome.ts'
 
 const PORT_FILE_WAIT_MS = 60_000
-const STOP_TIME_LIMIT_MS = 10_000
 
 export interface EndpointChrome {
   /** For example `ws://127.0.0.1:41234/devtools/browser/<id>`. */
   endpoint: string
-  pid: number
-}
-
-/** True while a process with this id exists. */
-export function isRunning(pid: number): boolean {
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch (error) {
-    // EPERM means that it exists and is not ours.
-    return (error as NodeJS.ErrnoException).code === 'EPERM'
-  }
+  /** True until the browser's main process has ended and been collected. */
+  isRunning(): boolean
 }
 
 /** Chrome writes its port and the path of its WebSocket address, one to a line, once it listens. */
-async function readEndpoint(profile: string, browser: ChildProcess): Promise<string> {
+async function readEndpoint(
+  profile: string,
+  browser: ChildProcess,
+  startFailure: () => Error | undefined,
+): Promise<string> {
   const deadline = Date.now() + PORT_FILE_WAIT_MS
   while (Date.now() < deadline) {
+    const failure = startFailure()
+    if (failure) throw failure
     if (browser.exitCode !== null) throw new Error(`Chrome exited early (${browser.exitCode})`)
     const text = await readFile(join(profile, 'DevToolsActivePort'), 'utf8').catch(() => '')
     const [port, path] = text.split('\n')
-    if (port && path) return `ws://127.0.0.1:${port}${path}`
+    if (port && path && /^\/devtools\/browser\/\S+$/.test(path))
+      return `ws://127.0.0.1:${port}${path}`
     await sleep(50)
   }
   throw new Error('Chrome did not write DevToolsActivePort')
-}
-
-async function stop(pid: number): Promise<void> {
-  const deadline = Date.now() + STOP_TIME_LIMIT_MS
-  for (;;) {
-    try {
-      process.kill(-pid, 'SIGKILL')
-    } catch (error) {
-      const { code } = error as NodeJS.ErrnoException
-      // macOS answers EPERM while the last processes of a group are still ending.
-      if (code !== 'EPERM') return
-    }
-    if (Date.now() > deadline) throw new Error(`Chrome's process group ${pid} did not end`)
-    await sleep(50)
-  }
 }
 
 /**
@@ -71,11 +53,11 @@ export async function withEndpointChrome<T>(
   use: (chrome: EndpointChrome) => Promise<T>,
 ): Promise<T> {
   const profile = await mkdtemp(join(tempRoot, 'packmein-chrome-'))
-  let pid: number | undefined
+  let browser: ChildProcess | undefined
   const run = async () => {
     await mkdir(join(profile, 'Default'))
     await writeFile(join(profile, 'Default', 'Preferences'), JSON.stringify(PREFERENCES))
-    const browser = spawn(
+    const started = spawn(
       await findChrome(),
       [
         '--headless=new',
@@ -103,12 +85,20 @@ export async function withEndpointChrome<T>(
         env: { PATH: '/usr/bin:/bin', HOME: profile, TMPDIR: profile, LANG: 'en_US.UTF-8' },
       },
     )
-    pid = browser.pid
-    if (pid === undefined) throw new Error('Chrome could not be started')
-    return use({ endpoint: await readEndpoint(profile, browser), pid })
+    browser = started
+    // A failed start is reported by this event, which would otherwise end the test run.
+    let startFailure: Error | undefined
+    started.once('error', (error) => {
+      startFailure = error
+    })
+    const endpoint = await readEndpoint(profile, started, () => startFailure)
+    return use({
+      endpoint,
+      isRunning: () => started.exitCode === null && started.signalCode === null,
+    })
   }
   const endProcesses = async () => {
-    if (pid !== undefined) await stop(pid)
+    if (browser) await stop(browser)
   }
   const removeProfile = () =>
     rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })

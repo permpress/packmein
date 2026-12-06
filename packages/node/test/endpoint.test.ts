@@ -34,7 +34,13 @@ function closeReasonsOf(connection: { onClose(listener: (reason?: Error) => void
   return reasons
 }
 
-const nextTurn = () => new Promise((resolve) => setTimeout(resolve, 50))
+/** Waits until `condition` holds, polling; fails after 5 s. */
+async function settled(condition: () => boolean): Promise<void> {
+  for (let waited = 0; !condition(); waited += 10) {
+    assert.ok(waited < 5000, 'the condition never held')
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  }
+}
 
 test('connects, reads the version and drives the browser through a CdpClient', async () => {
   const server = await chromeServer('HeadlessChrome/158.0.8127.108')
@@ -73,7 +79,7 @@ test('a ws: address that is not on this machine is INVALID_INPUT and says to use
   assert.doesNotMatch(error.message, /SECRET|devtools/)
 })
 
-test('loopback names are accepted for ws:, and wss: for any host is not refused for its scheme', async () => {
+test('loopback names are accepted for ws:, and wss: is not refused for its scheme', async () => {
   for (const host of ['localhost', '127.0.0.1', '127.1', '[::1]']) {
     // Nothing listens on port 1, so the error is the connection's, not the address check's.
     const error = await rejection(
@@ -135,7 +141,7 @@ test('nothing listening is NO_BROWSER naming the origin, not the path or query',
 })
 
 test('a server that answers but is not Chrome is NO_BROWSER', async () => {
-  for (const product of ['Gecko', 'Chrome/158', '', 'Chrome/158.0.1.2 extra']) {
+  for (const product of ['Gecko', 'Foo/158.0.1.2', 'Chrome/158', '', 'Chrome/158.0.1.2 extra']) {
     const server = await chromeServer(product)
     const error = await rejection(connectEndpoint(server.url))
     assert.equal(error.code, 'NO_BROWSER', product)
@@ -191,6 +197,7 @@ test('a connection that drops rejects pending commands with the reason, and 1006
   const reason = closes[0]
   assert.ok(reason instanceof WebSocketCloseError)
   assert.equal(reason.reason, 'connection-lost')
+  assert.equal(server.methods.includes('Browser.close'), false, 'the browser is not touched')
 })
 
 test('a browser that closes politely is reported as closed-by-browser', async () => {
@@ -198,12 +205,13 @@ test('a browser that closes politely is reported as closed-by-browser', async ()
   const { connection } = await connectEndpoint(server.url)
   const closes = closeReasonsOf(connection)
   server.clients[0]?.sendClose(1001)
-  await nextTurn()
+  await settled(() => closes.length > 0)
   assert.equal((closes[0] as WebSocketCloseError).reason, 'closed-by-browser')
   assert.match(closes[0]?.message ?? '', /1001/)
   // A listener added after the close still hears of it.
-  assert.equal(closeReasonsOf(connection)[0] as unknown, undefined)
-  await nextTurn()
+  const late = closeReasonsOf(connection)
+  await settled(() => late.length > 0)
+  assert.equal(late[0], closes[0])
   assert.throws(() => connection.send('{}'), /closed/)
 })
 
@@ -277,7 +285,7 @@ test('a text frame over maxMessageBytes closes the socket with message-too-large
   connection.onMessage((text) => delivered.push(text))
   const closes = closeReasonsOf(connection)
   server.clients[0]?.sendText(JSON.stringify({ filler: 'x'.repeat(300) }))
-  await nextTurn()
+  await settled(() => closes.length > 0)
   assert.deepEqual(delivered, [])
   assert.equal((closes[0] as WebSocketCloseError).reason, 'message-too-large')
   assert.equal(server.clients[0]?.closeRequest?.reason, 'message-too-large')
@@ -293,7 +301,7 @@ test('the limit counts bytes, not characters', async () => {
   const closes = closeReasonsOf(connection)
   // 60 characters, 120 bytes.
   server.clients[0]?.sendText('é'.repeat(60))
-  await nextTurn()
+  await settled(() => closes.length > 0)
   assert.deepEqual(delivered, [])
   assert.equal((closes[0] as WebSocketCloseError).reason, 'message-too-large')
 })
@@ -304,7 +312,7 @@ test('a frame of exactly maxMessageBytes is delivered', async () => {
   const delivered: string[] = []
   connection.onMessage((text) => delivered.push(text))
   server.clients[0]?.sendText('a'.repeat(100))
-  await nextTurn()
+  await settled(() => delivered.length > 0)
   assert.equal(delivered.length, 1)
 })
 
@@ -315,7 +323,7 @@ test('a binary frame closes the connection as a protocol error', async () => {
   connection.onMessage((text) => delivered.push(text))
   const closes = closeReasonsOf(connection)
   server.clients[0]?.sendBinary(Buffer.from('{"id":1}'))
-  await nextTurn()
+  await settled(() => closes.length > 0)
   assert.deepEqual(delivered, [])
   assert.equal((closes[0] as WebSocketCloseError).reason, 'binary-frame')
 })
@@ -330,7 +338,7 @@ test('a listener that throws closes the connection and later listeners are not c
   connection.onMessage((text) => later.push(text))
   const closes = closeReasonsOf(connection)
   server.clients[0]?.sendText('{}')
-  await nextTurn()
+  await settled(() => closes.length > 0)
   assert.deepEqual(later, [])
   assert.equal((closes[0] as WebSocketCloseError).reason, 'listener-failed')
 })
@@ -340,7 +348,7 @@ test('a close listener that closes the connection does not replace the reason th
   const { connection } = await connectEndpoint(server.url, { maxMessageBytes: 200 })
   connection.onClose(() => connection.close())
   server.clients[0]?.sendText('x'.repeat(300))
-  await nextTurn()
+  await settled(() => server.clients[0]?.closeRequest !== undefined)
   assert.equal(server.clients[0]?.closeRequest?.reason, 'message-too-large')
 })
 
@@ -352,6 +360,19 @@ test('a socket that is not open when wrapped: connecting is refused, closed is r
   connecting.close()
   await new Promise((resolve) => connecting.addEventListener('close', resolve))
   const closes = closeReasonsOf(websocketConnection(connecting))
-  await nextTurn()
+  await settled(() => closes.length > 0)
   assert.equal((closes[0] as WebSocketCloseError).reason, 'connection-lost')
+})
+
+test('an option getter that changes its answer is read once', async () => {
+  const server = await chromeServer()
+  let reads = 0
+  const flipping = {
+    get maxMessageBytes() {
+      reads += 1
+      return reads === 1 ? 100_000 : -1
+    },
+  }
+  await (await connectEndpoint(server.url, flipping)).close()
+  assert.equal(reads, 1)
 })

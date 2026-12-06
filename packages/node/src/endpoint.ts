@@ -8,6 +8,8 @@ import { websocketConnection } from './websocket.ts'
 export const DEFAULT_CONNECT_MS = 10_000
 const SOCKET_CLOSE_WAIT_MS = 2000
 const CLOSED = 3
+/** What `Browser.getVersion` calls a Chrome: "Chrome/158..." or "HeadlessChrome/158...". */
+const CHROME_NAME = /^(Headless)?Chrome$/
 
 export interface ConnectEndpointOptions extends Pick<CaptureOptions, 'cookies'> {
   /** How long the browser has to accept the connection and answer `Browser.getVersion`. Default `DEFAULT_CONNECT_MS`. */
@@ -75,15 +77,23 @@ function parseEndpoint(address: unknown): EndpointAddress {
   return { href: url.href, origin }
 }
 
-function requireValidOptions(options: ConnectEndpointOptions): void {
+interface ReadOptions {
+  connectMs: number
+  maxMessageBytes: number | undefined
+  cookies: CaptureOptions['cookies'] | undefined
+}
+
+/** Reads each option once and checks the copy, so that a getter cannot answer differently later. */
+function readOptions(options: ConnectEndpointOptions): ReadOptions {
   if (typeof options !== 'object' || options === null) {
     throw new PackmeinError('INVALID_INPUT', 'the options must be an object')
   }
-  const { connectMs, maxMessageBytes } = options
-  if (connectMs !== undefined) requireWholeNumber('connectMs', connectMs, MAX_TIMER_MS)
+  const { connectMs = DEFAULT_CONNECT_MS, maxMessageBytes, cookies } = options
+  requireWholeNumber('connectMs', connectMs, MAX_TIMER_MS)
   if (maxMessageBytes !== undefined) {
     requireWholeNumber('maxMessageBytes', maxMessageBytes, MAX_MESSAGE_BYTES_LIMIT)
   }
+  return { connectMs, maxMessageBytes, cookies }
 }
 
 /** Resolves with the socket once it is open; rejects as `NO_BROWSER` when it cannot be. */
@@ -110,7 +120,9 @@ function openSocket({ href, origin }: EndpointAddress, connectMs: number): Promi
       resolve(socket)
     })
     // An error is followed by a close, and both mean that nothing listens or it is no WebSocket server.
-    socket.addEventListener('close', () => fail(`could not connect to ${origin}`))
+    socket.addEventListener('close', ({ code }) =>
+      fail(`could not connect to ${origin} (close code ${code})`),
+    )
   })
 }
 
@@ -141,7 +153,7 @@ async function readVersion(
     (why) => new PackmeinError('NO_BROWSER', `${origin}: ${why}`),
   )
   const version = parseProduct(product)
-  if (!version) {
+  if (!version || !CHROME_NAME.test(version.name)) {
     throw new PackmeinError(
       'NO_BROWSER',
       `${origin} is not a Chrome: it reports the product ${JSON.stringify(product.slice(0, 100))}`,
@@ -163,17 +175,17 @@ export async function connectEndpoint(
   options: ConnectEndpointOptions = {},
 ): Promise<ConnectedEndpoint> {
   const address = parseEndpoint(endpoint)
-  requireValidOptions(options)
-  const unsupported = unsupportedForEndpoint(options)
+  const { connectMs, maxMessageBytes, cookies } = readOptions(options)
+  const unsupported = unsupportedForEndpoint({ cookies })
   if (unsupported.length > 0) {
     throw new PackmeinError(
       'UNSUPPORTED_OPTION',
       `a supplied browser cannot honor these options: ${unsupported.join(', ')}`,
     )
   }
-  const { connectMs = DEFAULT_CONNECT_MS, maxMessageBytes } = options
   const deadline = Date.now() + connectMs
   const socket = await openSocket(address, connectMs)
+  // The options were checked above, so this cannot throw and leave the socket open.
   const connection = websocketConnection(socket, { maxMessageBytes })
   try {
     const version = await readVersion(
