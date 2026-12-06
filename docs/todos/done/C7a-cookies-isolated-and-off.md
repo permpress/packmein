@@ -5,7 +5,7 @@
 | Field | Value |
 |---|---|
 | ID | `C7a` |
-| Status | `ongoing` |
+| Status | `done` |
 | Plan | [packmein v1](../../plans/packmein-v1.md), sections 5.3, 5.4, 9.3 (D17) and 9.4 (row C7a) |
 | Depends on | C2a, C3 |
 | ADRs | None |
@@ -100,10 +100,46 @@ make ci
 
 ## Definition of done
 
-- [ ] Claimed: first commit moved this file `ready/` -> `ongoing/`
-- [ ] Follows the applicable guidelines
-- [ ] Both `/code-review` rounds run per `AGENTS.md`; findings and fixes in commit messages
-- [ ] `/write-readable-code` run if code changed; findings fixed or explained, listed in commit messages
-- [ ] Prose drafted with `/writing` and reviewed with `/writing-review`
-- [ ] `make check` and `make test` green
-- [ ] Moved `ongoing/` -> `done/` in the last work commit; plan updated; Implementation Record added
+- [x] Claimed: first commit moved this file `ready/` -> `ongoing/`
+- [x] Follows the applicable guidelines
+- [x] Both `/code-review` rounds run per `AGENTS.md`; findings and fixes in commit messages
+- [x] `/write-readable-code` run if code changed; findings fixed or explained, listed in commit messages
+- [x] Prose drafted with `/writing` and reviewed with `/writing-review`
+- [x] `make check` and `make test` green
+- [x] Moved `ongoing/` -> `done/` in the last work commit; plan updated; Implementation Record added
+
+## Implementation Record (2026-12-06)
+
+### What was built
+
+- `cookiePolicy(cookies)` in `packages/node/src/cookies.ts` returns a frozen policy: the profile preferences, `expectsNoCookies` and the losses. `'off'` gives `profile.default_content_setting_values.cookies = 2` and the loss `storage-disabled`, always. `'isolated'` and the default give nothing, because each capture has a context of its own (`createContext`, C1b). `{ file }` and `{ profile }` raise `UNSUPPORTED_OPTION` until C7b, and any other value raises `INVALID_INPUT`. A comment cites the research page so nobody retries the eight methods that failed.
+- `launchChrome({ cookies })` writes the preferences next to the launcher's own before it spawns Chrome, and returns the policy it used as `cookies`. A failed write is `NO_BROWSER` with the reason, and nothing starts.
+- `requireNoStoredCookies(client, context)` and `storedCookies` in `packages/cdp/src/cookie-check.ts` ask `Storage.getCookies` for the context. A cookie raises `CdpError('cookies-stored')`, naming domains only. The error kind is internal (D72).
+- Core: the loss code `storage-disabled`, informational, so the file stays `complete`.
+- `connectEndpoint` refuses `cookies: 'off'` with a message that says why, and refuses a misspelt value (`requireCookiesShape`).
+- Tests: 5 in `cookies.test.ts` plus 2 added, 4 new in `launch.test.ts`, 1 in `endpoint.test.ts`, 5 in `cdp/test/cookie-check.test.ts`, 1 in `core/test/report.test.ts`, and 11 real-Chrome cases in `packages/harness/test/node-cookies.test.ts`. Two isolated controls (the full page and the default context) show the server logging cookies on seven paths, so the zero-cookie tests can fail.
+- Planted fault, run once: an empty preference. The zero-cookie test failed with the server logging cookies. The fault was removed.
+- The injected bundle was regenerated in its own commit, because core's `LOSS_CODES` is in it.
+- No changeset (D23; private packages).
+
+### Deviations and notes
+
+- `storedCookies` takes the client and the context, not a session: `Storage.getCookies` is a browser-level command that names a context.
+- The site that logs cookies is `request-site.ts` (it gained `cookieRequests()` and header arrays), not `server.ts`. The sealed Chrome of the harness gained a `preferences` option, so the test passes the product's own preference. C8d will move that launcher onto `launchChrome` (D93).
+- Nothing calls `requireNoStoredCookies` or reads `policy.losses` in a capture yet, because the capture route is C9b. The rows "the report has `storage-disabled`", "the capture goes on" and "the capture fails with `cookies-stored`" are tested on `cookiePolicy` and on the check, not through a capture. C9b should take the policy from `launched.cookies`.
+- "The profile's cookie store is empty after close" is not tested. Chrome writes its cookie file lazily and the harness removes the profile on exit, so a check on disk would pass even for a Chrome that kept cookies. `Storage.getCookies` empty is the evidence.
+- The `writeFile` failure test mocks `node:fs/promises`, so it is skipped on Bun.
+- Preferences are merged one level deep: a top-level key of the extra preferences replaces the launcher's. Both docs say so.
+- The check sees cookies that still exist when it runs. A cookie set and deleted before it would escape. The README says so.
+
+### Reviews
+
+- Opus first round, two single-area reviews (production code, tests). Fixed: the policy returned by the launcher so a capture need not recompute it, frozen shared policies, a misspelt value accepted by `connectEndpoint`, a control that did not cover the frame, beacon, service worker and session storage, a 10 s poll in the page wait, a beacon race, the default-context case with no control and a race, and a favicon that broke a count. Not fixed: the cookie file on disk (above) and the end-to-end capture rows (C9b).
+- Readability: a fresh subagent given only the diff and the skill. Fixed in its own commit: plan IDs in comments, a wrong error code in a doc comment, a parameter that took more than it used, shadowed and unclear test names. Left: the `REASONS` lookup in `unsupported.ts`.
+- Opus second round: see the pull request.
+- Prose: drafted with the writing guidelines. The `writing-review` pass was a fresh subagent: see the pull request.
+
+### Open
+
+- Not tested: HTTPS, HTTP/2, partitioned cookies, third-party blocking differences, other Chrome versions, and Bun for the real-Chrome file (it runs on Node, as the other browser tests do).
+- `make ci`: see the pull request. The GitHub `code` job, with Bun, is the gate.
