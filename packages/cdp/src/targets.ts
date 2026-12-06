@@ -45,7 +45,11 @@ export interface LocalFrame {
 }
 
 export interface TargetTreeOptions {
-  /** Runs for each frame and worker, before Chrome lets it run; the target is not resumed until it returns. */
+  /**
+   * Runs for each frame and worker, before Chrome lets it run; the target is not resumed until it
+   * returns. It gets no signal: a setup that must give up after a time limit does so itself, by
+   * throwing or by never returning, and the target then stays paused until its context is disposed.
+   */
   onTarget(target: Target): Promise<void>
   /** The most targets, and the most in-process frames, that are tracked. Default `DEFAULT_MAX_TARGETS`. */
   maxTargets?: number | undefined
@@ -136,11 +140,11 @@ function record(value: unknown): Record<string, unknown> {
 /** The target that `Target.attachedToTarget` announces; undefined when the event is malformed. */
 function readAttached(params: unknown) {
   const { sessionId, targetInfo } = record(params)
-  const { targetId, type, url } = record(targetInfo)
+  const { targetId, type, url, subtype } = record(targetInfo)
   if (typeof sessionId !== 'string' || typeof targetId !== 'string' || typeof type !== 'string') {
     return undefined
   }
-  return { sessionId, targetId, type, url: text(url) ?? '' }
+  return { sessionId, targetId, type, url: text(url) ?? '', subtype: text(subtype) }
 }
 
 /**
@@ -159,6 +163,7 @@ export class TargetTree {
   readonly #failure = new AbortController()
   readonly #stopListening: () => void
   #stopped = false
+  readonly #stopSignal = new AbortController()
   readonly #rootSessionId: string
 
   private constructor(client: CdpClient, page: TrackedTarget, options: TargetTreeOptions) {
@@ -173,7 +178,10 @@ export class TargetTree {
     this.#rootSessionId = page.sessionId
     this.#stopListening = client.on((event) => this.#handle(event))
     // The browser's end takes every session with it, and no `detachedFromTarget` follows.
-    client.closed.addEventListener('abort', () => this.#endAll(), { once: true })
+    client.closed.addEventListener('abort', () => this.#endAll(), {
+      once: true,
+      signal: this.#stopSignal.signal,
+    })
   }
 
   /**
@@ -228,9 +236,13 @@ export class TargetTree {
     if (this.#failure.signal.aborted) throw this.#failure.signal.reason
   }
 
-  /** Stops listening. Targets stay attached until their context is disposed. */
+  /**
+   * Stops listening, so call it just before disposing the context. Targets stay attached, and
+   * those that are still paused or start later stay paused until the context is disposed.
+   */
   stop(): void {
     this.#stopped = true
+    this.#stopSignal.abort()
     this.#stopListening()
   }
 
@@ -290,7 +302,8 @@ export class TargetTree {
       )
       return
     }
-    const kind = KINDS.get(attached.type) ?? 'other'
+    // A page that Chrome prerenders can become the capture's document, so it is set up like a frame.
+    const kind = attached.subtype === 'prerender' ? 'frame' : (KINDS.get(attached.type) ?? 'other')
     const target = new TrackedTarget(this.#client, {
       ...attached,
       kind,
@@ -353,7 +366,7 @@ export class TargetTree {
     const frame = attached ? record(params) : record(record(params).frame)
     const frameId = text(attached ? frame.frameId : frame.id)
     // The main frame of a frame's own process is the target itself, which the tree already holds.
-    if (frameId === undefined || this.#isTargetId(frameId)) return
+    if (frameId === undefined || frameId === owner.targetId) return
     const known = this.#localFrames.get(frameId)
     if (known === undefined && this.#localFrames.size >= this.#maxTargets) {
       this.#fail(
@@ -367,11 +380,6 @@ export class TargetTree {
       url: attached ? (known?.url ?? '') : (text(frame.url) ?? ''),
       sessionId: owner.sessionId,
     })
-  }
-
-  #isTargetId(id: string): boolean {
-    for (const target of this.#targets.values()) if (target.targetId === id) return true
-    return false
   }
 
   #halted(): boolean {

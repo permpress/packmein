@@ -5,10 +5,10 @@ export interface CaptureContext {
   readonly browserContextId: string
   /**
    * Closes the context with its pages. Safe to call again; a failed disposal may be retried.
-   * Resolves once the client has ended, because the connection's end disposes the context
-   * (`disposeOnDetach`), so cleanup never hides the error that ended the capture. Any other
-   * failure rejects. A page that `openPage` or `createContext` could not finish opening, because
-   * of an abort, goes with the context.
+   * When the command fails because the client has ended, it resolves: the connection's end
+   * disposes the context (`disposeOnDetach`), and cleanup must not hide the error that ended the
+   * capture. Any other failure rejects. A `createContext` that was aborted while Chrome made the
+   * context returns no context to dispose, and Chrome removes it when the connection ends.
    */
   dispose(): Promise<void>
 }

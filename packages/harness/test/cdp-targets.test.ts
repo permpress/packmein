@@ -6,7 +6,7 @@ import { startFixtureServer } from '../src/server.ts'
 import { withCdpClient } from './cdp-helpers.ts'
 import { BROWSER_TEST, serving } from './offline-helpers.ts'
 
-const FLAG_SCRIPT = 'window.__setUpBy = "setup"'
+const flagScript = (by: string) => `window.__setUpBy = ${JSON.stringify(by)}`
 // Runs as the page's own first script, and writes down what the setup left behind.
 const READ_FLAG = '<script>document.title = "flag:" + window.__setUpBy</script>'
 
@@ -15,14 +15,18 @@ async function plantFlag(target: Target): Promise<void> {
   // A slow setup: a target that Chrome let run early would load its document first.
   await sleep(300)
   await target.session.send('Page.enable')
-  await target.session.send('Page.addScriptToEvaluateOnNewDocument', { source: FLAG_SCRIPT })
+  await target.session.send('Page.addScriptToEvaluateOnNewDocument', {
+    source: flagScript(`setup of a ${target.kind}`),
+  })
 }
 
 async function startCapture(client: CdpClient, onTarget: (target: Target) => Promise<void>) {
   const context = await createContext(client)
   const page = await openPage(client, context)
   await page.session.send('Page.enable')
-  await page.session.send('Page.addScriptToEvaluateOnNewDocument', { source: FLAG_SCRIPT })
+  await page.session.send('Page.addScriptToEvaluateOnNewDocument', {
+    source: flagScript('the capture page'),
+  })
   const tree = await TargetTree.start(client, page, { onTarget })
   return { context, page, tree }
 }
@@ -47,7 +51,7 @@ const byUrl = (tree: TargetTree, part: string) =>
   tree.targets().find((target) => target.url.includes(part))
 
 test(
-  'the frames fixture gives three targets, each set up before its first script',
+  'the frames fixture gives three targets with the right chain of parents',
   BROWSER_TEST,
   async (t) => {
     const server = await startFixtureServer()
@@ -96,7 +100,7 @@ test('a script in the innermost frame sees the flag that setup planted', BROWSER
           async () =>
             (await evaluate(inner, 'document.title'))?.toString().startsWith('flag:') === true,
         )
-        assert.equal(await evaluate(inner, 'document.title'), 'flag:setup')
+        assert.equal(await evaluate(inner, 'document.title'), 'flag:setup of a frame')
       })
     },
   )
@@ -106,7 +110,7 @@ test('a dedicated worker is attached, set up and marked as a worker', BROWSER_TE
   await serving(
     {
       body: '<script>new Worker("worker.js")</script>',
-      files: { 'worker.js': 'setInterval(() => {}, 1000)' },
+      files: { 'worker.js': 'self.started = true; setInterval(() => {}, 1000)' },
     },
     async (server, url) => {
       await withCdpClient(server.origins, async (client) => {
@@ -126,7 +130,7 @@ test('a dedicated worker is attached, set up and marked as a worker', BROWSER_TE
         assert.deepEqual(commands, ['setup of the worker'])
         assert.equal(worker?.parentSessionId, tree.targets()[0]?.sessionId)
         // Resumed: a worker still waiting for the debugger answers nothing.
-        assert.equal(await evaluate(worker as Target, '1 + 1'), 2)
+        assert.equal(await evaluate(worker as Target, 'self.started'), true)
       })
     },
   )
@@ -158,7 +162,7 @@ test(
                   ?.toString()
                   .startsWith('flag:') === true,
             )
-            assert.equal(await evaluate(frame as Target, 'document.title'), 'flag:setup')
+            assert.equal(await evaluate(frame as Target, 'document.title'), 'flag:setup of a frame')
           },
           { isolateSandboxedIframes: true },
         )
@@ -358,7 +362,7 @@ test('two captures in two contexts do not see each other', BROWSER_TEST, async (
   )
 })
 
-test('every target is gone when the sealed Chrome closes', BROWSER_TEST, async () => {
+test('the tree marks every target gone when the sealed Chrome closes', BROWSER_TEST, async () => {
   const server = await startFixtureServer()
   try {
     let tree: TargetTree | undefined

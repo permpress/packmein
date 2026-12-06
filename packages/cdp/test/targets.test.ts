@@ -315,11 +315,39 @@ test('a target still in setup is not resumed once another setup has failed', asy
   assert.ok(!chrome.methods().includes('Runtime.runIfWaitingForDebugger@slow'))
 })
 
-test('a limit that is not a whole number is refused', async () => {
+test('a limit below one is refused', async () => {
   await assert.rejects(
     startTree(fakeChrome(), async () => {}, 0),
     { code: 'INVALID_INPUT' },
   )
+})
+
+test('a frame first seen as a local frame is dropped when it gets a target', async () => {
+  const chrome = fakeChrome()
+  const tree = await startTree(chrome)
+  chrome.emit('Page.frameAttached', { frameId: 't-f', parentFrameId: 'top' }, 'page')
+  assert.equal(tree.localFrames().length, 1)
+  chrome.attach('page', 'f', 'iframe')
+  assert.deepEqual(tree.localFrames(), [])
+})
+
+test('a prerendered page is set up like a frame', async () => {
+  const chrome = fakeChrome()
+  const setUp: string[] = []
+  const tree = await startTree(chrome, async (target) => {
+    setUp.push(target.sessionId)
+  })
+  chrome.emit(
+    'Target.attachedToTarget',
+    {
+      sessionId: 'pre',
+      targetInfo: { targetId: 't-pre', type: 'page', subtype: 'prerender', url: 'http://a.test/' },
+    },
+    'page',
+  )
+  await tree.settled()
+  assert.deepEqual(setUp, ['pre'])
+  assert.deepEqual(kinds(tree), ['page:page', 'pre:frame'])
 })
 
 test('a changed address is recorded', async () => {
@@ -380,6 +408,19 @@ test('a context holds the capture page, and disposing it twice sends one command
       'Target.attachToTarget',
       'Target.disposeBrowserContext',
     ],
+  )
+})
+
+test('a failed disposal can be tried again', async () => {
+  const chrome = fakeChrome()
+  const context = await createContext(chrome.client)
+  chrome.fail('Target.disposeBrowserContext')
+  await assert.rejects(context.dispose(), { kind: 'command' })
+  chrome.fail('nothing')
+  await context.dispose()
+  assert.equal(
+    chrome.sent.filter(({ method }) => method === 'Target.disposeBrowserContext').length,
+    2,
   )
 })
 
