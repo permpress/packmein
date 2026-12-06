@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import type { Loss } from '@packmein/cdp'
+import { requireCookiesShape } from '../src/cookies.ts'
 import { cookiePolicy } from '../src/index.ts'
 
 test("'off' blocks every cookie by a profile preference and always reports the storage loss", () => {
@@ -50,4 +52,22 @@ test('a combined value or a list is a type error and is refused when it runs', (
     () => cookiePolicy(['off', { profile: '/p' }]),
     { code: 'INVALID_INPUT' },
   )
+})
+
+test('the shared policies cannot be changed by a caller', () => {
+  const policy = cookiePolicy('off')
+  assert.throws(() => {
+    ;(policy.losses as Loss[]).push({ code: 'x', detail: 'y' })
+  }, TypeError)
+  assert.throws(() => {
+    ;(
+      policy.preferences as { profile: { default_content_setting_values: { cookies: number } } }
+    ).profile.default_content_setting_values.cookies = 1
+  }, TypeError)
+})
+
+test('a path must be text, and a misspelt value is refused by the shape check', () => {
+  for (const cookies of ['OFF', 42, {}, { file: 5 }, { file: '' }, { file: 'a', profile: 'b' }]) {
+    assert.throws(() => requireCookiesShape(cookies), { code: 'INVALID_INPUT' }, String(cookies))
+  }
 })

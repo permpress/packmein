@@ -27,6 +27,7 @@ const FULL_PAGE = (origins: [string, string]) => `<!doctype html><meta charset="
 <img src="/pixel.png"><script src="/script.js"></script>
 <iframe src="${origins[1]}/frame.html"></iframe>
 <script type="module">
+  window.pageDone = (async () => {
   const out = {}
   const attempt = async (name, work) => {
     try { out[name] = await work() } catch (error) { out[name] = 'threw ' + error.name }
@@ -43,7 +44,8 @@ const FULL_PAGE = (origins: [string, string]) => `<!doctype html><meta charset="
     worker.onmessage = () => resolve('answered')
     worker.onerror = () => reject(new Error('worker'))
   }))
-  window.pageOutcome = out
+  return out
+  })()
 </script>`
 
 const PIXEL_FILE: SiteFile = { type: 'image/png', body: 'x' }
@@ -103,16 +105,32 @@ async function visit(tab: Tab, site: Site, ...pathsToLoad: string[]) {
 async function loadFullPage(tab: Tab, site: Site): Promise<Record<string, unknown>> {
   await limited('seeding the framed origin', navigate(tab, `${site.origins[1]}/seed`))
   await visit(tab, site, '/seed', '/full.html')
-  for (let tries = 0; tries < 100; tries += 1) {
-    const { result } = await tab.page.session.send<{ result: { value?: Record<string, unknown> } }>(
-      'Runtime.evaluate',
-      { expression: 'window.pageOutcome', returnByValue: true },
-    )
-    if (result.value !== undefined) return result.value
-    await new Promise((done) => setTimeout(done, 100))
-  }
-  throw new Error('the page script never finished')
+  const { result } = await limited(
+    'the page script finishing',
+    tab.page.session.send<{ result: { value: Record<string, unknown> } }>('Runtime.evaluate', {
+      expression: 'window.pageDone',
+      awaitPromise: true,
+      returnByValue: true,
+    }),
+  )
+  // A beacon is only queued when the script ends, so wait for it to arrive before reading the log.
+  await limited(
+    'the beacon arriving',
+    waitFor(() => site.hits('/beacon') > 0),
+  )
+  return result.value
 }
+
+/** Every request of the full page that carries the seeded cookie in the control run, and that `off` must leave bare. */
+const COOKIE_PATHS = [
+  '/pixel.png',
+  '/script.js',
+  '/redirect',
+  '/after',
+  '/beacon',
+  '/from-worker',
+  '/frame-pixel.png',
+]
 
 const paths = (site: Site) => site.cookieRequests().map(({ path }) => path)
 
@@ -123,9 +141,11 @@ test(
     withCookieChrome('isolated', async (client, site) => {
       const tab = await open(client)
       const outcome = await loadFullPage(tab, site)
-      assert.ok(paths(site).includes('/pixel.png'), 'a subresource carries the seeded cookie')
-      assert.ok(paths(site).includes('/redirect'))
-      assert.ok(paths(site).includes('/from-worker'), 'a worker request carries it too')
+      for (const path of COOKIE_PATHS) {
+        assert.ok(paths(site).includes(path), `${path} carries a cookie when cookies are kept`)
+      }
+      assert.equal(outcome.serviceWorker, 'registered')
+      assert.equal(outcome.sessionStorage, '1')
       assert.match(String(outcome.cookieAfterWrite), /inline=1/)
       assert.equal(outcome.localStorage, '1')
       assert.ok((await storedCookies(client, tab.context)).length > 0)
@@ -145,10 +165,12 @@ test(
         site.cookieRequests().filter(({ path }) => path === '/echo'),
         [{ path: '/echo', cookie: 'seed=1' }],
       )
-      const before = site.cookieRequests().length
+      const echoWithCookie = () =>
+        site.cookieRequests().filter(({ path }) => path === '/echo').length
+      const before = echoWithCookie()
       const second = await open(client)
       await visit(second, site, '/echo')
-      assert.equal(site.cookieRequests().length, before, 'the new context starts with no cookie')
+      assert.equal(echoWithCookie(), before, 'the new context starts with no cookie')
       assert.deepEqual(await storedCookies(client, second.context), [
         { name: 'echo', domain: '127.0.0.1' },
       ])
@@ -184,7 +206,7 @@ test(
       assert.deepEqual(await storedCookies(client, tab.context), [])
       await requireNoStoredCookies(client, tab.context)
       // The page did load, and its requests did reach the server, which tried to set cookies.
-      for (const path of ['/pixel.png', '/redirect', '/after', '/beacon', '/frame.html']) {
+      for (const path of [...COOKIE_PATHS, '/frame.html']) {
         assert.ok(site.hits(path) > 0, path)
       }
       assert.equal(outcome.redirect, 200)
@@ -240,27 +262,54 @@ test('off: a frame of another origin sends nothing and stores nothing', BROWSER_
   }),
 )
 
-test('off: the browser’s default context behaves like a capture context', BROWSER_TEST, () =>
-  withCookieChrome('off', async (client, site) => {
+/** Loads two pages in the browser's default context, each to its end, and returns its stored cookies. */
+async function usingDefaultContext(client: CdpClient, site: Site): Promise<unknown[]> {
+  for (const path of ['/seed', '/echo']) {
     // A page made without a context of its own lives in the default one.
     const { targetId } = await client.send<{ targetId: string }>('Target.createTarget', {
-      url: `${site.origins[0]}/seed`,
+      url: `${site.origins[0]}${path}`,
     })
+    const { sessionId } = await client.send<{ sessionId: string }>('Target.attachToTarget', {
+      targetId,
+      flatten: true,
+    })
+    const session = client.session(sessionId)
     await limited(
-      'the default-context page loading',
-      waitFor(() => site.hits('/seed') > 0),
+      `${path} loading in the default context`,
+      waitForAsync(async () => {
+        const { result } = await session.send<{ result: { value: string } }>('Runtime.evaluate', {
+          expression: 'document.readyState',
+          returnByValue: true,
+        })
+        return result.value === 'complete' && site.hits(path) > 0
+      }),
     )
-    // A second page in the same context: it would send the first page's cookie if one were kept.
-    await client.send('Target.createTarget', { url: `${site.origins[0]}/pixel.png` })
-    await limited(
-      'the second load',
-      waitFor(() => site.hits('/pixel.png') > 0),
-    )
-    assert.deepEqual(site.cookieRequests(), [])
-    const { cookies } = await client.send<{ cookies: unknown[] }>('Storage.getCookies')
-    assert.deepEqual(cookies, [])
     await client.send('Target.closeTarget', { targetId })
-  }),
+  }
+  return (await client.send<{ cookies: unknown[] }>('Storage.getCookies')).cookies
+}
+
+test(
+  'off: the browser’s default context sends and stores nothing, like a capture context',
+  BROWSER_TEST,
+  () =>
+    withCookieChrome('off', async (client, site) => {
+      assert.deepEqual(await usingDefaultContext(client, site), [])
+      assert.deepEqual(site.cookieRequests(), [])
+    }),
+)
+
+test(
+  'isolated, the control for the default context: the second page sends the first one’s cookie',
+  BROWSER_TEST,
+  () =>
+    withCookieChrome('isolated', async (client, site) => {
+      assert.equal((await usingDefaultContext(client, site)).length, 2)
+      assert.deepEqual(
+        site.cookieRequests().filter(({ path }) => path === '/echo'),
+        [{ path: '/echo', cookie: 'seed=1' }],
+      )
+    }),
 )
 
 test('a Chrome that ignores the setting fails the check with cookies-stored', BROWSER_TEST, () =>
@@ -282,4 +331,8 @@ test('a Chrome that ignores the setting fails the check with cookies-stored', BR
 
 async function waitFor(condition: () => boolean): Promise<void> {
   while (!condition()) await new Promise((done) => setTimeout(done, 50))
+}
+
+async function waitForAsync(condition: () => Promise<boolean>): Promise<void> {
+  while (!(await condition())) await new Promise((done) => setTimeout(done, 50))
 }

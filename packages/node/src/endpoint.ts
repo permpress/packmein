@@ -1,5 +1,6 @@
 import { type CaptureOptions, type CdpConnection, PackmeinError } from '@packmein/cdp'
 import { askForProduct } from './browser-version.ts'
+import { requireCookiesShape } from './cookies.ts'
 import { MAX_MESSAGE_BYTES_LIMIT, MAX_TIMER_MS, requireWholeNumber } from './pipe.ts'
 import { unsupportedForEndpoint, unsupportedForEndpointMessage } from './unsupported.ts'
 import { type ChromeVersion, parseProduct, requireSupportedVersion } from './version.ts'
@@ -93,6 +94,7 @@ function readOptions(options: ConnectEndpointOptions): ReadOptions {
   }
   const { connectMs = DEFAULT_CONNECT_MS, maxMessageBytes, cookies } = options
   requireWholeNumber('connectMs', connectMs, MAX_TIMER_MS)
+  requireCookiesShape(cookies)
   if (maxMessageBytes !== undefined) {
     requireWholeNumber('maxMessageBytes', maxMessageBytes, MAX_MESSAGE_BYTES_LIMIT)
   }

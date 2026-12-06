@@ -22,38 +22,51 @@ const STORAGE_DISABLED_DETAIL =
 // interception and storage-access denial all failed (docs/research/capture-engine/byte-retrieval.md, "Cookies off needs a launch preference").
 // The settings page itself is private and may change, so do not retry those, and rely on the check
 // after the load (`requireNoStoredCookies`) to catch a Chrome that ignores this key.
-const COOKIES_OFF_PREFERENCES = {
-  profile: { default_content_setting_values: { cookies: 2 } },
-}
+const COOKIES_OFF_PREFERENCES = Object.freeze({
+  profile: Object.freeze({
+    default_content_setting_values: Object.freeze({ cookies: 2 }),
+  }),
+})
 
-const ISOLATED: CookiePolicy = { preferences: {}, expectsNoCookies: false, losses: [] }
-const OFF: CookiePolicy = {
+const ISOLATED: CookiePolicy = Object.freeze({
+  preferences: Object.freeze({}),
+  expectsNoCookies: false,
+  losses: Object.freeze([]),
+})
+const OFF: CookiePolicy = Object.freeze({
   preferences: COOKIES_OFF_PREFERENCES,
   expectsNoCookies: true,
   // Always reported: packmein cannot know what the page would have done with storage.
-  losses: [{ code: 'storage-disabled', detail: STORAGE_DISABLED_DETAIL }],
+  losses: Object.freeze([
+    Object.freeze({ code: 'storage-disabled', detail: STORAGE_DISABLED_DETAIL }),
+  ]),
+})
+
+/** Throws `INVALID_INPUT` unless `cookies` has the shape of the option; a cookie file or profile needs a text path. */
+export function requireCookiesShape(cookies: unknown): void {
+  if (cookies === undefined || cookies === 'isolated' || cookies === 'off') return
+  if (typeof cookies === 'object' && cookies !== null && !Array.isArray(cookies)) {
+    const { file, profile } = cookies as { file?: unknown; profile?: unknown }
+    const named = [file, profile].filter((path) => path !== undefined)
+    if (named.length === 1 && typeof named[0] === 'string' && named[0] !== '') return
+  }
+  throw new PackmeinError(
+    'INVALID_INPUT',
+    "cookies must be 'isolated', 'off', { file: path } or { profile: path }",
+  )
 }
 
 /**
  * What `cookies` asks of the launcher and of the capture. Each capture has a context of its own
  * (`createContext`), so `'isolated'`, the default, needs nothing more. A cookie file or a profile is
- * not supported yet and is refused, never ignored.
+ * not supported yet and is refused, never ignored. The result is frozen and shared.
  */
 export function cookiePolicy(cookies: CaptureOptions['cookies'] | undefined): CookiePolicy {
+  requireCookiesShape(cookies)
   if (cookies === undefined || cookies === 'isolated') return ISOLATED
   if (cookies === 'off') return OFF
-  if (
-    typeof cookies === 'object' &&
-    cookies !== null &&
-    ('file' in cookies || 'profile' in cookies)
-  ) {
-    throw new PackmeinError(
-      'UNSUPPORTED_OPTION',
-      'cookies: { file } and cookies: { profile } are not supported yet',
-    )
-  }
   throw new PackmeinError(
-    'INVALID_INPUT',
-    "cookies must be 'isolated', 'off', { file } or { profile }",
+    'UNSUPPORTED_OPTION',
+    'cookies: { file } and cookies: { profile } are not supported yet',
   )
 }

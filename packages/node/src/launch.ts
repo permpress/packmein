@@ -96,6 +96,8 @@ export interface LaunchChromeOptions {
 export interface LaunchedChrome {
   connection: CdpConnection
   version: ChromeVersion
+  /** What the capture must check and report for the `cookies` option this browser was started for; use this, not a second `cookiePolicy` call. */
+  cookies: CookiePolicy
   /**
    * Ends the browser with every helper process, then removes the profile. Safe to call again and
    * after a crash. Rejects once if the profile could not be removed.
@@ -330,5 +332,5 @@ export async function launchChrome(options: LaunchChromeOptions = {}): Promise<L
       ? error
       : new PackmeinError('NO_BROWSER', `Chrome could not be started: ${error}`, { cause: error })
   }
-  return { connection, version, close: closeOnce(endGroup, connection, profile) }
+  return { connection, version, cookies: policy, close: closeOnce(endGroup, connection, profile) }
 }

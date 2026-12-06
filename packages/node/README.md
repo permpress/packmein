@@ -41,6 +41,8 @@ The cost of `'off'`: with cookies blocked, Chrome 158 also throws `SecurityError
 
 `cookiePolicy` returns what a capture needs: the `preferences` for the launcher, `expectsNoCookies`, and the `losses`. After the page has loaded, a capture with `expectsNoCookies` calls `requireNoStoredCookies(client, context)` from `@packmein/cdp`. Chrome's setting is private and may change in a release, so a cookie in the context fails the capture with a `CdpError` of kind `cookies-stored`, which names domains and never cookie names or values. It is a plain failure with a reason, not a public error code. No protocol command stops cookies instead of this preference: the other eight methods that E3 tried all failed.
 
+The check sees cookies that exist when it runs, so a cookie that Chrome set and then deleted would escape it. `launchChrome` returns the policy it used as `cookies`, and a capture takes the check and the loss from there.
+
 Not tested: HTTPS, HTTP/2, partitioned cookies, third-party blocking differences and Chrome versions other than 158.
 
 ## The sandbox
