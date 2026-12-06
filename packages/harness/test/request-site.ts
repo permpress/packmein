@@ -50,6 +50,12 @@ export async function startSite(files: (origins: [string, string]) => Record<str
     const answer = () => {
       if (file === undefined) {
         response.writeHead(404, { 'content-type': 'text/plain' }).end('not found')
+      } else if (
+        file.headers?.etag !== undefined &&
+        request.headers['if-none-match'] === file.headers.etag
+      ) {
+        // A revalidation of what the browser holds: no body.
+        response.writeHead(304, { etag: file.headers.etag }).end()
       } else if (file.hang) {
         response
           .writeHead(200, { 'content-type': file.type ?? 'text/plain' })

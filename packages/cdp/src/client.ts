@@ -166,6 +166,11 @@ export class CdpClient {
     )
   }
 
+  /** The longest message, in characters, that the client accepts before it closes itself. */
+  get maxMessageChars(): number {
+    return this.#maxMessageChars
+  }
+
   /** Replies that matched no waiting command: late, repeated or never asked for. */
   get unmatchedReplies(): number {
     return this.#unmatchedReplies

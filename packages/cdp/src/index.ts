@@ -1,3 +1,13 @@
+export type { MissReason } from './body.ts'
+export {
+  type ByteFetcher,
+  type ByteFetcherOptions,
+  type ByteOutcome,
+  createByteFetcher,
+  DEFAULT_EAGER_BUDGET_BYTES,
+  DEFAULT_PARALLEL_READS,
+  VIA_LOAD,
+} from './bytes.ts'
 export {
   CdpClient,
   type CdpClientOptions,

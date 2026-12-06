@@ -35,7 +35,6 @@ Todos that can be claimed once everything in their `Depends on` is in `done/`. C
 | [C4](C4-cdp-scroll.md) | Chrome step: scroll for lazy content |
 | [C5b](C5b-cdp-frames.md) | On hold: child frames, cross-origin frames |
 | [C5c](C5c-cdp-closed-shadow-roots.md) | On hold: closed shadow roots resolved with the protocol |
-| [C6a](C6a-cdp-bytes-at-load.md) | Chrome step: resource bytes read at load |
 | [C6b](C6b-cdp-byte-fallbacks.md) | Chrome step: content and network fallbacks, possible differences flagged |
 | [C7a](C7a-cookies-isolated-and-off.md) | Chrome step: cookies `isolated` and `off` |
 | [C7b](C7b-cookie-file-and-profile.md) | Chrome step: cookie file and dedicated profile |
