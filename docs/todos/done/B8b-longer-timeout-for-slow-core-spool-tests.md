@@ -105,7 +105,7 @@ None.
 ### Checks
 
 - `pnpm run check-code` passes.
-- All three files pass under `node --test`. Under `bun test` the three tests were run on a machine with a load average of 400 to 570, so they timed out at the new 30 s limit (50 to 68 s of wall time). That shows the limit is honoured and is not a result for the change. Under that load a few 25 MiB tests of `pack-limits.test.ts` also passed 5 s. See the open question.
+- All three files pass under `node --test`. Under `bun test` the three tests were run on a machine with a load average of 400 to 570, so they timed out at the new 30 s limit (50 to 68 s of wall time). That shows the limit is honoured and is not a result for the change. Under that load a few 25 MiB tests of `pack-limits.test.ts` also ran past 5 s. See the open question.
 - `make ci`: GitHub's `code` job (full `make ci` with Bun) is the gate; see the PR.
 - Prose was drafted with the `writing` skill and reviewed by the author only (a self-review).
 
