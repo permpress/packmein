@@ -31,7 +31,6 @@ Todos that can be claimed once everything in their `Depends on` is in `done/`. C
 | [B17](B17-source-address-cleaning.md) | Remove credentials and token parameters from addresses |
 | [B18](B18-svg-and-mathml.md) | SVG and MathML by stages (D65); the umbrella, the first stage is B18a |
 | [B18a](B18a-sanitise-svg-images.md) | Sanitise SVG files so an `img` and a CSS image can embed them |
-| [C3](C3-cdp-navigate-and-wait.md) | Chrome step: navigate, wait, scripts off, timeouts |
 | [C4](C4-cdp-scroll.md) | Chrome step: scroll for lazy content |
 | [C5a](C5a-cdp-capture-driver.md) | Chrome step: capture the top frame through the injected bundle |
 | [C5b](C5b-cdp-frames.md) | On hold: child frames, cross-origin frames |
