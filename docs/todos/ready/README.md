@@ -6,8 +6,6 @@ Todos that can be claimed once everything in their `Depends on` is in `done/`. C
 |---|---|
 | [H1](H1-real-page-runner.md) | On hold: the real-page runner |
 | [H2](H2-scheduled-real-page-runs.md) | On hold: nightly and weekly real-page runs |
-| [E11](E11-css-source-in-a-page.md) | Research: where the walker reads CSS from |
-| [E12](E12-canvas-and-video-frames-in-a-page.md) | Research: what a page can read from a canvas or video frame |
 | [B11a](B11a-css-reference-rewriter.md) | CSS reference rewriter in core |
 | [B11c](B11c-verifier-checks-css.md) | Verifier accepts CSS that passes an allowlist check |
 | [B11b](B11b-serializer-writes-stylesheets.md) | Serializer writes `style` elements |
@@ -39,7 +37,6 @@ Todos that can be claimed once everything in their `Depends on` is in `done/`. C
 | [C6b](C6b-cdp-byte-fallbacks.md) | Chrome step: content and network fallbacks, possible differences flagged |
 | [C7a](C7a-cookies-isolated-and-off.md) | Chrome step: cookies `isolated` and `off` |
 | [C7b](C7b-cookie-file-and-profile.md) | Chrome step: cookie file and dedicated profile |
-| [C8a](C8a-egress-policy-research.md) | Research: how to block private addresses (proxy or interception) |
 | [C8b](C8b-egress-proxy.md) | Chrome step: egress address table and checked resolver |
 | [C8d](C8d-egress-proxy-and-launcher.md) | Chrome step: egress proxy and launcher wiring |
 | [C8c](C8c-egress-tests.md) | Chrome step: egress tests through the route |

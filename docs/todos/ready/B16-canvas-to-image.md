@@ -1,6 +1,8 @@
 # B16: Keep what a canvas shows
 
-> Depends on research: [E12](E12-canvas-and-video-frames-in-a-page.md) says which canvases a page can read and how to detect a blank one. The design below is our proposal, and the first step revises it against E12's result.
+> Depends on research: [E12](../done/E12-canvas-and-video-frames-in-a-page.md) says which canvases a page can read and how to detect a blank one. The design below is our proposal, and the first step revises it against E12's result.
+>
+> **E12 result (2026-12-05), recommended, awaiting the owner:** see the [results](../../research/capture-engine/canvas-and-video-frames.md). The synchronous saved `toDataURL` read is right for 2D, `bitmaprenderer`, shadow-tree, frame and buffer-preserving WebGL canvases in Chrome, Firefox and WebKit. Detect a blank by decoding the PNG and counting non-transparent pixels. Pixels cannot tell a blank WebGL canvas (no `preserveDrawingBuffer`, read after the frame) from an empty one, so the early hook should record each canvas's context type and attributes, and the walker should report a risk loss for a recorded WebGL canvas without a preserved buffer that is read after the draw, whatever its pixels. Do not probe `getContext` on a canvas with no context. A tainted canvas throws `SecurityError` on `toDataURL`; the `elementImage` hook is the fallback. Forcing `preserveDrawingBuffer` is an option, not a default. Whether a blank-risk canvas makes the file `partial` is the owner's decision.
 
 | Field | Value |
 |---|---|
@@ -24,7 +26,7 @@ Make the whole `state` fixture pass through the bundle. The walker turns each ca
 - [B7](../done/B7-state-and-cost-measures.md): the state measure hashes the pixels in a canvas's box; "a saver that replaces a canvas with an `img` of the same pixels loses the line". The `state` fixture's hand-written file keeps the `canvas` and draws its content as a background of data.
 - [B8](../done/B8-record-and-report-types.md): `ElementState` `{ type: 'canvas'; image: ResourceHandle }`. [B9a](../done/B9a-serializer-documents.md): state records are not written, and [B15b](B15b-write-form-state.md) keeps `state-dropped` for a canvas record until this todo.
 - [B11e](B11e-inline-style-attributes.md): the `{ css }` attribute form this todo uses for a generated style. [B12b](B12b-page-fetch-and-images.md): resources and the packer's type and hash ([B12a](B12a-media-type-and-hash-in-packer.md)).
-- [E12](E12-canvas-and-video-frames-in-a-page.md): what a page can read.
+- [E12](../done/E12-canvas-and-video-frames-in-a-page.md): what a page can read.
 - `fixtures/state`: a 2D canvas drawn by script, a shadow checkbox ([B13](B13-shadow-trees.md)), forms ([B15c](B15c-walk-form-state.md)).
 
 ## Scope

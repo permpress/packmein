@@ -27,7 +27,7 @@ Make `media: 'poster' | 'embed'` real. By default (`poster`) a `video` keeps its
 
 **In scope:** `poster` handling (the attribute becomes a handle through B12b's flow); `embed` for `video`, `audio` and their `source` children via `currentSrc`; the loss code `media-omitted`, which the walker notes in its own loss list when it leaves bytes out; attribute rules for `autoplay` and `preload`; fixtures with tiny files; a media score in the harness.
 
-**Out of scope:** the video's current frame as a poster (depends on [E12](E12-canvas-and-video-frames-in-a-page.md), not built); `track` captions (the `track src` stays `reference-dropped`; no todo owns it, listed in the report); streaming sources (MSE `blob:`, HLS, DASH); `object` and `embed` elements (dropped by policy).
+**Out of scope:** the video's current frame as a poster (depends on [E12](../done/E12-canvas-and-video-frames-in-a-page.md), not built); `track` captions (the `track src` stays `reference-dropped`; no todo owns it, listed in the report); streaming sources (MSE `blob:`, HLS, DASH); `object` and `embed` elements (dropped by policy).
 
 ## Target files
 
@@ -93,7 +93,8 @@ Plan sections 5.3 and 7.2; `docs/agents/commands.md` if the harness gains a comm
 
 ## Risks and open questions
 
-- **A video with no poster loses its first frame.** By D27 that is informational today. The owner may want it `partial`, or the frame capture ([E12](E12-canvas-and-video-frames-in-a-page.md)) built.
+- **E12 result (2026-12-05), recommended, awaiting the owner:** a video's current frame can be read from the page when the source is same-origin or CORS-enabled and `readyState` is 2 or more (`drawImage` into a canvas, then `toDataURL`), in Chrome, Firefox and WebKit; a cross-origin video without CORS throws `SecurityError`, and a video that has not loaded a frame reads blank. A frame as poster is therefore possible for those cases only. See the [results](../../research/capture-engine/canvas-and-video-frames.md). Whether to build it is the owner's decision.
+- **A video with no poster loses its first frame.** By D27 that is informational today. The owner may want it `partial`, or the frame capture ([E12](../done/E12-canvas-and-video-frames-in-a-page.md)) built.
 - **Dropping `autoplay`** is our rule, not the plan's.
 - **Default 25 MiB** makes `embed` fail on most video. Owner: keep it, or raise it when `media` is `embed`.
 - **Captions are lost** and no todo owns them.

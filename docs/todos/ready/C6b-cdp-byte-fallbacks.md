@@ -12,6 +12,8 @@
 | Size | M (planned 350 lines with tests) |
 | PR | — |
 
+> **C8a result (2026-12-05):** `Network.loadNetworkResource` went through the proxy and was refused for a private name (`netError -120`, `ERR_SOCKS_CONNECTION_FAILED`) in both the browser-wide and per-context designs; it raises no `Network` or `Fetch` event, so the refusal shows only in the proxy log. See the [C8a result](../../research/capture-engine/egress-policy.md).
+
 ## Goal
 
 Rescue what the load-time read misses, in the order E3 gave, with checks at each step, and make the report say which bytes may differ from what the page showed. After this todo the route's retrieval covers E3's measured share ("any of at load, content, network": 1,287 of 1,289 on public pages).

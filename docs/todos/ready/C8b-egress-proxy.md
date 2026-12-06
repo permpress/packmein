@@ -14,6 +14,8 @@
 
 > The design below is **proposed** and is written before C8a has a result. C8a may change it. When C8a is done, update this todo's design section first, then build. If C8a recommends a different mechanism, change the title and the Target files in the claiming commit.
 
+> **C8a result (2026-12-05), recommended, awaiting owner:** the proposal below holds. [C8a result](../../research/capture-engine/egress-policy.md): a proxy that resolves once, refuses when any answer is private and connects to the checked address blocked every tested path; Chrome sent every destination, IP literals included, as a name (address type 3), normalised (`127.1`, decimal, hex and octal forms arrive as `127.0.0.1`; IPv6 arrives without brackets and as `::ffff:7f00:1`; a trailing dot is kept on names and dropped on IPv4 literals). The classifier must therefore strip a trailing dot, lower-case, and judge the embedded IPv4 of mapped, compatible, NAT64 and 6to4 addresses. A filtering resolver was also safe but admitted a mixed-answer name; refusing stays the rule. `localhost` and `*.localhost` are refused by name (tested); the empty name is proposed, not tested. The metadata and port questions stay open.
+
 ## Goal
 
 Write the policy's two pure parts: the table that says which addresses are public, and the resolver that checks every answer for a name and returns only checked addresses. [C8d](C8d-egress-proxy-and-launcher.md) runs them inside a proxy and wires the proxy into Chrome. Splitting them keeps the security table reviewable on its own.
@@ -21,7 +23,7 @@ Write the policy's two pure parts: the table that says which addresses are publi
 ## Context
 
 - Plan section 5.6: "Server network access: every request from Chrome or the packer, including frames and sockets, passes a policy that blocks private and local addresses, also after redirects and name re-resolution." Section 5.4: `BLOCKED_ADDRESS`. Section 5.3: `allowPrivateNetwork?: boolean // false`. Section 5.6, Conduct: no impersonation; honour robots for automated capture (the runner of H1 does this outside the route).
-- [C8a](C8a-egress-policy-research.md): the experiment that picks the mechanism and lists residual cases. This todo builds what it recommends.
+- [C8a](../done/C8a-egress-policy-research.md): the experiment that picks the mechanism and lists residual cases. This todo builds what it recommends.
 - `packages/harness/src/sinkhole.ts`: parses SOCKS5 requests that carry names. `packages/harness/src/chrome.ts`: `--proxy-server`, `--proxy-bypass-list=<-loopback>`, `--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1`, `--disable-quic`, and the WebRTC preference. They show the flags that keep Chrome from resolving or sending anything itself.
 - [H1](H1-real-page-runner.md) proposes its own `public-proxy.ts` with an `isPublicAddress` and a list of ranges. Two address tables would drift. Proposed: this todo owns the table, in `@packmein/node`, and the harness imports it. H1 is not edited here (see the risks).
 

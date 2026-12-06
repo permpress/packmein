@@ -1,5 +1,7 @@
 # B11e: Keep inline `style` attributes
 
+> **Note, 2026-12-05:** E11 did not test the `style` attribute; the base rule it found (document `baseURI`, which honors `<base href>`) is the proposed one for its `url()`, and pixels must prove it. ([E11 results](../../research/capture-engine/css-source.md); recommended, awaiting owner)
+
 | Field | Value |
 |---|---|
 | ID | `B11e` |

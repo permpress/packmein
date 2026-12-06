@@ -12,6 +12,8 @@
 | Size | M (planned 350 lines of tests, plus the fixtures; if the matrix of C8a is large, split by request type) |
 | PR | — |
 
+> **C8a result (2026-12-05), recommended, awaiting owner:** the case list is the table of the [C8a result](../../research/capture-engine/egress-policy.md) (42 network cases, plus the address forms). Residual or open cases to mark `todo`: WebRTC UDP on a supplied Chrome, hints (silent even in the control), and `chrome:`/`file:` navigation (a driver check, not a proxy one). Cases that raise no Chrome event in at least one design and need the proxy log: WebSocket, TURN over TCP, `loadNetworkResource`, `<a ping>`. Use a distinct name or port per case, and let the checked mode's connector reach loopback so a policy miss shows as a reached target. Include the rebinding planted fault (look the name up twice), which reached the target in the spike.
+
 ## Goal
 
 Prove, through `capture()` and in real Chrome, that the policy of C8b and C8d holds for every path on the list of C8a, with a planted fault for each rule, and list what it cannot block. This is the "egress tests" part of the step gate, and the todo that [H1](H1-real-page-runner.md) and [H2](H2-scheduled-real-page-runs.md) wait for before a real Chrome reaches the public internet from CI.
@@ -19,7 +21,7 @@ Prove, through `capture()` and in real Chrome, that the policy of C8b and C8d ho
 ## Context
 
 - Plan section 5.6 and section 8: "Fixtures on Node 24, 26 and Bun with nested cross-origin frames; egress tests; ...". Plan section 7.1: "Hand-written correct files must pass every gate. Each planted fault must fail its gate." That rule applies here: each test has a planted fault.
-- [C8a](C8a-egress-policy-research.md): the case list and the residual cases. [C8b](C8b-egress-proxy.md) and [C8d](C8d-egress-proxy-and-launcher.md): the policy and the proxy. [C9b](C9b-node-capture.md): `capture()`.
+- [C8a](../done/C8a-egress-policy-research.md): the case list and the residual cases. [C8b](C8b-egress-proxy.md) and [C8d](C8d-egress-proxy-and-launcher.md): the policy and the proxy. [C9b](C9b-node-capture.md): `capture()`.
 - `packages/harness/src/sinkhole.ts`: records connections that the page tried and nobody allowed. The target server for these tests is a plain loopback server that records every connection it receives. It stands for a private address; if it ever receives a connection under a blocking policy, the test fails.
 - No test here reaches a public host or a real private network. The resolver and connector are injected: a name such as `public.test` resolves to an unreserved public address (the test names one and says why it is not in the block table; it never receives a real connection because the connector reroutes it), and the injected connector routes that address to the fixture server on loopback. `rebind.test` flips its answer. So the allowed cases pass under the policy, not under `allowPrivateNetwork: true`.
 
