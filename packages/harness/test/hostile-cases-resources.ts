@@ -4,7 +4,11 @@ import type { CaptureItem } from '@packmein/core'
 import { documentOf, el, frameOf, type Piece, records, resourceItems } from './hostile-build.ts'
 import { type HostileCase, IMG, PWN } from './hostile-cases.ts'
 
-const IMAGE_BYTES = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4, 5])
+const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
+const IMAGE_BYTES = Uint8Array.from([...PNG_SIGNATURE, 1, 2, 3, 4, 5])
+/** Bytes that the packer takes for a PNG, whatever follows the signature. */
+const afterSignature = (rest: ArrayLike<number>): Uint8Array =>
+  Uint8Array.from([...PNG_SIGNATURE, ...Array.from(rest)])
 const A300 = 'A'.repeat(300)
 const BYPASS_1 = `<a=;base64,${A300}/onmouseover=x()>hi`
 const BYPASS_2 = `<a=;base64,${A300}/onclick=x()>hi</a=><p><b title=";base64,${A300}">1</p>2`
@@ -174,9 +178,9 @@ const WRONG_LABELS = [
   'font/woff2',
 ]
 
-const labelled = (types: string[]): CaptureItem[] => [
+const labelled = (types: string[], bytes: Uint8Array = SVG_BYTES): CaptureItem[] => [
   ...records(documentOf(types.map((_, index) => el('img', { src: { resource: `w${index}` } })))),
-  ...types.flatMap((type, index) => resourceItems(`w${index}`, type, SVG_BYTES)),
+  ...types.flatMap((type, index) => resourceItems(`w${index}`, type, bytes)),
 ]
 
 /** Resources used where the serializer writes no resource: the loss says why, the file holds no data address. */
@@ -265,19 +269,26 @@ export const RESOURCES: HostileCase[] = [
       `${label as string}-bytes-under-every-allowed-type-and-slot`,
       () => everySlot(bytes as Uint8Array, label as string),
       {
-        // The serializer cannot see what the bytes are; only the media type is checked.
-        by: 'escaping',
-        present: [`data:image/png;base64,${base64Of((bytes as Uint8Array).slice(0, 6))}`],
+        // The packer finds the type from the bytes: markup has none, whatever the label says.
+        losses: ['media-type-refused'],
+        absent: [/data:[a-z]+\/[a-z]/],
       },
     ),
   ),
-  // `IMAGE/PNG` is the one label that is a real image type in other letters, and the serializer
-  // writes it as `image/png`; the other eleven are refused.
-  resourceCase('wrong-media-type-labels-on-img', () => labelled(WRONG_LABELS), {
+  resourceCase('markup-bytes-under-wrong-media-type-labels-on-img', () => labelled(WRONG_LABELS), {
     losses: ['media-type-refused'],
-    present: ['data:image/png;base64,'],
-    absent: [/data:image\/svg/, /data:text/, /data:application/, /data:font/, /onerror/, /<svg/],
+    absent: [/data:[a-z]+\/[a-z]/, /onerror/, /<svg/],
   }),
+  // The bytes decide, so a lying label opens no slot and shuts none: all twelve are image/png.
+  resourceCase(
+    'image-bytes-under-wrong-media-type-labels-on-img',
+    () => labelled(WRONG_LABELS, IMAGE_BYTES),
+    {
+      by: 'escaping',
+      present: [`data:image/png;base64,${base64Of(IMAGE_BYTES)}`],
+      absent: [/data:image\/svg/, /data:text/, /data:application/, /data:font/, /onerror/, /<svg/],
+    },
+  ),
   resourceCase(
     'resources-on-slots-that-are-not-allowed',
     () => [
@@ -341,7 +352,7 @@ export const RESOURCES: HostileCase[] = [
       ...resourceItems(
         'r1',
         'image/png',
-        Uint8Array.from({ length: 4096 }, (_, i) => (i * 7 + (i >> 3)) & 255),
+        afterSignature(Array.from({ length: 4096 }, (_, i) => (i * 7 + (i >> 3)) & 255)),
       ),
     ],
     { by: 'escaping' },
@@ -353,7 +364,7 @@ export const RESOURCES: HostileCase[] = [
       ...resourceItems(
         'r1',
         'image/png',
-        Uint8Array.from(Buffer.from('\0\0/onerror=x()//onload=x()/ onclick=a b="', 'latin1')),
+        afterSignature(Buffer.from('\0\0/onerror=x()//onload=x()/ onclick=a b="', 'latin1')),
       ),
     ],
     { by: 'escaping' },

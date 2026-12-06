@@ -70,9 +70,20 @@ export function resourceItems(
   return items
 }
 
-/** Deterministic bytes that are not all alike. */
+const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
+
+/** Deterministic bytes that are not all alike. From 8 bytes on they start like a PNG file, which the packer takes for an image. */
 export function sampleBytes(length: number): Uint8Array {
-  return Uint8Array.from({ length }, (_, index) => (index * 31 + 7) % 256)
+  const bytes = Uint8Array.from({ length }, (_, index) => (index * 31 + 7) % 256)
+  bytes.set(PNG_SIGNATURE.slice(0, length))
+  return bytes
+}
+
+/** `length` bytes of zeros that start like a PNG file. */
+export function zeroedImageBytes(length: number): Uint8Array {
+  const bytes = new Uint8Array(length)
+  bytes.set(PNG_SIGNATURE.slice(0, length))
+  return bytes
 }
 
 const acceptAll: Verifier = async () => ({ ok: true })

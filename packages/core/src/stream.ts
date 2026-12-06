@@ -1,5 +1,6 @@
 import type { AbortGuard } from './abort.ts'
 import { PackmeinError } from './errors.ts'
+import { createFingerprintReader, type FingerprintReader } from './fingerprint.ts'
 import { copyItem } from './items.ts'
 import {
   DEFAULT_RESOURCE_BYTES,
@@ -74,7 +75,7 @@ interface FrameState {
 }
 
 interface ResourceEntry {
-  /** A copy; `status` changes when a limit or a wrong size makes the resource unusable. */
+  /** A copy; `status` changes when a limit or a wrong size makes the resource unusable. `finish` replaces `mediaType`, `bytes` and `sha256` with what the bytes show. */
   record: ResourceRecord
   /** Raw bytes counted from the chunks, whether they were kept or not. */
   bytes: number
@@ -82,6 +83,8 @@ interface ResourceEntry {
   expectsChunks: boolean
   nextIndex: number
   sealed: boolean
+  /** Reads the bytes that are kept; it stops at the chunk that makes the resource oversized. */
+  fingerprint: FingerprintReader
 }
 
 export interface Capture {
@@ -138,6 +141,24 @@ function heldUnits(item: CaptureItem): number {
     default:
       return 0
   }
+}
+
+/**
+ * The bytes decide what a loaded resource is: its `mediaType` becomes the sniffed type, and its
+ * `bytes` and `sha256` the computed values. Returns true when the header claimed other values for
+ * the same bytes, which makes the resource as unusable as one that failed.
+ */
+function adoptFingerprint({ record, fingerprint }: ResourceEntry): boolean {
+  if (record.status !== 'loaded') return false
+  const found = fingerprint.finish()
+  const headerDiffers =
+    (record.bytes !== undefined && record.bytes !== found.bytes) ||
+    (record.sha256 !== undefined && record.sha256 !== found.sha256)
+  record.bytes = found.bytes
+  record.sha256 = found.sha256
+  if (found.mediaType === undefined) delete record.mediaType
+  else record.mediaType = found.mediaType
+  return headerDiffers
 }
 
 const TOP_FRAME: FrameId = 0
@@ -208,6 +229,7 @@ function createReader(environment: ReaderEnvironment) {
       expectsChunks,
       nextIndex: 0,
       sealed: !expectsChunks,
+      fingerprint: createFingerprintReader(),
     })
   }
 
@@ -236,6 +258,7 @@ function createReader(environment: ReaderEnvironment) {
       await markOversized(entry)
       return
     }
+    entry.fingerprint.add(chunk.data)
     await abort.race(spool.write(chunk.handle, chunk.index, chunk.data))
   }
 
@@ -258,13 +281,10 @@ function createReader(environment: ReaderEnvironment) {
     }
   }
 
-  /** A loaded resource whose chunk bytes differ from its header is as unusable as one that failed. */
-  async function failOnWrongSize(entry: ResourceEntry): Promise<void> {
-    const { record } = entry
-    if (record.status !== 'loaded' || record.bytes === undefined || record.bytes === entry.bytes)
-      return
-    record.status = 'failed'
-    await abort.race(spool.discard(record.handle))
+  async function settleLoaded(entry: ResourceEntry): Promise<void> {
+    if (!adoptFingerprint(entry)) return
+    entry.record.status = 'failed'
+    await abort.race(spool.discard(entry.record.handle))
   }
 
   async function finish(): Promise<Capture> {
@@ -272,7 +292,7 @@ function createReader(environment: ReaderEnvironment) {
       refuse('the stream has no frame record for the top frame, 0')
     for (const entry of capture.resources.values()) {
       if (!entry.sealed) refuse(`the stream ends inside resource "${entry.record.handle}"`)
-      await failOnWrongSize(entry)
+      await settleLoaded(entry)
     }
     return capture
   }

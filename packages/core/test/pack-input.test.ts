@@ -15,6 +15,7 @@ import {
   nodesItems,
   pageItems,
   pageOf,
+  platformBase64,
   recordingVerifier,
   resourceHeader,
   resourceItems,
@@ -302,22 +303,25 @@ test('a malformed item is INVALID_INPUT: wrong types, throwing getters, Proxies 
 
 test('a chunk is copied when it arrives, so a producer that reuses its buffer changes nothing', async () => {
   const buffer = new Uint8Array(3)
+  const signature = sampleBytes(8)
   const out = collectingSink()
   const items: CaptureItem[] = [
     ...pageItems(IMAGE_PAGE),
     resourceHeader('a'),
-    { kind: 'chunk', handle: 'a', index: 0, data: buffer, last: false },
+    { kind: 'chunk', handle: 'a', index: 0, data: signature, last: false },
+    { kind: 'chunk', handle: 'a', index: 1, data: buffer, last: false },
   ]
   buffer.fill(1)
-  items.push({ kind: 'chunk', handle: 'a', index: 1, data: buffer, last: true })
+  items.push({ kind: 'chunk', handle: 'a', index: 2, data: buffer, last: true })
   async function* reusing(): AsyncIterable<CaptureItem> {
     for (const item of items) {
       yield item
-      if (item.kind === 'chunk') buffer.fill(9)
+      if (item.kind === 'chunk' && item.data === buffer) buffer.fill(9)
     }
   }
   await pack(reusing(), setupFor(out.sink))
-  assert.match(new TextDecoder().decode(Buffer.concat(out.writes)), /base64,AQEBCQkJ/)
+  const expected = platformBase64(Uint8Array.of(...signature, 1, 1, 1, 9, 9, 9))
+  assert.ok(new TextDecoder().decode(Buffer.concat(out.writes)).includes(`base64,${expected}`))
 })
 
 test('hostile options are INVALID_INPUT: a throwing getter, a bad limit and a signal that throws', async () => {
