@@ -282,7 +282,7 @@ function claimResourceAddress(
 }
 
 /** Characters of a value that the offline scan reads without quotes, comments, escapes or at-rules. */
-const PLAIN_CSS = /^[-\w#%.,+()\t\n\f\r ]*$/
+const PLAIN_CSS = /^[-\w#%.,+()\t\n\r ]*$/
 /** A function that loads an address, as the offline scan knows them. */
 const LOADING_FUNCTION = /(?:url|src|image|image-set|cross-fade)\s*\(/i
 
@@ -417,7 +417,7 @@ function judgeElement(op: ElementOp): ElementFate {
 function writeChild(writer: Writer, child: SourceChild, parent: TreeElement): void {
   if (!isElement(child)) {
     const { text, hadControlCharacter } = cleanText(child.text)
-    if (hadControlCharacter) writer.log.note('control-character-replaced', 'text')
+    if (hadControlCharacter) writer.log.note('control-character-replaced', '#text')
     appendText(writer, parent, text)
     return
   }

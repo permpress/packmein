@@ -38,7 +38,7 @@ test('a form feed in a kept attribute value becomes U+FFFD, with one loss', () =
 test('a vertical tab in a text node becomes U+FFFD, with one loss', () => {
   const result = serializePage([h('p', {}, 'a\vb')])
   assert.equal(bodyHtml(result), '<p>a�b</p>')
-  assert.deepEqual(result.losses, replaced('text (1)'))
+  assert.deepEqual(result.losses, replaced('#text (1)'))
   const paragraph = (result.tree.root.children[1] as TreeElement).children[0] as TreeElement
   assert.deepEqual(paragraph.children, ['a�b'])
 })
@@ -47,7 +47,7 @@ for (const [label, character] of ONE_PER_CLASS) {
   test(`${label} is replaced in an attribute value and in text`, () => {
     const result = serializePage([h('p', { title: `a${character}b` }, `c${character}d`)])
     assert.equal(bodyHtml(result), '<p title="a�b">c�d</p>')
-    assert.deepEqual(result.losses, replaced('title (1), text (1)'))
+    assert.deepEqual(result.losses, replaced('title (1), #text (1)'))
   })
 }
 
@@ -72,7 +72,7 @@ test('tab, line feed and carriage return stay, and a carriage return is still es
 test('NUL is U+FFFD as before, now with the loss', () => {
   const result = serializePage([h('p', { title: 'a\0b' }, 'c\0d')])
   assert.equal(bodyHtml(result), '<p title="a�b">c�d</p>')
-  assert.deepEqual(result.losses, replaced('title (1), text (1)'))
+  assert.deepEqual(result.losses, replaced('title (1), #text (1)'))
 })
 
 test('a lone surrogate alone is repaired without the loss', () => {
@@ -88,7 +88,7 @@ test('several characters in one value make one note for the value', () => {
 
 test('two values and two text nodes are counted one each', () => {
   const result = serializePage([h('p', { title: '\f', alt: '\v' }, '\f', h('b', {}, '\v'))])
-  assert.deepEqual(result.losses, replaced('title (1), alt (1), text (2)'))
+  assert.deepEqual(result.losses, replaced('title (1), alt (1), #text (2)'))
 })
 
 test('a control character in an attribute that is dropped adds no note', () => {
@@ -113,7 +113,7 @@ test('text in pre and textarea is replaced and a script is not written', () => {
   ])
   assert.equal(bodyHtml(result), '<pre>a�b</pre><textarea>c�d</textarea>')
   assert.deepEqual(lossCodes(result), ['control-character-replaced', 'element-dropped-by-policy'])
-  assert.equal(result.losses[0]?.detail, 'text (2)')
+  assert.equal(result.losses[0]?.detail, '#text (2)')
 })
 
 test('a control character in the root lang or dir is replaced and noted', () => {
@@ -124,10 +124,10 @@ test('a control character in the root lang or dir is replaced and noted', () => 
 
 test('a shadow root and a frame document report the same loss', () => {
   const shadow = serializePage([withShadow(h('div', {}), [h('p', { title: 'a\f' }, 'b\v')])])
-  assert.deepEqual(shadow.losses, replaced('title (1), text (1)'))
+  assert.deepEqual(shadow.losses, replaced('title (1), #text (1)'))
   const context = withFrames(contextFor(), [frameInput(1, [h('p', { title: 'a\f' }, 'b\v')])])
   const frame = serializePage([iframeOf(1)], { context })
-  assert.deepEqual(frame.losses, replaced('title (1), text (1)'))
+  assert.deepEqual(frame.losses, replaced('title (1), #text (1)'))
   assert.doesNotMatch(frame.html, /(?![\t\n\r])\p{Cc}/u)
 })
 
@@ -136,4 +136,15 @@ test('a very long value is replaced in place, with the same length', () => {
   const result = serializePage([h('p', { title: value }, 'x')])
   assert.deepEqual(result.losses, replaced('title (1)'))
   assert.ok(result.html.includes(`title="${'�'.repeat(50_000)}"`))
+})
+
+test('a control character in a presentation attribute drops it by policy', () => {
+  const result = serializePage([h('ruby', { fill: 'red\f' }, 'x')])
+  assert.equal(bodyHtml(result), '<ruby>x</ruby>')
+  assert.deepEqual(lossCodes(result), ['attribute-dropped-by-policy'])
+})
+
+test('an attribute named text is counted apart from a text node', () => {
+  const result = serializePage([h('p', { text: '\f' }, '\v')])
+  assert.deepEqual(result.losses, replaced('text (1), #text (1)'))
 })
