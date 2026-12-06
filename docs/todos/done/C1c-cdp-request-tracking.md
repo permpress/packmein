@@ -137,4 +137,4 @@ make ci
 - Whether `stuckMs` of 10 s and 50,000 records suit real pages (C13).
 - How C3 starts `whenQuiet`: called before the first `requestWillBeSent` has arrived, it resolves as soon as `quietMs` has passed since the table was made. C3 must wait for the document request first.
 - Requests that a service worker makes are on the worker's session, which this step does not watch; C8c decides whether they are listed.
-- `make ci`: see the pull request.
+- `make ci`: the two queued local runs hung at the known harness stall (todo B10c; the last passing test was in `snapshot-walk.test.ts`, which is not this todo's file) and were stopped. Locally the gate was `pnpm run check-code`, `requests.test.ts` (32 pass), `cdp-requests.test.ts` (8 pass) and `cdp-targets.test.ts` (12 pass), each run alone on macOS. GitHub's `code` job (the full `make ci` with Bun, on Linux) is the gate; the PR says what it showed.
