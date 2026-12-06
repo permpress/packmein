@@ -1,6 +1,6 @@
 import { constants } from 'node:fs'
 import { access, stat } from 'node:fs/promises'
-import { delimiter, join } from 'node:path'
+import { delimiter, isAbsolute, join, resolve } from 'node:path'
 import { PackmeinError } from '@packmein/cdp'
 
 const MACOS_APPLICATIONS = [
@@ -20,7 +20,10 @@ export function candidateBrowserPaths(
   searchPath: string = process.env.PATH ?? '',
   applications: string[] = MACOS_APPLICATIONS,
 ): string[] {
-  const directories = [...searchPath.split(delimiter).filter(Boolean), ...LINUX_FIXED_DIRECTORIES]
+  const directories = [
+    ...searchPath.split(delimiter).filter(isAbsolute),
+    ...LINUX_FIXED_DIRECTORIES,
+  ]
   const unique = [...new Set(directories)]
   return [
     ...applications,
@@ -49,12 +52,17 @@ export async function findChrome(
   if (process.platform === 'win32') {
     throw new PackmeinError('NO_BROWSER', 'Windows is not supported yet: no test runs there')
   }
+  if (typeof options !== 'object' || options === null) {
+    throw new PackmeinError('INVALID_INPUT', 'the options must be an object')
+  }
   const { browser } = options
   if (browser !== undefined) {
     if (typeof browser !== 'string' || browser === '') {
       throw new PackmeinError('INVALID_INPUT', 'browser must be the path of an executable file')
     }
-    if (await isExecutableFile(browser)) return browser
+    // An absolute path, so that the file that is checked is the file that runs.
+    const absolute = resolve(browser)
+    if (await isExecutableFile(absolute)) return absolute
     throw new PackmeinError('NO_BROWSER', `${browser} does not exist or is not an executable file`)
   }
   for (const place of places) {
@@ -62,6 +70,6 @@ export async function findChrome(
   }
   throw new PackmeinError(
     'NO_BROWSER',
-    `No Chromium browser was found. Looked at: ${places.join(', ')}. Install Google Chrome or Chromium, or name one with the browser option .`,
+    `No Chromium browser was found. Looked at: ${places.join(', ')}. Install Google Chrome or Chromium, or name one with the browser option.`,
   )
 }

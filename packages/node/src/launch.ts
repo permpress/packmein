@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { type CdpConnection, PackmeinError } from '@packmein/cdp'
 import { findChrome } from './find.ts'
-import { type PipeConnection, pipeConnection } from './pipe.ts'
+import { MAX_TIMER_MS, type PipeConnection, pipeConnection, requireWholeNumber } from './pipe.ts'
 import { type ChromeVersion, chromeVersion, MIN_CHROME_MAJOR } from './version.ts'
 
 /** A first start of Chrome has taken 17 s, so the limit leaves room. */
@@ -44,6 +44,7 @@ function switches(profile: string, noSandbox: boolean): string[] {
     '--use-mock-keychain',
     '--password-store=basic',
     '--disable-breakpad',
+    '--disable-crash-reporter',
     '--disable-extensions',
     // QUIC runs over UDP, which a proxy does not carry.
     '--disable-quic',
@@ -86,7 +87,7 @@ export interface LaunchedChrome {
 export function requireSandboxableUser(
   noSandbox: boolean,
   platform: string = process.platform,
-  userId: number | undefined = process.getuid?.(),
+  userId: number | undefined = process.geteuid?.(),
 ): void {
   if (noSandbox || platform !== 'linux' || userId !== 0) return
   throw new PackmeinError(
@@ -95,15 +96,18 @@ export function requireSandboxableUser(
   )
 }
 
-function requirePositiveInteger(name: string, value: number): void {
-  if (!Number.isSafeInteger(value) || value < 1) {
-    throw new PackmeinError('INVALID_INPUT', `${name} must be a whole number above 0`)
+function requireValidOptions(options: LaunchChromeOptions): void {
+  if (typeof options !== 'object' || options === null) {
+    throw new PackmeinError('INVALID_INPUT', 'the options must be an object')
   }
-}
-
-function requireValidOptions({ launchMs, maxMessageBytes, noSandbox }: LaunchChromeOptions): void {
-  if (launchMs !== undefined) requirePositiveInteger('launchMs', launchMs)
-  if (maxMessageBytes !== undefined) requirePositiveInteger('maxMessageBytes', maxMessageBytes)
+  const { browser, launchMs, maxMessageBytes, noSandbox } = options
+  if (browser !== undefined && (typeof browser !== 'string' || browser === '')) {
+    throw new PackmeinError('INVALID_INPUT', 'browser must be the path of an executable file')
+  }
+  if (launchMs !== undefined) requireWholeNumber('launchMs', launchMs, MAX_TIMER_MS)
+  if (maxMessageBytes !== undefined) {
+    requireWholeNumber('maxMessageBytes', maxMessageBytes, Number.MAX_SAFE_INTEGER)
+  }
   if (noSandbox !== undefined && typeof noSandbox !== 'boolean') {
     throw new PackmeinError('INVALID_INPUT', 'noSandbox must be true or false')
   }
@@ -123,22 +127,45 @@ function signalGroup(leader: number): boolean {
     process.kill(-leader, 'SIGKILL')
   } catch (error) {
     const { code } = error as NodeJS.ErrnoException
-    // macOS answers EPERM while the last processes of a group are still ending.
-    if (code === 'EPERM') return true
+    // macOS answers EPERM while the last processes of a group are still ending. On Linux it means
+    // the group is not ours, which a reused id would be.
+    if (code === 'EPERM') return process.platform === 'darwin'
     if (code === 'ESRCH') return false
     throw error
   }
   return true
 }
 
-// Chrome's helper processes can outlast its main process, so wait until the whole group is gone.
-async function endGroup(leader: number | undefined): Promise<void> {
-  if (leader === undefined) return
-  const deadline = Date.now() + GROUP_KILL_LIMIT_MS
-  while (signalGroup(leader)) {
-    if (Date.now() > deadline) throw new Error(`Chrome's process group ${leader} did not end`)
-    await sleep(KILL_RETRY_MS)
+/**
+ * Ends the process group of a browser. Chrome's helper processes can outlast its main process, so
+ * it kills until none is left. Once a group has been seen empty it is never signalled again,
+ * because its id may have been given to another group.
+ */
+function groupEnder(leader: number | undefined): () => Promise<void> {
+  let seenEmpty = false
+  return async () => {
+    if (leader === undefined || seenEmpty) return
+    const deadline = Date.now() + GROUP_KILL_LIMIT_MS
+    while (signalGroup(leader)) {
+      if (Date.now() > deadline) throw new Error(`Chrome's process group ${leader} did not end`)
+      await sleep(KILL_RETRY_MS)
+    }
+    seenEmpty = true
   }
+}
+
+/** Runs each step even when an earlier one failed; throws the first error, naming the others. */
+async function runAll(steps: Array<() => Promise<void>>): Promise<void> {
+  const errors: unknown[] = []
+  for (const step of steps) {
+    try {
+      await step()
+    } catch (error) {
+      errors.push(error)
+    }
+  }
+  if (errors.length === 1) throw errors[0]
+  if (errors.length > 1) throw new AggregateError(errors, errors.map(String).join('; then '))
 }
 
 async function removeProfile(profile: string): Promise<void> {
@@ -181,8 +208,34 @@ function noBrowserError(why: string, connection: PipeConnection): PackmeinError 
   )
 }
 
-const GET_VERSION_ID = 1
-const CLOSE_ID = 2
+// Far above the ids that a `CdpClient` counts up from, so that these replies match none of its commands.
+const GET_VERSION_ID = 2_000_000_001
+const CLOSE_ID = 2_000_000_002
+
+/** The browser that answers must be the one `--version` named, and above the floor. */
+function requireProductMajor(
+  product: string,
+  version: ChromeVersion,
+  connection: PipeConnection,
+): void {
+  const major = Number(/\/(\d+)\./.exec(product)?.[1])
+  if (major >= MIN_CHROME_MAJOR && major === version.major) return
+  throw noBrowserError(
+    `Chrome reports ${JSON.stringify(product.slice(0, 100))}, not version ${version.major}`,
+    connection,
+  )
+}
+
+/** The error to throw when the launch failed and cleaning up failed too. */
+function failedCleanUp(error: unknown, cleanUpError: unknown): unknown {
+  const cause = new AggregateError([error, cleanUpError])
+  if (!(error instanceof PackmeinError)) return cause
+  return new PackmeinError(
+    'NO_BROWSER',
+    `${error.message} Then the clean up failed: ${cleanUpError}`,
+    { cause },
+  )
+}
 
 /** Resolves with the product Chrome reports, or rejects as `NO_BROWSER`. */
 function askForVersion(connection: PipeConnection, launchMs: number): Promise<string> {
@@ -191,11 +244,14 @@ function askForVersion(connection: PipeConnection, launchMs: number): Promise<st
       () => reject(noBrowserError(`Chrome did not answer within ${launchMs} ms`, connection)),
       launchMs,
     )
+    let settled = false
     const settle = (finish: () => void) => {
+      settled = true
       clearTimeout(timer)
       finish()
     }
     connection.onMessage((text) => {
+      if (settled) return
       const answer = parseAnswer(text, GET_VERSION_ID)
       if (answer === undefined) return
       settle(() =>
@@ -244,7 +300,7 @@ function untilClosed(connection: CdpConnection, waitMs: number): Promise<void> {
   })
 }
 
-function closeOnce(browser: ChildProcess, connection: PipeConnection, profile: string) {
+function closeOnce(endGroup: () => Promise<void>, connection: PipeConnection, profile: string) {
   let closing: Promise<void> | undefined
   const end = async () => {
     try {
@@ -255,11 +311,7 @@ function closeOnce(browser: ChildProcess, connection: PipeConnection, profile: s
     }
     connection.close()
     // The profile is removed even when a process would not end.
-    try {
-      await endGroup(browser.pid)
-    } finally {
-      await removeProfile(profile)
-    }
+    await runAll([endGroup, () => removeProfile(profile)])
   }
   return (): Promise<void> => {
     if (closing) return closing.catch(() => {})
@@ -281,23 +333,29 @@ export async function launchChrome(options: LaunchChromeOptions = {}): Promise<L
   const version = await chromeVersion(path)
   requireSupportedVersion(path, version)
 
-  const profile = await mkdtemp(join(tmpdir(), 'packmein-chrome-'))
-  let browser: ChildProcess | undefined
+  const profile = await mkdtemp(join(tmpdir(), 'packmein-chrome-')).catch((cause: unknown) => {
+    throw new PackmeinError('NO_BROWSER', `no folder for the Chrome profile: ${cause}`, { cause })
+  })
+  let endGroup = groupEnder(undefined)
   let connection: PipeConnection | undefined
   try {
-    browser = await startBrowser(path, profile, noSandbox)
-    connection = pipeConnection(browser, {
-      maxMessageBytes,
-    })
-    await askForVersion(connection, launchMs)
+    const browser = await startBrowser(path, profile, noSandbox)
+    endGroup = groupEnder(browser.pid)
+    // A group is ended as soon as its leader is gone, before its id can be reused.
+    browser.once('exit', () => void endGroup().catch(() => {}))
+    connection = pipeConnection(browser, { maxMessageBytes })
+    const product = await askForVersion(connection, launchMs)
+    requireProductMajor(product, version, connection)
   } catch (error) {
     connection?.close()
     try {
-      await endGroup(browser?.pid)
-    } finally {
-      await removeProfile(profile)
+      await runAll([endGroup, () => removeProfile(profile)])
+    } catch (cleanUpError) {
+      throw failedCleanUp(error, cleanUpError)
     }
-    throw error
+    throw error instanceof PackmeinError
+      ? error
+      : new PackmeinError('NO_BROWSER', `Chrome could not be started: ${error}`, { cause: error })
   }
-  return { connection, version, close: closeOnce(browser, connection, profile) }
+  return { connection, version, close: closeOnce(endGroup, connection, profile) }
 }

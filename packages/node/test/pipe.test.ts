@@ -61,6 +61,8 @@ test('a message over the byte limit closes the connection before it is joined', 
   const { messages, closes } = collect(connection)
   answers.write('x'.repeat(60))
   answers.write('SECRET'.repeat(10))
+  // Closed by the bytes alone: no NUL has arrived, so nothing was joined.
+  assert.equal(closes.length, 1)
   answers.write('y\0{"after":1}\0')
   assert.deepEqual(messages, [])
   assert.equal(closes.length, 1)
@@ -129,4 +131,59 @@ test('close is idempotent and tells the listeners once, without a reason', () =>
   emitter.emit('exit', 0, null)
   emitter.emit('close', 0, null)
   assert.deepEqual(closes, [undefined])
+})
+
+test('a message listener that throws closes the connection and the host survives', () => {
+  const { browser, answers } = fakeBrowser()
+  const connection = pipeConnection(browser)
+  const { closes } = collect(connection)
+  connection.onMessage(() => {
+    throw new Error('listener broke')
+  })
+  answers.write('{"a":1}\0{"b":2}\0')
+  assert.equal((closes[0] as PipeCloseError).reason, 'listener-failed')
+})
+
+test('a close listener that throws does not stop the others', () => {
+  const { browser } = fakeBrowser()
+  const connection = pipeConnection(browser)
+  connection.onClose(() => {
+    throw new Error('listener broke')
+  })
+  const { closes } = collect(connection)
+  connection.close()
+  assert.equal(closes.length, 1)
+})
+
+test('a listener added after the close hears of it, even one that throws', async () => {
+  const { browser, emitter } = fakeBrowser()
+  const connection = pipeConnection(browser)
+  emitter.emit('exit', 1, null)
+  emitter.emit('close', 1, null)
+  const reasons: unknown[] = []
+  connection.onClose(() => {
+    throw new Error('listener broke')
+  })
+  connection.onClose((reason) => reasons.push(reason))
+  await new Promise((done) => setImmediate(done))
+  assert.equal((reasons[0] as PipeCloseError).reason, 'browser-exited')
+})
+
+test('the end of the answer pipe closes the connection while the process lives', () => {
+  const { browser, answers } = fakeBrowser()
+  const { closes } = collect(pipeConnection(browser))
+  answers.end()
+  return new Promise<void>((done) =>
+    setImmediate(() => {
+      assert.equal(closes.length, 1)
+      done()
+    }),
+  )
+})
+
+test('a byte limit that is not a whole number above 0 is INVALID_INPUT', () => {
+  const { browser } = fakeBrowser()
+  for (const maxMessageBytes of [0, -1, Number.NaN, 1.5, '9' as never]) {
+    assert.throws(() => pipeConnection(browser, { maxMessageBytes }), { code: 'INVALID_INPUT' })
+  }
 })

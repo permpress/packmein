@@ -54,7 +54,9 @@ test('a browser that never answers fails after launchMs, its group is killed and
     const chrome = await fakeChrome(scratch, { behaviour: 'silent' })
     await assert.rejects(launchChrome({ browser: chrome.path, launchMs: 600 }), NO_BROWSER)
     const pid = Number(await readFile(chrome.pidFile, 'utf8'))
+    const helper = Number(await readFile(chrome.helperPidFile, 'utf8'))
     assert.equal(isAlive(pid), false)
+    assert.equal(isAlive(helper), false)
     assert.deepEqual(await readdir(profileHome), [])
   })
 })
@@ -71,6 +73,9 @@ test('bad options are INVALID_INPUT', async () => {
   for (const options of [
     { launchMs: 0 },
     { launchMs: 1.5 },
+    { launchMs: 3_000_000_000 },
+    { browser: 42 },
+    null,
     { maxMessageBytes: -1 },
     { noSandbox: 'yes' },
   ]) {
@@ -141,6 +146,23 @@ test('close after Chrome crashed is quiet and cleans up', async () => {
     await launched.close()
     await untilDead(helper)
     assert.equal(isAlive(helper), false)
+    assert.deepEqual(await readdir(profileHome), [])
+  })
+})
+
+test('a browser that reports another major than --version is refused', async () => {
+  await withScratch(async ({ scratch, profileHome }) => {
+    const chrome = await fakeChrome(scratch, { product: 'Chrome/120.0.1.2' })
+    await assert.rejects(launchChrome({ browser: chrome.path }), /Chrome\/120.*not version 158/)
+    assert.deepEqual(await readdir(profileHome), [])
+  })
+})
+
+test('two close calls at once end the browser once and both settle', async () => {
+  await withScratch(async ({ scratch, profileHome }) => {
+    const chrome = await fakeChrome(scratch)
+    const launched = await launchChrome({ browser: chrome.path })
+    await Promise.all([launched.close(), launched.close()])
     assert.deepEqual(await readdir(profileHome), [])
   })
 })

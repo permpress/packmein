@@ -10,6 +10,8 @@ export interface FakeChromeOptions {
   behaviour?: Behaviour
   /** Printed to the error output by `exit-at-once`. */
   errorText?: string
+  /** What `Browser.getVersion` reports as the product. */
+  product?: string
 }
 
 // A browser stand-in written in JavaScript: it reads descriptor 3, answers on descriptor 4, keeps a
@@ -19,9 +21,11 @@ function script(
     versionOutput = 'Chromium 158.0.1.2',
     behaviour = 'answer',
     errorText = 'broken',
+    product = 'Chrome/158.0.1.2',
   }: FakeChromeOptions,
   startedMarker: string,
   pidFile: string,
+  helperPidFile: string,
 ): string {
   return `#!/usr/bin/env node
 const fs = require('node:fs')
@@ -38,9 +42,11 @@ if (behaviour === 'exit-at-once') {
   console.error(${JSON.stringify(errorText)})
   process.exit(3)
 }
-if (behaviour === 'silent') setInterval(() => {}, 1000)
-else {
-  const helper = spawn('sleep', ['300'], { stdio: 'ignore' })
+const helper = spawn('sleep', ['300'], { stdio: 'ignore' })
+if (behaviour === 'silent') {
+  fs.writeFileSync(${JSON.stringify(helperPidFile)}, String(helper.pid))
+  setInterval(() => {}, 1000)
+} else {
   const profile = args.find((arg) => arg.startsWith('--user-data-dir=')).slice('--user-data-dir='.length)
   fs.writeFileSync(profile + '/info.json', JSON.stringify({ args, env: process.env, helper: helper.pid }))
   const input = fs.createReadStream(null, { fd: 3 })
@@ -55,7 +61,7 @@ else {
       if (method === 'Browser.getVersion') {
         // Ends itself with SIGKILL: process.exit(0) left this fake alive in tests, cause not found.
         const crash = behaviour === 'answer-then-crash' ? () => process.kill(process.pid, 'SIGKILL') : undefined
-        reply(id, { product: 'Chrome/158.0.1.2' }, crash)
+        reply(id, { product: ${JSON.stringify(product)} }, crash)
       }
       if (method === 'Browser.close') {
         reply(id, {}, () => process.kill(process.pid, 'SIGKILL'))
@@ -73,6 +79,8 @@ export interface FakeChrome {
   startedMarker: string
   /** Holds the pid of the started browser. */
   pidFile: string
+  /** Holds the pid of the helper that a silent browser keeps in its group. */
+  helperPidFile: string
 }
 
 /** Writes an executable that behaves as `options` say, in a folder of its own. */
@@ -83,9 +91,10 @@ export async function fakeChrome(
   const path = join(folder, 'fake-chrome')
   const startedMarker = join(folder, 'started')
   const pidFile = join(folder, 'pid')
-  await writeFile(path, script(options, startedMarker, pidFile))
+  const helperPidFile = join(folder, 'helper-pid')
+  await writeFile(path, script(options, startedMarker, pidFile, helperPidFile))
   await chmod(path, 0o755)
-  return { path, startedMarker, pidFile }
+  return { path, startedMarker, pidFile, helperPidFile }
 }
 
 export interface Scratch {

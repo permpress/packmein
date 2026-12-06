@@ -1,4 +1,5 @@
-import { execFile } from 'node:child_process'
+import { spawn } from 'node:child_process'
+import { tmpdir } from 'node:os'
 import { PackmeinError } from '@packmein/cdp'
 
 /**
@@ -10,6 +11,8 @@ import { PackmeinError } from '@packmein/cdp'
 export const MIN_CHROME_MAJOR = 158
 
 const VERSION_TIME_LIMIT_MS = 10_000
+/** A real answer is one short line. */
+const MAX_OUTPUT_BYTES = 64 * 1024
 /** `<name> <major>.<minor>.<build>.<patch>`, as in "Google Chrome 158.0.8127.108". */
 const VERSION_LINE = /^(\S.*?) (\d+)\.(\d+)\.(\d+)\.(\d+)(?:\s|$)/
 
@@ -29,22 +32,71 @@ export function parseVersionLine(output: string): ChromeVersion | undefined {
   return { name, major: Number(major), full: [major, ...rest].join('.') }
 }
 
-/** Runs `<path> --version` with a minimal environment and reads the answer. */
-export async function chromeVersion(path: string): Promise<ChromeVersion> {
-  const output = await new Promise<string>((resolve, reject) => {
-    execFile(
-      path,
-      ['--version'],
-      {
-        env: { PATH: process.env.PATH ?? '/usr/bin:/bin', LANG: 'en_US.UTF-8' },
-        timeout: VERSION_TIME_LIMIT_MS,
-        killSignal: 'SIGKILL',
-        maxBuffer: 64 * 1024,
+/** Kills the process group of a child that was spawned detached; a group already gone is fine. */
+function killGroupQuietly(leader: number | undefined): void {
+  if (leader === undefined) return
+  try {
+    process.kill(-leader, 'SIGKILL')
+  } catch {
+    // Nothing is left in the group.
+  }
+}
+
+/**
+ * What `<path> --version` prints. The program runs in a group of its own, so that the limit also
+ * ends a wrapper script's children, which would otherwise keep the output open.
+ */
+function readVersionOutput(path: string, timeLimitMs: number): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(path, ['--version'], {
+      detached: true,
+      stdio: ['ignore', 'pipe', 'ignore'],
+      env: {
+        PATH: process.env.PATH || '/usr/bin:/bin',
+        HOME: tmpdir(),
+        TMPDIR: tmpdir(),
+        LANG: 'en_US.UTF-8',
       },
-      (error, stdout) => (error ? reject(error) : resolve(stdout)),
+    })
+    const pieces: Buffer[] = []
+    let bytes = 0
+    const fail = (why: string) => {
+      clearTimeout(timer)
+      killGroupQuietly(child.pid)
+      reject(new Error(why))
+    }
+    const timer = setTimeout(() => fail(`no answer within ${timeLimitMs} ms`), timeLimitMs)
+    child.stdout.on('data', (chunk: Buffer) => {
+      bytes += chunk.length
+      if (bytes > MAX_OUTPUT_BYTES) fail('it printed too much')
+      else pieces.push(chunk)
+    })
+    child.on('error', (error) => fail(error.message))
+    child.on('close', (code, signal) => {
+      clearTimeout(timer)
+      killGroupQuietly(child.pid)
+      if (code === 0) resolve(Buffer.concat(pieces).toString('utf8'))
+      else reject(new Error(`it exited with ${signal ?? code}`))
+    })
+  })
+}
+
+/**
+ * Runs `<path> --version` with a minimal environment and reads the answer. `timeLimitMs` is for
+ * tests; the limit is 10 seconds.
+ */
+export async function chromeVersion(
+  path: string,
+  timeLimitMs: number = VERSION_TIME_LIMIT_MS,
+): Promise<ChromeVersion> {
+  const output = await readVersionOutput(path, timeLimitMs).catch((cause: unknown) => {
+    throw new PackmeinError(
+      'NO_BROWSER',
+      `${path} --version failed: ${cause instanceof Error ? cause.message : cause}`,
+      {
+        cause,
+      },
     )
-  }).catch((cause: unknown) => {
-    throw new PackmeinError('NO_BROWSER', `${path} --version did not answer: ${cause}`, { cause })
   })
   const version = parseVersionLine(output)
   if (!version) {

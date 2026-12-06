@@ -125,3 +125,24 @@ test('--version runs without the caller secrets', async () => {
     assert.equal((await readFile(seen, 'utf8')).trim(), 'token=')
   })
 })
+
+test('a hung --version is ended with its forked children', async () => {
+  await withFolder(async (folder) => {
+    const path = await script(join(folder, 'hang'), 'sleep 300 &\nsleep 300')
+    const started = Date.now()
+    await assert.rejects(chromeVersion(path, 500), NO_BROWSER)
+    assert.ok(Date.now() - started < 5000)
+  })
+})
+
+test('relative PATH entries are not searched, and a named browser is made absolute', async () => {
+  assert.ok(!candidateBrowserPaths('.:bin::/usr/bin').some((place) => !place.startsWith('/')))
+  await withFolder(async (folder) => {
+    const path = await script(join(folder, 'chrome'), 'true')
+    assert.equal(await findChrome({ browser: path }), path)
+  })
+})
+
+test('options that are not an object are INVALID_INPUT', async () => {
+  await assert.rejects(findChrome(null as never), { code: 'INVALID_INPUT' })
+})
