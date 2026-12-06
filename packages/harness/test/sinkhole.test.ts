@@ -224,10 +224,10 @@ test('a request to a destination that is not local is listed without a wait', {
 test('closing the sinkhole ends a wait', { timeout: 5000 }, async () => {
   const sinkhole = await startSinkhole([], { settleMs: 10_000 })
   await openSilent(sinkhole)
-  const waiting = sinkhole.settled()
+  const waiting = timeSettled(sinkhole)
   // A wait ends when the sinkhole closes, whether through its sockets or through `close` itself.
   await sinkhole.close()
-  await waiting
+  assert.ok((await waiting) < 1000)
 })
 
 test('only the connection that stays silent is listed when another names itself', {

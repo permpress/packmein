@@ -150,8 +150,6 @@ export async function startSinkhole(
     // A browser that is killed resets its connections; the connection is already listed.
     socket.on('error', () => socket.destroy())
     readRequest(socket, ({ command, destination, early }) => {
-      silent.delete(connection)
-      endWaitsIfSettled()
       const port = command === CONNECT ? passedPorts.get(destination) : undefined
       if (port === undefined) {
         notPassedOn.set(connection, destination)
@@ -162,6 +160,9 @@ export async function startSinkhole(
         notPassedOn.delete(connection)
         passOn(socket, port, early)
       }
+      // After the list is updated, so that a wait never ends while the list is out of date.
+      silent.delete(connection)
+      endWaitsIfSettled()
     })
   })
   await new Promise<void>((resolve, reject) => {

@@ -557,11 +557,11 @@ export interface IsolatedWatchOptions extends ReadOptions {
   /** Hears each event of the browser. */
   listen?: (event: DevToolsEvent) => void
   /**
-   * Whether to wait, before the browser stops, for a connection that has not named its destination.
-   * True if left out. A caller that discards `notPassedOn` sets it to false and saves the wait.
-   * The wait counts against `timeLimitMs`.
+   * Whether to wait, before the browser stops, for a connection that has not named its
+   * destination. True if left out. A caller that discards `notPassedOn` sets it to false and saves
+   * the wait. The wait counts against `timeLimitMs`.
    */
-  waitsForSilentConnections?: boolean
+  waitsForSilentConnections?: boolean | undefined
 }
 
 /**
