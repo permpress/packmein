@@ -10,7 +10,6 @@ import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 import { PackmeinError, type TreeDocument, type TreeElement, type TreeNode } from '@packmein/core'
 import { type ChromeSession, chromeVerify, openChromeSession } from '../src/in-chrome.ts'
-import type { Finding } from '../src/scan.ts'
 import { documentOf, el, frameOf, type Piece, records } from './hostile-build.ts'
 import { faultsOf, isReleased, runPage, type SeedRun, type Tamper } from './hostile-fuzz-run.ts'
 import {
@@ -605,19 +604,9 @@ async function failsWithoutThrowing(
 /** The text of a fault without its place, so that a shrunk page is held to the same fault. */
 const kindOf = (fault: string): string => fault.replace(/^[^:]*: /, '')
 
-/**
- * The static scan reads `fill`, `filter` and the like as CSS on any element, so it flags a value such
- * as `url(` kept on an HTML element, where Chrome ignores the attribute. The oracle already faults
- * every foreign element, so no SVG element is left for such an attribute to act on. Excused here
- * instead of fixed: the Implementation Record in docs/todos/done/B9f-hostile-generated-trees.md lists it as an owner question.
- */
-const STYLED_ATTRIBUTE =
-  /<\S+ (?:fill|stroke|filter|mask|clip-path|cursor|marker(?:-start|-mid|-end)?|color-profile)>$/
-const isStyledAttributeOnHtml = ({ where }: Finding): boolean => STYLED_ATTRIBUTE.test(where)
-
 async function loadFaults(name: string, html: string): Promise<string | undefined> {
   try {
-    await assertInert(pages, name, html, isStyledAttributeOnHtml)
+    await assertInert(pages, name, html)
     return undefined
   } catch (error) {
     return error instanceof Error ? error.message : String(error)

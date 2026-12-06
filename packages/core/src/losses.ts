@@ -21,8 +21,8 @@ export const LOSS_DROPS_CONTENT: Readonly<Record<LossCode, boolean>> = {
   // An attribute the page set is gone: an invalid name, a namespaced or repeated attribute, or an
   // `iframe` attribute outside the allowed few.
   'attribute-dropped': true,
-  // Dropped by policy: `isPolicyAttribute` names, any attribute of the root or `head`, and an
-  // `iframe` permission (D32).
+  // Dropped by policy: `isPolicyAttribute` names, any attribute of the root or `head`, an
+  // `iframe` permission (D32), and a presentation attribute that holds loading or unreadable CSS (D45).
   'attribute-dropped-by-policy': false,
   // An address the file does not keep, so an image or a link is gone.
   'reference-dropped': true,

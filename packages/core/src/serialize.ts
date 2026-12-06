@@ -25,6 +25,7 @@ import {
   IFRAME_POLICY_ATTRIBUTES,
   isKeptLinkAddress,
   isPolicyAttribute,
+  isPresentationAttribute,
   LINK_ELEMENTS,
   MAX_DIR_LENGTH,
   MAX_ELEMENT_DEPTH,
@@ -280,6 +281,19 @@ function claimResourceAddress(
   return `data:${mediaType};base64,${token}`
 }
 
+/** Characters of a value that the offline scan reads without quotes, comments, escapes or at-rules. */
+const PLAIN_CSS = /^[-\w#%.,+()\t\n\f\r ]*$/
+/** A function that loads an address, as the offline scan knows them. */
+const LOADING_FUNCTION = /(?:url|src|image|image-set|cross-fade)\s*\(/i
+
+/**
+ * True when the offline scan could flag the value as CSS: it holds a loading function such as
+ * `url(`, or a character that needs the scan's full reading (a quote, a backslash, `@`, `/`).
+ * Such a value is dropped whole (D45; the widening past `url(` is recorded in B9h).
+ */
+const needsCssReading = (value: string): boolean =>
+  !PLAIN_CSS.test(value) || LOADING_FUNCTION.test(value)
+
 /**
  * The value to write, or `undefined` after noting why the attribute goes. It can take a token
  * (through `claimResourceAddress`), so call it once per attribute, and only for one to keep.
@@ -312,6 +326,11 @@ function keptAttributeValue(
   }
 
   const text = cleanText(value)
+  // Before any token claim below: a dropped attribute must not take one.
+  if (isPresentationAttribute(name) && needsCssReading(text)) {
+    writer.log.note('attribute-dropped-by-policy', name)
+    return undefined
+  }
   const isHref = name === 'href'
   const isKeptLink = isHref && LINK_ELEMENTS.has(elementName) && isKeptLinkAddress(text)
   if (ADDRESS_ATTRIBUTES.has(name) || (isHref && !isKeptLink)) {
