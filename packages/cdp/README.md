@@ -37,6 +37,18 @@ The client keeps one entry per waiting command, and each entry is removed on rep
 
 What the tests rely on: the harness's sealed Chrome (headless, a temporary profile, a proxy that refuses every address but the local fixture servers) with Chrome's own `IsolateSandboxedIframes` on for the sandboxed-frame test and off for the others. Chrome 158 attaches frames and dedicated workers through a page's auto-attach, but not popups or shared workers; service workers attach only from the browser session. The tree therefore lists the frames and workers of its page, and a popup stays outside it.
 
+## Requests
+
+`new RequestTable(client)` keeps one table of every request of one capture. Call `table.watch(session)` on the capture's page session before it loads anything, and on every frame and worker from the `onTarget` of `TargetTree`, so that Chrome has not yet let the target run: `watch` turns `Network` on with E3's buffer limits (1 GiB in all, 512 MiB for one body) and sets `Network.configureDurableMessages` to the same. Those are E3's numbers, not a measure of what holding them costs the host. The table listens to the client and reads only the sessions it watches, so two captures keep two tables.
+
+A `RequestRecord` follows one request from `requestWillBeSent` to `loadingFinished` or `loadingFailed`: its `chain` (every address of a redirect, the first first), `url` (the last one), `status` and `mimeType` of the last response, `encodedBytes`, `decodedBytes` (the sum of `dataReceived.dataLength`), `fromCache`, `state`, `failure`, `initiator` and `frameId`. It holds no body. A 304 shows as `status: 304`.
+
+- Request ids belong to one session. A record is keyed by the first `(session, requestId)` pair, and a later pair is linked to it when Chrome reports the same id for an address on its chain, or an id for which only one request is pending. Chrome 158 does this for a worker's script: the request starts on the page's session and ends on the worker's.
+- `byUrl(url, frameId?)` finds a request by any address of its chain. `forFrame(frameId)` and `all()` return one record per request, in the order they began.
+- `whenQuiet(quietMs, signal?)` resolves once no request has started or ended for `quietMs` and none is pending. A WebSocket and an event stream do not count as pending, and a request that has been pending for `stuckMs` (10 seconds, counted from the start of its latest redirect hop, however much data it has sent) is listed by `stuck()` and ignored, so a response that never ends cannot block the page. `table.stop()` makes a waiting `whenQuiet` reject with `CdpError('closed')`. A session that leaves (the `gone` signal given to `watch`) fails what it still had pending. A response body that the page never reads can leave a `fetch` pending, so a page of that kind is quiet only after `stuckMs`.
+- The table stops recording new requests at `maxRecords` (50,000) or after 32 MiB of stored addresses, and then reports `truncated`. An address is stored up to 65,536 characters, and `byUrl` never matches a longer one. `ignoredEvents` counts events for a session it does not watch and for a request it does not know.
+- Chrome 158 sends no request event for a `Network.loadNetworkResource` read, a WebRTC connection or a TURN allocation, so the table cannot list them.
+
 ## Names re-exported from core
 
 `@packmein/node` and `@packmein/cli` may not depend on `@packmein/core`, so this package re-exports the names they need from `src/reexports.ts`.

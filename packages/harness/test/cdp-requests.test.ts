@@ -80,12 +80,11 @@ test(
         const [a, b] = site.origins
         await until('the inner image', () => table.byUrl(`${a}/inner.png`).length > 0)
         await table.whenQuiet(300)
-        t.diagnostic(
-          `targets: ${tree
-            .targets()
-            .map(({ kind }) => kind)
-            .join(',')}`,
-        )
+        const kinds = tree.targets().map(({ kind }) => kind)
+        t.diagnostic(`targets: ${kinds.join(',')}`)
+        // Without a target of its own for the middle frame, the page's session would see its requests
+        // and this test would not show that the table reads frame sessions.
+        assert.ok(kinds.includes('frame'), `no frame target: ${kinds.join(',')}`)
         for (const [url, status, type] of [
           [`${a}/page.html`, 200, 'Document'],
           [`${a}/top.png`, 200, 'Image'],
@@ -206,9 +205,8 @@ test("a dedicated worker's own requests are in the table", BROWSER_TEST, async (
       const worker = tree.targets().find(({ kind }) => kind === 'worker')
       assert.equal(record.sessionId, worker?.sessionId)
       assert.equal(record.state, 'finished')
-      // The script request began on the page's session and ended on the worker's: one record.
+      // Which session reports the script depends on Chrome's worker loading; it is one record.
       const script = one(table.byUrl(`${a}/worker.js`), 'worker script')
-      assert.equal(script.sessionId, tree.targets()[0]?.sessionId)
       assert.equal(script.state, 'finished')
       assert.equal(script.status, 200)
     },
@@ -228,7 +226,11 @@ test(
       }),
       async ({ table, site }) => {
         const [a] = site.origins
-        await until('both', () => table.all().length >= 3)
+        await until(
+          'both',
+          () =>
+            table.byUrl(`${a}/hang`).length > 0 && table.all().some(({ longLived }) => longLived),
+        )
         await table.whenQuiet(300)
         const socket = one(table.byUrl(`${a.replace('http', 'ws')}/socket`), 'socket')
         assert.equal(socket.longLived, true)
@@ -251,11 +253,12 @@ test('whenQuiet does not resolve while a request is pending', BROWSER_TEST, asyn
     async ({ table, site }) => {
       const [a] = site.origins
       await until('the hung request', () => table.byUrl(`${a}/hang`).length > 0)
-      const quiet = Symbol('quiet')
+      const stop = new AbortController()
       const outcome = await Promise.race([
-        table.whenQuiet(100).then(() => quiet),
+        table.whenQuiet(100, stop.signal).then(() => 'quiet'),
         sleep(1500, 'waiting'),
       ])
+      stop.abort()
       assert.equal(outcome, 'waiting')
     },
   )

@@ -1,5 +1,5 @@
 import { PackmeinError } from '@packmein/core'
-import type { CdpClient, CdpEvent, CdpSession } from './client.ts'
+import { type CdpClient, CdpError, type CdpEvent, type CdpSession } from './client.ts'
 import { NETWORK_BUFFER_LIMITS } from './network-settings.ts'
 
 export type RequestState = 'pending' | 'finished' | 'failed'
@@ -21,7 +21,7 @@ export interface RequestRecord {
   readonly requestId: string
   /** Undefined for a request that a worker makes. */
   readonly frameId: string | undefined
-  /** The address now: the last one of `chain`. */
+  /** The address now. It is the last one of `chain`, unless a bound stopped the chain growing. */
   readonly url: string
   /** Every address of the request, the first one first; a redirect adds one. */
   readonly chain: readonly string[]
@@ -59,8 +59,11 @@ export const DEFAULT_MAX_RECORDS = 50_000
 
 /** Chrome follows 20 redirects at most; this stops a record's chain at a little over that. */
 const MAX_CHAIN_LENGTH = 32
-/** A stored address is cut here: a `data:` URL may hold megabytes, and the table keeps no body. */
-const MAX_URL_CHARS = 2048
+/**
+ * A stored address is cut here: a `data:` URL may hold megabytes, and the table keeps no body. A
+ * cut address no longer says which request it was, so `byUrl` never matches one this long.
+ */
+const MAX_URL_CHARS = 64 * 1024
 /** All addresses in the table together; past it the table stops recording and says so. */
 const MAX_TOTAL_URL_CHARS = 32 * 1024 * 1024
 /** The longest delay that a timer can wait. */
@@ -105,6 +108,8 @@ class TrackedRequest implements RequestRecord {
   longLived: boolean
   /** When the request, or its latest redirect hop, began, in `performance.now()` milliseconds. */
   activeSince: number
+  /** The session of the latest event, so that a request whose session left can be ended. */
+  lastSessionId: string
 
   constructor(
     first: { sessionId: string; requestId: string; url: string; method: string },
@@ -116,13 +121,8 @@ class TrackedRequest implements RequestRecord {
     this.chain = [first.url]
     this.method = first.method
     this.activeSince = now
+    this.lastSessionId = first.sessionId
     this.longLived = false
-  }
-
-  /** Adds the address of a redirect hop; `url` is always the last one of `chain`. */
-  addHop(url: string): void {
-    this.chain.push(url)
-    this.url = url
   }
 }
 
@@ -153,6 +153,7 @@ export class RequestTable {
   readonly #stopListening: () => void
   #urlChars = 0
   #truncated = false
+  #stopped = false
   #ignoredEvents = 0
   #lastActivityAt = performance.now()
 
@@ -173,15 +174,17 @@ export class RequestTable {
    * Starts to record the requests of `session`: turns `Network` on with E3's buffer limits.
    * Call it before the session's page loads anything, for a frame or worker from `onTarget`.
    */
-  async watch(session: CdpSession, signal?: AbortSignal): Promise<void> {
+  async watch(session: CdpSession, gone?: AbortSignal): Promise<void> {
     this.#watched.add(session.sessionId)
-    const options = signal ? { signal } : undefined
+    gone?.addEventListener('abort', () => this.#sessionGone(session.sessionId), { once: true })
+    const options = gone ? { signal: gone } : undefined
     await session.send('Network.enable', NETWORK_BUFFER_LIMITS, options)
     await session.send('Network.configureDurableMessages', NETWORK_BUFFER_LIMITS, options)
   }
 
   /** Stops listening. What has been recorded stays readable. */
   stop(): void {
+    this.#stopped = true
     this.#stopListening()
     this.#notify()
   }
@@ -206,7 +209,8 @@ export class RequestTable {
     return this.#records.filter(
       (record) =>
         (frameId === undefined || record.frameId === frameId) &&
-        record.chain.some((step) => step === url || step === cut(url)),
+        url.length < MAX_URL_CHARS &&
+        record.chain.includes(url),
     )
   }
 
@@ -232,6 +236,8 @@ export class RequestTable {
     for (;;) {
       signal?.throwIfAborted()
       this.#client.closed.throwIfAborted()
+      // Nothing more will arrive, so a quiet read from what is left would be false.
+      if (this.#stopped) throw new CdpError('closed', 'the request table was stopped')
       const waitMs = this.#quietIn(quietMs)
       if (waitMs <= 0) return
       await this.#waitForChange(waitMs, signal)
@@ -300,22 +306,24 @@ export class RequestTable {
       this.#ignoredEvents += 1
       return
     }
-    const known = this.#findOrLink(sessionId, requestId, url)
+    // A redirect names the next address, so a request of another session is found by the last one.
+    const redirectedFrom = text(details(event.redirectResponse).url)
+    const known = this.#findOrLink(sessionId, requestId, redirectedFrom ?? url)
     if (known === undefined) {
       this.#begin(sessionId, requestId, url, text(request.method) ?? 'GET', event)
       return
     }
     // Chrome sends the same event again, with `redirectResponse`, when the server redirected.
-    if (event.redirectResponse !== undefined && !this.#overBudget()) {
-      if (known.chain.length < MAX_CHAIN_LENGTH && this.#remember(url)) {
-        known.addHop(cut(url))
-      }
-      known.status = undefined
-      known.mimeType = undefined
-      known.decodedBytes = 0
-      known.activeSince = performance.now()
-      this.#touch()
-    }
+    if (event.redirectResponse === undefined) return
+    // The record always shows the address that the request has now. Past a bound the chain stops
+    // growing, so it may leave out the middle hops.
+    if (known.chain.length < MAX_CHAIN_LENGTH && this.#remember(url)) known.chain.push(cut(url))
+    known.url = cut(url)
+    known.status = undefined
+    known.mimeType = undefined
+    known.decodedBytes = 0
+    known.activeSince = performance.now()
+    this.#touch()
   }
 
   #begin(sessionId: string, requestId: string, url: string, method: string, event: Details): void {
@@ -370,8 +378,6 @@ export class RequestTable {
       }
       case 'Network.dataReceived':
         record.decodedBytes += count(event.dataLength)
-        // Data still arriving is progress, so a long download is not stuck.
-        record.activeSince = performance.now()
         return
       case 'Network.requestServedFromCache':
         record.fromCache = true
@@ -403,15 +409,31 @@ export class RequestTable {
    */
   #findOrLink(sessionId: string, requestId: string, url?: string): TrackedRequest | undefined {
     const direct = this.#byPair.get(pairKey(sessionId, requestId))
-    if (direct !== undefined) return direct
+    if (direct !== undefined) {
+      direct.lastSessionId = sessionId
+      return direct
+    }
     const candidates = (this.#byRequestId.get(requestId) ?? []).filter(
       (record) =>
-        record.state === 'pending' && (url === undefined || record.chain.includes(cut(url))),
+        record.state === 'pending' &&
+        (url === undefined || (url.length < MAX_URL_CHARS && record.chain.includes(url))),
     )
     const [only, ...others] = candidates
     if (only === undefined || others.length > 0) return undefined
     this.#link(sessionId, requestId, only)
+    only.lastSessionId = sessionId
     return only
+  }
+
+  /** A session that left sends no more events, so what it still had pending can never finish. */
+  #sessionGone(sessionId: string): void {
+    this.#watched.delete(sessionId)
+    for (const record of [...this.#pending]) {
+      if (record.lastSessionId !== sessionId) continue
+      this.#end(record, 'failed')
+      record.failure = { errorText: 'the session ended', blockedReason: undefined }
+    }
+    this.#touch()
   }
 
   #end(record: TrackedRequest, state: 'finished' | 'failed'): void {

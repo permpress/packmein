@@ -35,6 +35,20 @@ async function startTable(options: RequestTableOptions = {}, sessions = ['page']
   return { client, connection, table, emit, send, finish }
 }
 
+/** Quiet without help from the stuck rule, which would answer after `stuckMs` whatever is pending. */
+async function quietSoon(table: RequestTable): Promise<void> {
+  const timeout = new AbortController()
+  const late = sleep(2000, undefined, { signal: timeout.signal }).then(() => {
+    throw new Error('the table was not quiet')
+  })
+  try {
+    await Promise.race([table.whenQuiet(10), late])
+  } finally {
+    timeout.abort()
+    late.catch(() => {})
+  }
+}
+
 test('watch turns Network on with the buffer limits, durable messages too', async () => {
   const { connection } = await startTable()
   const sent = connection.written.map((line) => JSON.parse(line) as Record<string, unknown>)
@@ -138,7 +152,7 @@ test('an id that two pending requests share is not guessed', async () => {
 })
 
 test('a blocked request failed, kept its reason and is not pending', async () => {
-  const { table, emit, send } = await startTable()
+  const { table, emit, send } = await startTable({ stuckMs: 60_000 })
   send('page', '1', 'http://a.test/ad.js', { type: 'Script' })
   emit('page', 'loadingFailed', {
     requestId: '1',
@@ -151,7 +165,7 @@ test('a blocked request failed, kept its reason and is not pending', async () =>
     errorText: 'net::ERR_BLOCKED_BY_CLIENT',
     blockedReason: 'csp',
   })
-  await table.whenQuiet(0)
+  await quietSoon(table)
 })
 
 test('a cache hit is marked, by the event and by the response', async () => {
@@ -185,18 +199,23 @@ test('data and blob addresses are recorded with their scheme', async () => {
   )
 })
 
-test('a very long data address is cut and the table keeps no body', async () => {
+test('a very long data address is cut, never matched, and the table keeps no body', async () => {
   const { table, send } = await startTable()
   send('page', '1', `data:text/plain,${'a'.repeat(100_000)}`)
-  assert.equal(table.all()[0]?.url.length, 2048)
+  assert.equal(table.all()[0]?.url.length, 64 * 1024)
+  assert.deepEqual(
+    table.byUrl(`data:text/plain,${'a'.repeat(100_000)}`),
+    [],
+    'a cut address is never matched',
+  )
 })
 
 test('a WebSocket and an event stream that stay open do not hold up quiet', async () => {
-  const { table, emit, send } = await startTable()
+  const { table, emit, send } = await startTable({ stuckMs: 60_000 })
   emit('page', 'webSocketCreated', { requestId: 'ws', url: 'ws://a.test/socket' })
   send('page', 'es', 'http://a.test/events', { type: 'EventSource' })
   assert.equal(table.byUrl('ws://a.test/socket')[0]?.resourceType, 'WebSocket')
-  await table.whenQuiet(10)
+  await quietSoon(table)
   emit('page', 'webSocketClosed', { requestId: 'ws' })
   assert.equal(table.byUrl('ws://a.test/socket')[0]?.state, 'finished')
 })
@@ -228,14 +247,60 @@ test('a request that has been pending past stuckMs is listed and does not block 
   assert.equal(table.all()[0]?.state, 'pending')
 })
 
-test('a request that keeps receiving data is not stuck', async () => {
+test('a response that keeps sending data is stuck all the same, so quiet cannot wait for ever', async () => {
   const { table, emit, send } = await startTable({ stuckMs: 60 })
-  send('page', '1', 'http://a.test/big')
-  for (let step = 0; step < 4; step += 1) {
-    await sleep(30)
+  send('page', '1', 'http://a.test/stream', { type: 'Fetch' })
+  for (let step = 0; step < 5; step += 1) {
+    await sleep(25)
     emit('page', 'dataReceived', { requestId: '1', dataLength: 1 })
   }
-  assert.deepEqual(table.stuck(), [])
+  assert.equal(table.stuck().length, 1)
+  await table.whenQuiet(10)
+})
+
+test('a redirect that Chrome reports on another session joins the request it came from', async () => {
+  const { table, emit, send, finish } = await startTable({}, ['page', 'worker'])
+  send('page', 'X', 'http://a.test/w.js')
+  send('worker', 'X', 'http://a.test/w2.js', {
+    redirectResponse: { url: 'http://a.test/w.js', status: 302 },
+  })
+  emit('worker', 'responseReceived', { requestId: 'X', response: { status: 200 } })
+  finish('worker', 'X')
+  assert.equal(table.all().length, 1)
+  assert.deepEqual(table.all()[0]?.chain, ['http://a.test/w.js', 'http://a.test/w2.js'])
+  assert.equal(table.all()[0]?.state, 'finished')
+})
+
+test('two addresses that share a very long start are two requests', async () => {
+  const { table, send } = await startTable()
+  const start = `http://a.test/x?${'a'.repeat(70_000)}`
+  send('page', '1', `${start}&v=1`)
+  send('page', '2', `${start}&v=2`)
+  assert.equal(table.all().length, 2)
+  assert.deepEqual(table.byUrl(`${start}&v=1`), [])
+})
+
+test('what a session that went away still had pending is failed, and its id is forgotten', async () => {
+  const { client, table, send, emit } = await startTable({ stuckMs: 60_000 })
+  const gone = new AbortController()
+  await table.watch(client.session('frame'), gone.signal)
+  send('page', '1', 'http://a.test/kept')
+  send('frame', '2', 'http://a.test/lost')
+  gone.abort()
+  const [kept, lost] = table.all()
+  assert.equal(kept?.state, 'pending')
+  assert.equal(lost?.state, 'failed')
+  assert.equal(lost?.failure?.errorText, 'the session ended')
+  emit('frame', 'loadingFinished', { requestId: '2' })
+  assert.equal(table.ignoredEvents, 1, 'a session that left is no longer watched')
+})
+
+test('stop settles a wait for quiet instead of reporting quiet', async () => {
+  const { table, send } = await startTable({ stuckMs: 60_000 })
+  send('page', '1', 'http://a.test/slow')
+  const waiting = table.whenQuiet(10)
+  table.stop()
+  await assert.rejects(waiting, { kind: 'closed' })
 })
 
 test('whenQuiet rejects with the reason of an aborted signal and of a closed client', async () => {
@@ -270,13 +335,13 @@ test('lookups by frame and by url and frame', async () => {
 })
 
 test('the table stops at maxRecords and says it was cut, but still follows what it holds', async () => {
-  const { table, send, finish } = await startTable({ maxRecords: 50_000 })
+  const { table, send, finish } = await startTable()
   for (let id = 0; id < 60_000; id += 1) send('page', String(id), `http://a.test/${id}`)
   assert.equal(table.all().length, 50_000)
   assert.equal(table.truncated, true)
   finish('page', '0')
   assert.equal(table.all()[0]?.state, 'finished')
-  assert.ok(table.ignoredEvents === 0, 'a dropped request is not an unknown event')
+  assert.equal(table.ignoredEvents, 0, 'a dropped request is not an unknown event')
 })
 
 test('events of a session the table does not watch are counted and dropped', async () => {
