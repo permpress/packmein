@@ -105,7 +105,7 @@ make ci
 
 - `packages/cdp/src/requests.ts`: `RequestTable`. `watch(session, gone?)` turns `Network` on with the buffer limits and sets `Network.configureDurableMessages` to the same; the table reads only watched sessions, so two captures keep two tables. One record per request holds `chain`, `url`, `status`, `mimeType`, `encodedBytes`, `decodedBytes`, `fromCache`, `state`, `failure`, `initiator` and `frameId`, and no body. Lookups are `byUrl`, `forFrame` and `all`; `stuck()` lists requests pending for `stuckMs`; `whenQuiet(quietMs, signal)` waits for a quiet network.
 - `packages/cdp/src/network-settings.ts`: the 1 GiB and 512 MiB limits, with E3 named as their source and a note that they are not a measured cost to the host.
-- Tests: 27 cases on the fake connection (`packages/cdp/test/requests.test.ts`) and 8 in real Chrome 158 (`packages/harness/test/cdp-requests.test.ts`, pages from `request-site.ts`): the three-frame page with a subresource in each frame, a two-hop redirect, a cache hit, `data:`, `blob:`, a 404 and a CSP block, a dedicated worker's own and script requests, a WebSocket that never opens and a hung request, `whenQuiet` while a request is pending, and two captures in one Chrome.
+- Tests: 32 cases on the fake connection (`packages/cdp/test/requests.test.ts`) and 8 in real Chrome 158 (`packages/harness/test/cdp-requests.test.ts`, pages from `request-site.ts`): the three-frame page with a subresource in each frame, a two-hop redirect, a cache hit, `data:`, `blob:`, a 404 and a CSP block, a dedicated worker's own and script requests, a WebSocket that never opens and a hung request, `whenQuiet` while a request is pending, and two captures in one Chrome.
 - Planted fault: ignoring `requestWillBeSent` on every session but the page's makes the three-frame test fail (and the worker test), as required.
 
 ### Findings about Chrome 158
@@ -117,7 +117,7 @@ make ci
 
 ### Deviations and notes
 
-- The todo asks for no new option. `RequestTable` takes `stuckMs` (default 10 s) and `maxRecords` (default 50,000). A second bound is mine: 32 Mi characters of stored addresses, and an address is kept to 64 Ki characters. `byUrl` never matches an address that long, because a cut address no longer names one request.
+- The todo asks for no new option. `RequestTable` takes `stuckMs` (default 10 s) and `maxRecords` (default 50,000). A second bound is mine: 32 Mi characters of stored addresses, and an address is kept to 64 Ki characters. `byUrl` never matches an address of 64 Ki or more, because a cut address no longer names one request. Other words of Chrome are cut at 256 characters.
 - Stuck is counted from the start of the latest redirect hop, however much data arrives, so a response that streams for ever cannot hold quiet. A long download that passes `stuckMs` is also treated as stuck.
 - A pair is linked to a request of another session only when that request is pending and either has the address (for a redirect, the address it came from) or is the only pending one with that id. Two pending requests with one id on different addresses stay separate; an event for such an id on a third session is dropped and counted.
 - `watch(session, gone)`: when `gone` aborts, what that session still had pending is failed (`the session ended`) and its id is no longer read. Nothing in the todo asked for it; a frame removed mid-load otherwise held up quiet until `stuckMs`.
@@ -129,7 +129,8 @@ make ci
 
 - Opus first round, three small reviews and a readability read. Linking: a redirect reported on another session made a second record, and addresses cut at 2 KiB matched each other (fixed: the redirect matches on the address it came from, and the cut moved to 64 Ki with no match for a cut address); the watched set grew without end (fixed with `gone`). Quiet: a streaming response was never stuck, `stop()` ended in a false quiet, and a gone session left requests pending (all fixed). Tests: the hung and socket cases passed through the stuck rule, the worker test assumed which session loads a script, the frame test did not prove a frame target, an unhandled rejection in the pending test (all fixed). A redirect past a bound is handled by letting the chain stop and the address and state move on.
 - Readability: a fresh subagent read the diff cold. Its findings are in their own commit.
-- Second Opus round and prose: see the pull request.
+- Opus second round, two independent reviews: strings other than addresses were unbounded; `whenQuiet` walked every pending request on each event; a redirect from an address too long to store, or after the address budget was spent, did not join its request; a detach with nothing pending counted as activity; `watch` with a signal already aborted; a redirect kept `fromCache`; test names, a count that Linux could break and a long-address test that used one session. All fixed.
+- Prose: drafted with the writing guidelines; `writing-review` was a self-review, not an independent one.
 
 ### Open
 

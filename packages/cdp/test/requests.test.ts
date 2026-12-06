@@ -247,7 +247,9 @@ test('a request that has been pending past stuckMs is listed and does not block 
   assert.equal(table.all()[0]?.state, 'pending')
 })
 
-test('a response that keeps sending data is stuck all the same, so quiet cannot wait for ever', async () => {
+test('a response that keeps sending data is stuck all the same, so quiet cannot wait for ever', {
+  timeout: 5000,
+}, async () => {
   const { table, emit, send } = await startTable({ stuckMs: 60 })
   send('page', '1', 'http://a.test/stream', { type: 'Fetch' })
   for (let step = 0; step < 5; step += 1) {
@@ -271,16 +273,68 @@ test('a redirect that Chrome reports on another session joins the request it cam
   assert.equal(table.all()[0]?.state, 'finished')
 })
 
-test('two addresses that share a very long start are two requests', async () => {
-  const { table, send } = await startTable()
+test('two addresses that share a very long start are two requests, also across sessions', async () => {
+  const { table, send } = await startTable({}, ['page', 'worker'])
   const start = `http://a.test/x?${'a'.repeat(70_000)}`
   send('page', '1', `${start}&v=1`)
-  send('page', '2', `${start}&v=2`)
+  send('worker', '1', `${start}&v=2`)
   assert.equal(table.all().length, 2)
   assert.deepEqual(table.byUrl(`${start}&v=1`), [])
 })
 
-test('what a session that went away still had pending is failed, and its id is forgotten', async () => {
+test('a redirect from a very long address on another session joins by its id', async () => {
+  const { table, send } = await startTable({}, ['page', 'worker'])
+  send('page', 'X', `http://a.test/x?${'a'.repeat(70_000)}`)
+  send('worker', 'X', 'http://a.test/next', {
+    redirectResponse: { url: `http://a.test/x?${'a'.repeat(70_000)}`, status: 302 },
+  })
+  assert.equal(table.all().length, 1)
+  assert.equal(table.all()[0]?.url, 'http://a.test/next')
+})
+
+test('a chain stops at 32 addresses and the record still shows the address now', async () => {
+  const { table, send } = await startTable()
+  send('page', '1', 'http://a.test/0')
+  for (let hop = 1; hop <= 40; hop += 1) {
+    send('page', '1', `http://a.test/${hop}`, { redirectResponse: { status: 302 } })
+  }
+  assert.equal(table.all()[0]?.chain.length, 32)
+  assert.equal(table.all()[0]?.url, 'http://a.test/40')
+})
+
+test('a redirect clears what the earlier hop said about the cache', async () => {
+  const { table, emit, send } = await startTable()
+  send('page', '1', 'http://a.test/old')
+  emit('page', 'requestServedFromCache', { requestId: '1' })
+  send('page', '1', 'http://a.test/new', { redirectResponse: { status: 301 } })
+  assert.equal(table.all()[0]?.fromCache, false)
+})
+
+test('words of Chrome are cut, so that a page cannot make the table hold megabytes', async () => {
+  const { table, emit, send } = await startTable()
+  send('page', '1', 'http://a.test/x', {
+    request: { url: 'http://a.test/x', method: 'M'.repeat(1_000_000) },
+  })
+  emit('page', 'responseReceived', {
+    requestId: '1',
+    response: { mimeType: 'x'.repeat(1_000_000) },
+  })
+  assert.ok((table.all()[0]?.method.length ?? 0) <= 256)
+  assert.ok((table.all()[0]?.mimeType?.length ?? 0) <= 256)
+})
+
+test('many hung requests do not make each event cost a walk over all of them', async () => {
+  const { table, send, finish } = await startTable({ stuckMs: 60_000 })
+  const waiting = table.whenQuiet(10).catch(() => {})
+  const started = performance.now()
+  for (let id = 0; id < 30_000; id += 1) send('page', String(id), `http://a.test/${id}`)
+  for (let id = 0; id < 30_000; id += 1) finish('page', String(id))
+  assert.ok(performance.now() - started < 5000, 'events took too long with a waiter')
+  table.stop()
+  await waiting
+})
+
+test('what a session that went away still had pending is failed, and it is no longer watched', async () => {
   const { client, table, send, emit } = await startTable({ stuckMs: 60_000 })
   const gone = new AbortController()
   await table.watch(client.session('frame'), gone.signal)
@@ -341,7 +395,7 @@ test('the table stops at maxRecords and says it was cut, but still follows what 
   assert.equal(table.truncated, true)
   finish('page', '0')
   assert.equal(table.all()[0]?.state, 'finished')
-  assert.equal(table.ignoredEvents, 0, 'a dropped request is not an unknown event')
+  assert.equal(table.ignoredEvents, 0, 'no event followed a request that was dropped')
 })
 
 test('events of a session the table does not watch are counted and dropped', async () => {

@@ -19,7 +19,7 @@ export interface RequestRecord {
   /** The first pair that Chrome reported for this request. Later pairs link back to it. */
   readonly sessionId: string
   readonly requestId: string
-  /** Undefined for a request that a worker makes. */
+  /** Undefined for a request that a worker makes and for a WebSocket. */
   readonly frameId: string | undefined
   /** The address now. It is the last one of `chain`, unless a bound stopped the chain growing. */
   readonly url: string
@@ -64,6 +64,11 @@ const MAX_CHAIN_LENGTH = 32
  * cut address no longer says which request it was, so `byUrl` never matches one this long.
  */
 const MAX_URL_CHARS = 64 * 1024
+/** The address is the request's now, or one it was redirected from. */
+function hasAddress(record: RequestRecord, url: string): boolean {
+  return record.url === url || record.chain.includes(url)
+}
+
 function truncateUrl(url: string): string {
   return url.length > MAX_URL_CHARS ? url.slice(0, MAX_URL_CHARS) : url
 }
@@ -79,6 +84,14 @@ interface Details {
 
 function details(value: unknown): Details {
   return typeof value === 'object' && value !== null ? (value as Details) : {}
+}
+
+/** Chrome's own words (a type, a mime type, an error) are kept to this many characters. */
+const MAX_LABEL_CHARS = 256
+
+/** A short string of Chrome's, cut so that a page or server cannot make the table hold megabytes. */
+function label(value: unknown): string | undefined {
+  return typeof value === 'string' ? value.slice(0, MAX_LABEL_CHARS) : undefined
 }
 
 function text(value: unknown): string | undefined {
@@ -153,6 +166,12 @@ export class RequestTable {
   readonly #byRequestId = new Map<string, TrackedRequest[]>()
   /** Requests that count for quiet: pending, and not a socket or stream that may stay open. */
   readonly #pending = new Set<TrackedRequest>()
+  /**
+   * Each time a pending request starts or follows a redirect, in order. An entry that no longer
+   * matches its record is stale and is dropped when it reaches the end, so that the newest start
+   * is found without walking every pending request on each event.
+   */
+  readonly #starts: Array<{ record: TrackedRequest; at: number }> = []
   readonly #watched = new Set<string>()
   readonly #wakeWaiters = new Set<() => void>()
   readonly #stopListening: () => void
@@ -180,6 +199,7 @@ export class RequestTable {
    * Call it before the session's page loads anything, for a frame or worker from `onTarget`.
    */
   async watch(session: CdpSession, gone?: AbortSignal): Promise<void> {
+    gone?.throwIfAborted()
     this.#watched.add(session.sessionId)
     gone?.addEventListener('abort', () => this.#sessionGone(session.sessionId), { once: true })
     const options = gone ? { signal: gone } : undefined
@@ -199,7 +219,10 @@ export class RequestTable {
     return this.#truncated
   }
 
-  /** Events that named a session or a request that the table does not know, and that it dropped. */
+  /**
+   * Events that the table dropped: those of a session it does not watch, of a request it does not
+   * hold (one it never saw or had no room for), and those without an address.
+   */
   get ignoredEvents(): number {
     return this.#ignoredEvents
   }
@@ -218,7 +241,7 @@ export class RequestTable {
       (record) =>
         (frameId === undefined || record.frameId === frameId) &&
         url.length < MAX_URL_CHARS &&
-        record.chain.includes(url),
+        hasAddress(record, url),
     )
   }
 
@@ -256,11 +279,22 @@ export class RequestTable {
   #quietIn(quietMs: number): number {
     const now = performance.now()
     let quietSince = this.#lastActivityAt
-    for (const record of this.#pending) {
-      // A pending request ends the quiet at the latest when it becomes stuck.
-      quietSince = Math.max(quietSince, record.activeSince + this.#stuckMs)
-    }
+    // A pending request ends the quiet at the latest when it becomes stuck, and the newest start
+    // is the last to do so.
+    const newestStart = this.#newestPendingStart()
+    if (newestStart !== undefined) quietSince = Math.max(quietSince, newestStart + this.#stuckMs)
     return quietSince + quietMs - now
+  }
+
+  #newestPendingStart(): number | undefined {
+    for (;;) {
+      const newest = this.#starts.at(-1)
+      if (newest === undefined) return undefined
+      if (this.#pending.has(newest.record) && newest.record.activeSince === newest.at) {
+        return newest.at
+      }
+      this.#starts.pop()
+    }
   }
 
   /** Resolves after `ms`, or earlier when a request changes or either signal aborts. */
@@ -317,12 +351,19 @@ export class RequestTable {
     const url = truncateUrl(fullUrl)
     // A redirect names the next address, so a request of another session is found by the last one.
     const redirectedFrom = text(details(event.redirectResponse).url)
-    const known = this.#resolveAndLink(sessionId, requestId, redirectedFrom ?? url)
+    // An address too long to be stored whole cannot be compared, so the id alone has to decide.
+    const lookupUrl =
+      redirectedFrom === undefined
+        ? url
+        : redirectedFrom.length < MAX_URL_CHARS
+          ? redirectedFrom
+          : undefined
+    const known = this.#resolveAndLink(sessionId, requestId, lookupUrl)
     if (known === undefined) {
-      this.#begin(sessionId, requestId, url, text(request.method) ?? 'GET', {
-        frameId: text(event.frameId),
-        resourceType: text(event.type),
-        initiatorType: text(details(event.initiator).type),
+      this.#begin(sessionId, requestId, url, label(request.method) ?? 'GET', {
+        frameId: label(event.frameId),
+        resourceType: label(event.type),
+        initiatorType: label(details(event.initiator).type),
       })
     } else if (event.redirectResponse !== undefined) {
       this.#followRedirect(known, url)
@@ -341,7 +382,9 @@ export class RequestTable {
     record.status = undefined
     record.mimeType = undefined
     record.decodedBytes = 0
+    record.fromCache = false
     record.activeSince = performance.now()
+    this.#starts.push({ record, at: record.activeSince })
     this.#touch()
   }
 
@@ -366,7 +409,10 @@ export class RequestTable {
     record.resourceType = start.resourceType
     record.initiator = start.initiatorType
     record.longLived = record.resourceType === 'EventSource' || record.resourceType === 'WebSocket'
-    if (!record.longLived) this.#pending.add(record)
+    if (!record.longLived) {
+      this.#pending.add(record)
+      this.#starts.push({ record, at: record.activeSince })
+    }
     this.#records.push(record)
     this.#link(sessionId, requestId, record)
     this.#touch()
@@ -382,7 +428,7 @@ export class RequestTable {
     this.#begin(sessionId, requestId, url, 'GET', {
       frameId: undefined,
       resourceType: 'WebSocket',
-      initiatorType: text(details(event.initiator).type),
+      initiatorType: label(details(event.initiator).type),
     })
   }
 
@@ -397,9 +443,9 @@ export class RequestTable {
         const response = details(event.response)
         const status = positiveOrZero(response.status)
         record.status = status > 0 ? status : undefined
-        record.mimeType = text(response.mimeType)
-        record.resourceType = text(event.type) ?? record.resourceType
-        record.frameId ??= text(event.frameId)
+        record.mimeType = label(response.mimeType)
+        record.resourceType = label(event.type) ?? record.resourceType
+        record.frameId ??= label(event.frameId)
         if (response.fromDiskCache === true || response.fromPrefetchCache === true) {
           record.fromCache = true
         }
@@ -419,8 +465,8 @@ export class RequestTable {
       case 'Network.loadingFailed':
         this.#end(record, 'failed')
         record.failure = {
-          errorText: text(event.errorText) ?? '',
-          blockedReason: text(event.blockedReason),
+          errorText: label(event.errorText) ?? '',
+          blockedReason: label(event.blockedReason),
         }
         break
       case 'Network.webSocketClosed':
@@ -447,7 +493,7 @@ export class RequestTable {
     const candidates = (this.#byRequestId.get(requestId) ?? []).filter(
       (record) =>
         record.state === 'pending' &&
-        (url === undefined || (url.length < MAX_URL_CHARS && record.chain.includes(url))),
+        (url === undefined || (url.length < MAX_URL_CHARS && hasAddress(record, url))),
     )
     const [only, ...others] = candidates
     if (only === undefined || others.length > 0) return undefined
@@ -459,12 +505,15 @@ export class RequestTable {
   /** A session that left sends no more events, so what it still had pending can never finish. */
   #sessionGone(sessionId: string): void {
     this.#watched.delete(sessionId)
+    let ended = 0
     for (const record of [...this.#pending]) {
       if (record.lastSessionId !== sessionId) continue
       this.#end(record, 'failed')
       record.failure = { errorText: 'the session ended', blockedReason: undefined }
+      ended += 1
     }
-    this.#touch()
+    // A target that leaves with nothing pending is not network activity.
+    if (ended > 0) this.#touch()
   }
 
   #end(record: TrackedRequest, state: 'finished' | 'failed'): void {

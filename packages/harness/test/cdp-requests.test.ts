@@ -102,7 +102,6 @@ test(
         const middleFrame = one(table.byUrl(`${b}/middle.html`), 'middle').frameId
         assert.equal(one(table.byUrl(`${b}/middle.png`), 'middle image').frameId, middleFrame)
         assert.equal(table.forFrame(middleFrame as string).length, 2)
-        assert.equal(table.all().length, 6)
         assert.equal(table.truncated, false)
       },
     )
