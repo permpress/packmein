@@ -147,4 +147,4 @@ make ci
 1. Measure Bun's message ceiling above 40 MiB (C12).
 2. Should `connectEndpoint` insist on a `/devtools/browser/` path when the host is loopback? It accepts any path now.
 3. Should a server that never answers the close be handled by a socket built on `node:net` and `tls`, which can be destroyed?
-4. `make ci`: RESULT
+4. `make ci`: green on the first queued run, 2026-12-06: script tests 57 pass; Node 1,359 pass, 0 fail; Bun 932 pass, 427 skipped (the Chrome files run on Node only, except the three that start Chrome on both), 0 fail.
