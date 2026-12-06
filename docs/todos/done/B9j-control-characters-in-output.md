@@ -119,9 +119,11 @@ The plan table in section 5.7, section 9.2, [the ready README](README.md), and t
 - A link whose `href` starts with a control character (`\x01mailto:...`) is now cleaned before its scheme is read, so it is dropped as `reference-dropped` and the file is `partial`. Safe, pinned by a test; a browser would keep the link.
 - Not tested: a value at exactly the length limit (each replacement is one UTF-16 unit for one, so the limit is unchanged); a Proxy or throwing getter has no new test, because the input check runs before `cleanText` (existing tests in `pack-input.test.ts` cover it).
 
-### Open
+### Decided by the owner (2026-12-06, relayed)
 
-- U+FFFD shows as a visible glyph where a form feed showed as white space, especially in `pre`. The owner may prefer a space in text.
+- **D97:** keep U+FFFD for text and attributes; no space special case, though it shows as a glyph where a form feed showed as white space.
+- **D98:** a link whose `href` starts with a control character stays dropped as `reference-dropped` (file `partial`), pinned by a test.
+- The numbers D97 and D98 and the loss code name (D94) were not yet in this branch's plan when the record was written; the plan owns the wording.
 
 ### Reviews
 
