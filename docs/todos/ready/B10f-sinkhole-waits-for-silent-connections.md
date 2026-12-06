@@ -20,7 +20,7 @@ Stop a clean page from failing with `a connection that named no destination` whe
 
 ## Context
 
-- [E14 results](../../research/capture-engine/sinkhole-handshake-race.md): Chrome opens a third connection per page that carries no request, so nothing the page does makes the quiet check wait for it. A handshake slower than about one second made `openChromeSession` fail 1 to 15 times in 15 to 20 runs, and `openLivePage` failed at 4 s. A grace period failed 20 of 20 (at 1 s it expired, at 3 s the strict end check still listed the connection). A wait of up to 5 s before the check passed.
+- [E14 results](../../research/capture-engine/sinkhole-handshake-race.md): Chrome opens a third connection per page that carries no request, so nothing the page does makes the quiet check wait for it. A handshake held back 1.2 s or more made `openChromeSession` fail in 2 of 15 to 15 of 15 runs, and `openLivePage` failed at 4 s. A grace period failed 20 of 20 (at 1 s it expired, at 3 s the strict end check still listed the connection). A wait of up to 5 s before the check passed.
 - The failure always errs toward a false failure; no score passes wrongly because of it.
 - Callers of `notPassedOn()`: `in-chrome.ts` (`refusedConnections`, called three times), `open-offline.ts` (`watchIsolated`, which reads after the browser ends), `open-offline-engines.ts` and `offline-lifecycle.test.ts`.
 
@@ -45,7 +45,7 @@ Stop a clean page from failing with `a connection that named no destination` whe
 
 - [ ] Read the E14 page and the spike's `sinkhole.ts` on branch `spike/e14-sinkhole-handshake-race`. Reuse the idea, not the code: the spike polls every 10 ms and reads environment variables.
 - [ ] Keep a set of connection numbers that have arrived, are open and have not named a destination. Remove a number when its request is parsed or its socket closes.
-- [ ] Resolve waiters when the set empties, with an event, not a poll. Resolve them also at the bound and at `close()`.
+- [ ] Resolve waiters when the set empties, with an event, not a poll. Resolve them also at the bound and at `close()`, and clear the bound's timer when a wait ends early, so that no 5 s timer keeps the process alive.
 - [ ] Leave `notPassedOn` as it is: a closed silent connection stays listed as `a connection that named no destination`. `offline-lifecycle.test.ts` (line 123) reads it synchronously and keeps working.
 - [ ] Put the wait before the kill in `watchIsolated` and the engines' path, because the kill closes a half-open connection and leaves it silent. The wait is accepted for callers that discard the list (state, pixels, boxes, reference, resources) unless a cheap way to skip it exists.
 - [ ] Rerun the E14 delay run once for the record in the PR, with the hold-back switch on a scratch branch and not committed.
@@ -57,7 +57,7 @@ Stop a clean page from failing with `a connection that named no destination` whe
 | A connection that sends nothing and stays open | Listed after `settleMs`; `settled()` took about `settleMs` |
 | A connection that sends its greeting after 300 ms and its request 100 ms later | Not listed; the call returned when the request was parsed |
 | The same, with delays of 0, 10, 100 and 1000 ms between pieces | Not listed in any case |
-| A connection that sends nothing and closes | Listed at once, without waiting |
+| A connection that sends nothing and closes | Listed once the sinkhole sees the close, within half of `settleMs` |
 | A request to a destination that is not local | Listed as `name:port` at once, without waiting |
 | No connection at all | `settled()` returns at once; the list is `[]` |
 | `close()` while `settled()` waits | It returns; it does not hang the test run |
@@ -69,7 +69,7 @@ Stop a clean page from failing with `a connection that named no destination` whe
 
 ## Tests
 
-Unit tests in `sinkhole.test.ts` with raw sockets. Cases with a silent connection that stays silent use a `settleMs` of 200 ms; cases that name themselves late (300 ms, or the 0, 10, 100 and 1000 ms pieces) use 3000 ms. No Chrome test is added: the existing Chrome tests cover the callers, and a hold-back switch would add test-only code to `src`.
+Unit tests in `sinkhole.test.ts` with raw sockets. Cases with a silent connection that stays silent use a `settleMs` of 200 ms and must take at least 190 ms and under 2 s; cases that name themselves late (greeting, then request, at 300 ms, or with 0, 10, 100 and 1000 ms between pieces) use 10000 ms. Each case waits until `arrivals()` counts the connection before it calls `settled()`. No Chrome test is added: the existing Chrome tests cover the callers, and a hold-back switch would add test-only code to `src`.
 
 ## Verification
 
@@ -81,12 +81,12 @@ make ci
 
 ## Docs to update
 
-`docs/agents/commands.md` if it describes the sinkhole. Add a note to the E14 record that this todo was written from it.
+`docs/agents/commands.md` if it describes the sinkhole. 
 
 ## Risks and open questions
 
-- **The bound is a proposal.** 5 s is about 18 times the slowest natural handshake of E14 (279 ms) and short against a session limit. A longer bound costs a failing run more time; a shorter one fails sooner under extreme load.
-- **A browser killed mid-handshake** leaves a closed silent connection, and the check lists it. That is the intended meaning. The wait runs before the kill in `watchIsolated`, so a normal end does not meet it.
+- **The bound is a proposal.** 5 s is about 18 times the slowest natural handshake outside E14's deliberate 1.5 s stall (279 ms), and over 3 times that stall (1,507 ms) and short against a session limit. A longer bound costs a failing run more time; a shorter one fails sooner under extreme load.
+- **A browser killed mid-handshake** leaves a closed silent connection, and the check lists it. That is the intended meaning. The wait runs before the kill in `watchIsolated`, so a normal end meets it only for a connection that arrives between the wait and the kill. That window is small, and the connection is reported on purpose.
 
 ## Definition of done
 
