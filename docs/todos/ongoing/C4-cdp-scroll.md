@@ -5,7 +5,7 @@
 | Field | Value |
 |---|---|
 | ID | `C4` |
-| Status | `ready` |
+| Status | `ongoing` |
 | Plan | [packmein v1](../../plans/packmein-v1.md), sections 5.1, 5.3 and 9.4 (row C4) |
 | Depends on | C3 |
 | ADRs | None |
