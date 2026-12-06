@@ -3,14 +3,14 @@
 | Field | Value |
 |---|---|
 | ID | `B10c` |
-| Status | `ongoing` |
+| Status | `done` |
 | Plan | [packmein v1](../../plans/packmein-v1.md), section 9.2 (follow-up to row 10) |
 | Depends on | B10 |
 | ADRs | None |
 | Branch | `fix/b10c-snapshot-test-settles` |
-| PR title | `test(harness): fail snapshot-walk tests that never settle, with a message` |
+| PR title | `fix(harness): fail Chrome test steps that never settle, and stop the page server from outliving a failed hook` |
 | Size | S (under 200 changed lines) |
-| PR | — |
+| PR | pending |
 
 ## Goal
 
@@ -82,10 +82,44 @@ make ci
 
 ## Definition of done
 
-- [ ] Claimed: first commit moved this file `ready/` -> `ongoing/`
-- [ ] Follows the applicable guidelines
-- [ ] Both `/code-review` rounds run per `AGENTS.md`; findings and fixes in commit messages
-- [ ] `/write-readable-code` run if code changed; findings fixed or explained, listed in commit messages
-- [ ] Prose drafted with `/writing` and reviewed with `/writing-review`
-- [ ] `make check` and `make test` green
-- [ ] Moved `ongoing/` -> `done/` in the last work commit; plan updated; Implementation Record added
+- [x] Claimed: first commit moved this file `ready/` -> `ongoing/`
+- [x] Follows the applicable guidelines
+- [x] Both `/code-review` rounds run per `AGENTS.md`; findings and fixes in commit messages
+- [x] `/write-readable-code` run if code changed; findings fixed or explained, listed in commit messages
+- [x] Prose drafted with `/writing` and reviewed with `/writing-review`
+- [x] `make check` and `make test` green
+- [x] Moved `ongoing/` -> `done/` in the last work commit; plan updated; Implementation Record added
+
+## Implementation Record (2026-12-06)
+
+### Cause
+
+Two faults met, and the second one hung the run.
+
+1. The shared session of `snapshot-walk.test.ts` was opened with the default `TIME_LIMIT_MS` of 60 s, which covers the whole session, not one step. The file takes about 40 s alone, so under a load of 200 or more the limit passed during the file. `withTimeLimit` then killed Chrome. The tests after that point failed at once with `Chrome exited early (SIGKILL)`, in 0.5 to 3 ms, as in the evidence.
+2. The `after` hook called `session.close()` and then `pages.close()`. `close()` waits for the browser's run, which had already rejected, so it threw, and `pages.close()` never ran. The fixture server kept listening, and `node --test` does not exit while a server listens: the file's process sat at 0% CPU with no Chrome. A small file with a listening server and a throwing `after` hook (outside the repository) reproduced the hang without Chrome: the runner printed the test results and never exited.
+
+The runner's message `'Promise resolution is still pending but the event loop has already resolved'` is not proof of a promise that never settles. Node prints it as the reason whenever the root hook's file ends at process exit or at a termination signal, so it appeared when something finally ended the hung child. I found no dropped resolver, no `AbortSignal.any` loss and no `close` that waits on a dead target; after Chrome exits `connect` rejects every waiting command.
+
+I did not reproduce the stall with Chrome under load, because another agent's `make ci` held the machine for the whole session. The cause rests on the three evidence files, the stalled output of the C1c run, the code and the Chrome-free reproduction.
+
+### What was built
+
+- `packages/harness/test/step-limit.ts`: `withinLimit(step, limitMs, work)` rejects with `<step> did not settle within <limit> ms (load average <n>)`, the load read when the limit passes. `withStepLimits` puts each `evaluate`, `evaluateIsolated`, `readTrueTree` and `close` of a session under it (100 s, below the 120 s of `BROWSER_TEST`) and names the expression. `openLimitedSession` opens under the same limit and closes a session that arrives after it. `FILE_SESSION_LIMIT_MS` (15 minutes) is the session limit for a shared session.
+- `snapshot-walk.test.ts`: the shared session takes `FILE_SESSION_LIMIT_MS`, and the `after` hook closes the page server in a `finally`.
+- `verify-browser.test.ts`: same session limit (it also used the 60 s default across a whole file). `verify-browser` and `repair-browser` guard `session?.close()`.
+- The other Chrome suites (`hostile`, `hostile-fuzz`, `repair-browser`, `snapshot-hostile`) open sessions through `openLimitedSession`. `docs/agents/commands.md` says how to write a Chrome test.
+- `step-limit.test.ts`: four cases with fakes that never settle.
+
+### Deviations
+
+- The branch is `fix/b10c-snapshot-test-settles`, by the owner's assignment, and the PR title says `fix`, because the change fixes the hang.
+- No change to `in-chrome.ts` or `chrome.ts`: the limits live in the test helper, as the todo allows. The browser's own whole-session limit is unchanged.
+
+### Open
+
+- A step that times out is abandoned, not cancelled. A page stuck in a loop keeps Chrome busy, so later steps of the same shared session fail at their own limit.
+- Sessions that tests open with the default 60 s limit still fail with the browser's message ("the browser did not finish within 60000 ms") before the 100 s step message can appear. The message names no step.
+- `snapshot-text.test.ts` and some `evaluateInChrome` calls in `verify-browser.test.ts` have no step limit; they are bounded by the browser's session limit only.
+- A separate load failure in `c1a/ci-run2-loadfail.out`: `the page asked for more than the local origins: a connection that named no destination`. The sinkhole counts a connection when it arrives, so one still in its handshake when the session checks reads as refused. It needs its own todo.
+- make ci result: see the pull request.
