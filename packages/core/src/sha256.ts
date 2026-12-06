@@ -36,6 +36,7 @@ export function createSha256(): Sha256 {
   const pending = new Uint8Array(BLOCK_BYTES)
   let pendingCount = 0
   let totalBytes = 0
+  let finished = false
 
   /** Mixes one 64-byte block, which starts at `offset` in `bytes`, into the state. */
   function compress(bytes: Uint8Array, offset: number): void {
@@ -91,6 +92,7 @@ export function createSha256(): Sha256 {
   }
 
   function update(data: Uint8Array): void {
+    if (finished) throw new Error('the hash was already finished')
     totalBytes += data.length
     let offset = 0
     if (pendingCount > 0) {
@@ -117,6 +119,7 @@ export function createSha256(): Sha256 {
     view.setUint32(padding.length - 8, Math.floor(lengthInBits / 2 ** 32))
     view.setUint32(padding.length - 4, lengthInBits >>> 0)
     update(padding)
+    finished = true
     return Array.from(state, (word) => word.toString(16).padStart(8, '0')).join('')
   }
 

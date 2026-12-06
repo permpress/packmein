@@ -107,3 +107,11 @@ test('200 MiB in 800 pieces matches node:crypto', () => {
   for (let index = 0; index < 800; index += 1) independent.update(piece)
   assert.equal(digest, independent.digest('hex'))
 })
+
+test('a finished hash refuses more input and a second digest', () => {
+  const hash = createSha256()
+  hash.update(encode('abc'))
+  hash.digestHex()
+  assert.throws(() => hash.update(encode('d')))
+  assert.throws(() => hash.digestHex())
+})

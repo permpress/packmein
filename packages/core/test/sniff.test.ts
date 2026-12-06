@@ -77,6 +77,20 @@ test('an MPEG frame sync needs a real version and layer', () => {
   assert.equal(sniffMediaType(head([0xfe, 0xfb, 0x90, 0x00])), undefined, 'first byte not 0xff')
 })
 
+test('HTML saved as UTF-16 with a byte order mark is not audio', () => {
+  const utf16 = (markup: string) =>
+    Uint8Array.of(
+      0xff,
+      0xfe,
+      ...Array.from(markup, (character) => [character.charCodeAt(0), 0]).flat(),
+    )
+  assert.equal(sniffMediaType(utf16('<html></html>')), undefined)
+  assert.equal(sniffMediaType(utf16('<svg/>')), undefined)
+  assert.equal(sniffMediaType(head([0xff, 0xff, 0xff, 0xff])), undefined)
+  assert.equal(sniffMediaType(head([0xff, 0xfb, 0xf0, 0x00])), undefined, 'bitrate index 15')
+  assert.equal(sniffMediaType(head([0xff, 0xfb, 0x9c, 0x00])), undefined, 'sample rate index 3')
+})
+
 test('one byte off each signature gives no type', () => {
   for (const [mediaType, bytes] of SIGNATURES) {
     // The first four bytes of an ISO media file are a size, and an MPEG frame has its own tests.

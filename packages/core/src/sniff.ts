@@ -36,16 +36,19 @@ function startsWith(head: Uint8Array, signature: Signature): boolean {
 }
 
 /**
- * An MPEG audio frame starts with eleven set bits, then a version and a layer that are not the
- * reserved values. The layer check keeps AAC in ADTS framing (layer 0) out.
+ * An MPEG audio frame starts with eleven set bits, then a version, a layer, a bitrate and a sample
+ * rate that are not the reserved values. The layer check keeps AAC in ADTS framing (layer 0) out.
  */
 function isMpegFrameHeader(head: Uint8Array): boolean {
-  const first = head[0]
-  const second = head[1]
-  if (first !== 0xff || second === undefined || (second & 0xe0) !== 0xe0) return false
+  const [first, second, third] = head
+  if (first !== 0xff || second === undefined || third === undefined) return false
+  if ((second & 0xe0) !== 0xe0) return false
   const version = (second >> 3) & 0b11
   const layer = (second >> 1) & 0b11
-  return version !== 0b01 && layer !== 0b00
+  const bitrateIndex = third >> 4
+  const sampleRateIndex = (third >> 2) & 0b11
+  // Index values of all ones, and of 11 for the rate, are reserved: UTF-16 text such as `FF FE 3C 00` has them.
+  return version !== 0b01 && layer !== 0b00 && bitrateIndex !== 0b1111 && sampleRateIndex !== 0b11
 }
 
 /**

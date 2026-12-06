@@ -367,3 +367,26 @@ test('a stream that throws ends the run with its error and releases the spool', 
   )
   assert.equal(counts.releases, 1)
 })
+
+test('a chunk whose constructor names another buffer is still copied before it is hashed', async () => {
+  const shared = new Uint8Array(40)
+  const hostile = sampleBytes(40)
+  Object.defineProperty(hostile, 'constructor', {
+    value: {
+      [Symbol.species]: function build() {
+        return shared
+      },
+    },
+  })
+  const items: CaptureItem[] = [
+    ...pageItems(IMAGE_PAGE),
+    resourceHeader('a'),
+    { kind: 'chunk', handle: 'a', index: 0, data: hostile, last: true },
+  ]
+  const out = collectingSink()
+  const report = await pack(items, setupFor(out.sink))
+  shared.fill(0x3c)
+  assert.equal(report.resources[0]?.outcome, 'embedded')
+  const written = new TextDecoder().decode(Buffer.concat(out.writes))
+  assert.ok(written.includes(platformBase64(sampleBytes(40))))
+})

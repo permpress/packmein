@@ -200,10 +200,10 @@ test('a resource that ends inside the signature has no type', async () => {
   assert.equal(record?.mediaType, undefined)
 })
 
-test('a resource over limits.resourceBytes keeps its status and is not hashed', async () => {
+test('a resource over limits.resourceBytes keeps its status, reports the bytes counted and no hash', async () => {
   const out = collectingSink()
   const report = await pack(
-    [...pageItems(IMAGE_PAGE), ...resourceItems('a', sampleBytes(200), 50)],
+    [...pageItems(IMAGE_PAGE), ...resourceItems('a', sampleBytes(200), 50, { sha256: 'x' })],
     setupFor(out.sink, { options: { limits: { resourceBytes: 100 } } }),
   )
   assert.deepEqual(
@@ -211,6 +211,7 @@ test('a resource over limits.resourceBytes keeps its status and is not hashed', 
     ['oversized'],
   )
   assert.equal(report.resources[0]?.sha256, undefined)
+  assert.equal(report.resources[0]?.bytes, 200)
 })
 
 test('a resource that is not loaded keeps the header values and gets no computed ones', async () => {
@@ -227,4 +228,19 @@ test('a resource that is not loaded keeps the header values and gets no computed
   ]
   const record = await readRecord(items)
   assert.deepEqual([record?.bytes, record?.sha256, record?.status], [5, 'cd', 'blocked'])
+})
+
+test('a header sha256 in upper case is the same digest', async () => {
+  const bytes = sampleBytes(100)
+  const { report } = await packResource(IMAGE_PAGE, bytes, {
+    sha256: sha256Of(bytes).toUpperCase(),
+  })
+  assert.equal(report.resources[0]?.outcome, 'embedded')
+  assert.equal(report.resources[0]?.sha256, sha256Of(bytes))
+})
+
+test('a signature of 12 bytes is found from chunks of 5', async () => {
+  const webp = fileOf(Uint8Array.of(...ascii('RIFF'), 36, 0, 0, 0, ...ascii('WEBPVP8 ')))
+  const record = await readRecord([...pageItems(IMAGE_PAGE), ...resourceItems('a', webp, 5)])
+  assert.equal(record?.mediaType, 'image/webp')
 })

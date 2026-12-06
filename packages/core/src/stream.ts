@@ -75,7 +75,10 @@ interface FrameState {
 }
 
 interface ResourceEntry {
-  /** A copy; `status` changes when a limit or a wrong size makes the resource unusable. `finish` replaces `mediaType`, `bytes` and `sha256` with what the bytes show. */
+  /**
+   * A copy; `status` changes when a limit or a wrong size makes the resource unusable. `finish`
+   * replaces `mediaType`, `bytes` and `sha256` with what the bytes show.
+   */
   record: ResourceRecord
   /** Raw bytes counted from the chunks, whether they were kept or not. */
   bytes: number
@@ -148,12 +151,18 @@ function heldUnits(item: CaptureItem): number {
  * `bytes` and `sha256` the computed values. Returns true when the header claimed other values for
  * the same bytes, which makes the resource as unusable as one that failed.
  */
-function adoptFingerprint({ record, fingerprint }: ResourceEntry): boolean {
+function adoptFingerprint(entry: ResourceEntry): boolean {
+  const { record, fingerprint } = entry
+  if (record.status === 'oversized' && entry.expectsChunks) {
+    // Counted from every chunk, but the bytes after the limit were not hashed.
+    record.bytes = entry.bytes
+    delete record.sha256
+  }
   if (record.status !== 'loaded') return false
   const found = fingerprint.finish()
   const headerDiffers =
     (record.bytes !== undefined && record.bytes !== found.bytes) ||
-    (record.sha256 !== undefined && record.sha256 !== found.sha256)
+    (record.sha256 !== undefined && record.sha256.toLowerCase() !== found.sha256)
   record.bytes = found.bytes
   record.sha256 = found.sha256
   if (found.mediaType === undefined) delete record.mediaType
