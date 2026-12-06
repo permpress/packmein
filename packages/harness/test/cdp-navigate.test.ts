@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { createServer as createSecureServer } from 'node:https'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -555,6 +555,10 @@ test(
   BROWSER_TEST,
   async () => {
     const dir = mkdtempSync(join(tmpdir(), 'packmein-downloads-'))
+    const controlDir = join(dir, 'control')
+    const refusedDir = join(dir, 'refused')
+    mkdirSync(controlDir)
+    mkdirSync(refusedDir)
     const downloadingPage = html(
       '<body><iframe src="/file.zip"></iframe><a id="go" href="/file.zip" download>x</a><script>document.getElementById("go").click()</script>',
     )
@@ -569,28 +573,27 @@ test(
           },
         }),
         async (client, site) => {
-          const allow = (tab: Tab) =>
+          const allow = (tab: Tab, downloadPath: string) =>
             client.send('Browser.setDownloadBehavior', {
               behavior: 'allow',
-              downloadPath: dir,
+              downloadPath,
               browserContextId: tab.context.browserContextId,
             })
           // The control: with downloads allowed, this page does write a file.
           const control = await openTab(client)
-          await allow(control)
+          await allow(control, controlDir)
           await control.page.session.send('Page.navigate', { url: `${site.origins[0]}/page.html` })
-          await until('a file in the download folder', () => readdirSync(dir).length > 0)
+          await until('a file in the download folder', () => readdirSync(controlDir).length > 0)
           await closeTab(control)
-          for (const name of readdirSync(dir)) rmSync(join(dir, name), { force: true })
 
           const tab = await openTab(client)
-          await allow(tab)
+          await allow(tab, refusedDir)
           const asked = site.hits('/file.zip')
           await navigate(tab, `${site.origins[0]}/page.html`)
           // The iframe and the clicked link both ask for the file; give both time to be refused.
           await until('both requests for the file', () => site.hits('/file.zip') >= asked + 2)
           await new Promise((resolve) => setTimeout(resolve, 1_500))
-          assert.deepEqual(readdirSync(dir), [])
+          assert.deepEqual(readdirSync(refusedDir), [])
           await closeTab(tab)
         },
       )
