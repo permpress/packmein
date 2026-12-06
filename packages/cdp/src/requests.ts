@@ -1,0 +1,447 @@
+import { PackmeinError } from '@packmein/core'
+import type { CdpClient, CdpEvent, CdpSession } from './client.ts'
+import { NETWORK_BUFFER_LIMITS } from './network-settings.ts'
+
+export type RequestState = 'pending' | 'finished' | 'failed'
+
+export interface RequestFailure {
+  /** Chrome's `errorText`, such as `net::ERR_BLOCKED_BY_CLIENT`. */
+  readonly errorText: string
+  /** Chrome's `blockedReason` (`csp`, `mixed-content`, ...) when the request was blocked. */
+  readonly blockedReason: string | undefined
+}
+
+/**
+ * One request, from its first `requestWillBeSent` to its end, however many redirects, sessions
+ * and workers it passed. It holds counts and addresses and never a body.
+ */
+export interface RequestRecord {
+  /** The first pair that Chrome reported for this request. Later pairs link back to it. */
+  readonly sessionId: string
+  readonly requestId: string
+  /** Undefined for a request that a worker makes. */
+  readonly frameId: string | undefined
+  /** The address now: the last one of `chain`. */
+  readonly url: string
+  /** Every address of the request, the first one first; a redirect adds one. */
+  readonly chain: readonly string[]
+  readonly method: string
+  /** Chrome's `type`: `Document`, `Image`, `Fetch`, `WebSocket` and so on. */
+  readonly resourceType: string | undefined
+  /** The status of the last response. 304 means that the body was revalidated, not sent. */
+  readonly status: number | undefined
+  readonly mimeType: string | undefined
+  /** Bytes on the wire, from `loadingFinished`. */
+  readonly encodedBytes: number
+  /** The sum of `Network.dataReceived.dataLength` of the last response. */
+  readonly decodedBytes: number
+  /** Answered by the memory cache or the disk cache. */
+  readonly fromCache: boolean
+  readonly state: RequestState
+  readonly failure: RequestFailure | undefined
+  /** Chrome's initiator type: `parser`, `script`, `preload` or `other`. */
+  readonly initiator: string | undefined
+  /** A WebSocket or an event stream. It may stay open for as long as the page lives. */
+  readonly longLived: boolean
+}
+
+export interface RequestTableOptions {
+  /** Requests older than this and still pending are `stuck()`, and ignored by `whenQuiet`. Default `DEFAULT_STUCK_MS`. */
+  stuckMs?: number | undefined
+  /** The table stops recording new requests at this many. Default `DEFAULT_MAX_RECORDS`. */
+  maxRecords?: number | undefined
+}
+
+/** A request that has made no progress in this time does not hold up a page's quiet. */
+export const DEFAULT_STUCK_MS = 10_000
+/** A page can request without end; the table stops growing here. */
+export const DEFAULT_MAX_RECORDS = 50_000
+
+/** Chrome follows 20 redirects at most; this stops a record's chain at a little over that. */
+const MAX_CHAIN_LENGTH = 32
+/** A stored address is cut here: a `data:` URL may hold megabytes, and the table keeps no body. */
+const MAX_URL_CHARS = 2048
+/** All addresses in the table together; past it the table stops recording and says so. */
+const MAX_TOTAL_URL_CHARS = 32 * 1024 * 1024
+/** The longest delay that a timer can wait. */
+const MAX_TIMER_MS = 2 ** 31 - 1
+
+interface Details {
+  [key: string]: unknown
+}
+
+function details(value: unknown): Details {
+  return typeof value === 'object' && value !== null ? (value as Details) : {}
+}
+
+function text(value: unknown): string | undefined {
+  return typeof value === 'string' ? value : undefined
+}
+
+function count(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0
+}
+
+function pairKey(sessionId: string, requestId: string): string {
+  return `${sessionId.length}:${sessionId}${requestId}`
+}
+
+class TrackedRequest implements RequestRecord {
+  readonly sessionId: string
+  readonly requestId: string
+  frameId: string | undefined
+  url: string
+  readonly chain: string[]
+  method: string
+  resourceType: string | undefined
+  status: number | undefined = undefined
+  mimeType: string | undefined = undefined
+  encodedBytes = 0
+  decodedBytes = 0
+  fromCache = false
+  state: RequestState = 'pending'
+  failure: RequestFailure | undefined = undefined
+  initiator: string | undefined
+  longLived: boolean
+  /** When the request, or its latest redirect hop, began, in `performance.now()` milliseconds. */
+  activeSince: number
+
+  constructor(
+    first: { sessionId: string; requestId: string; url: string; method: string },
+    now: number,
+  ) {
+    this.sessionId = first.sessionId
+    this.requestId = first.requestId
+    this.url = first.url
+    this.chain = [first.url]
+    this.method = first.method
+    this.activeSince = now
+    this.longLived = false
+  }
+
+  /** Adds the address of a redirect hop; `url` is always the last one of `chain`. */
+  addHop(url: string): void {
+    this.chain.push(url)
+    this.url = url
+  }
+}
+
+/**
+ * Follows every request of every target of one capture in one table. `watch` each session the
+ * capture attaches (the page's and, from `TargetTree`'s `onTarget`, every frame's and worker's),
+ * and read the table with `byUrl`, `forFrame` and `all`. A table sees only the sessions that it
+ * watches, so two captures in two contexts keep two tables.
+ *
+ * Request ids belong to one session. A request that starts on one session and ends on another (a
+ * worker takes it over) is one record: it is keyed by the first pair that Chrome reported, and a
+ * later pair is linked to it when it reports the same id for the same address, or reports an id
+ * for which only one request is pending.
+ */
+export class RequestTable {
+  readonly #client: CdpClient
+  readonly #stuckMs: number
+  readonly #maxRecords: number
+  readonly #records: TrackedRequest[] = []
+  /** Every pair, first or linked, that leads to a record. */
+  readonly #byPair = new Map<string, TrackedRequest>()
+  /** The records that carry a request id on any session, for finding the one a worker took over. */
+  readonly #byRequestId = new Map<string, TrackedRequest[]>()
+  /** Requests that count for quiet: pending, and not a socket or stream that may stay open. */
+  readonly #pending = new Set<TrackedRequest>()
+  readonly #watched = new Set<string>()
+  readonly #wakeWaiters = new Set<() => void>()
+  readonly #stopListening: () => void
+  #urlChars = 0
+  #truncated = false
+  #ignoredEvents = 0
+  #lastActivityAt = performance.now()
+
+  constructor(client: CdpClient, options: RequestTableOptions = {}) {
+    this.#client = client
+    this.#stuckMs = options.stuckMs ?? DEFAULT_STUCK_MS
+    this.#maxRecords = options.maxRecords ?? DEFAULT_MAX_RECORDS
+    if (!Number.isInteger(this.#maxRecords) || this.#maxRecords < 1) {
+      throw new PackmeinError('INVALID_INPUT', 'maxRecords must be a whole number of 1 or more')
+    }
+    if (!Number.isFinite(this.#stuckMs) || this.#stuckMs < 0) {
+      throw new PackmeinError('INVALID_INPUT', 'stuckMs must be 0 or more')
+    }
+    this.#stopListening = client.on((event) => this.#handle(event))
+  }
+
+  /**
+   * Starts to record the requests of `session`: turns `Network` on with E3's buffer limits.
+   * Call it before the session's page loads anything, for a frame or worker from `onTarget`.
+   */
+  async watch(session: CdpSession, signal?: AbortSignal): Promise<void> {
+    this.#watched.add(session.sessionId)
+    const options = signal ? { signal } : undefined
+    await session.send('Network.enable', NETWORK_BUFFER_LIMITS, options)
+    await session.send('Network.configureDurableMessages', NETWORK_BUFFER_LIMITS, options)
+  }
+
+  /** Stops listening. What has been recorded stays readable. */
+  stop(): void {
+    this.#stopListening()
+    this.#notify()
+  }
+
+  /** True once the table stopped recording new requests because it was full. */
+  get truncated(): boolean {
+    return this.#truncated
+  }
+
+  /** Events that named a session or a request that the table does not know, and that it dropped. */
+  get ignoredEvents(): number {
+    return this.#ignoredEvents
+  }
+
+  /** One record per request, in the order the requests began. */
+  all(): readonly RequestRecord[] {
+    return [...this.#records]
+  }
+
+  /** The requests that had `url` at any step of their redirects, optionally of one frame. */
+  byUrl(url: string, frameId?: string): RequestRecord[] {
+    return this.#records.filter(
+      (record) =>
+        (frameId === undefined || record.frameId === frameId) &&
+        record.chain.some((step) => step === url || step === cut(url)),
+    )
+  }
+
+  forFrame(frameId: string): RequestRecord[] {
+    return this.#records.filter((record) => record.frameId === frameId)
+  }
+
+  /** Requests that have been pending for `stuckMs` or longer. */
+  stuck(): RequestRecord[] {
+    const now = performance.now()
+    return [...this.#pending].filter((record) => now - record.activeSince >= this.#stuckMs)
+  }
+
+  /**
+   * Resolves when no request has been pending, or has started or ended, for `quietMs`. A request
+   * that is `stuck()` does not count, and neither does a WebSocket or an event stream. Rejects
+   * with the signal's reason, or with the reason that ended the client.
+   */
+  async whenQuiet(quietMs: number, signal?: AbortSignal): Promise<void> {
+    if (!Number.isFinite(quietMs) || quietMs < 0) {
+      throw new PackmeinError('INVALID_INPUT', 'quietMs must be 0 or more')
+    }
+    for (;;) {
+      signal?.throwIfAborted()
+      this.#client.closed.throwIfAborted()
+      const waitMs = this.#quietIn(quietMs)
+      if (waitMs <= 0) return
+      await this.#waitForChange(waitMs, signal)
+    }
+  }
+
+  /** How long until the table has been quiet for `quietMs`, if nothing else happens. */
+  #quietIn(quietMs: number): number {
+    const now = performance.now()
+    let quietSince = this.#lastActivityAt
+    for (const record of this.#pending) {
+      // A pending request ends the quiet at the latest when it becomes stuck.
+      quietSince = Math.max(quietSince, record.activeSince + this.#stuckMs)
+    }
+    return quietSince + quietMs - now
+  }
+
+  /** Resolves after `ms`, or earlier when a request changes or either signal aborts. */
+  #waitForChange(ms: number, signal?: AbortSignal): Promise<void> {
+    return new Promise((resolve) => {
+      const wake = () => {
+        clearTimeout(timer)
+        this.#wakeWaiters.delete(wake)
+        this.#client.closed.removeEventListener('abort', wake)
+        signal?.removeEventListener('abort', wake)
+        resolve()
+      }
+      const timer = setTimeout(wake, Math.min(Math.ceil(ms), MAX_TIMER_MS))
+      this.#wakeWaiters.add(wake)
+      // `whenQuiet` throws the reason of whichever signal aborted.
+      this.#client.closed.addEventListener('abort', wake, { once: true })
+      signal?.addEventListener('abort', wake, { once: true })
+    })
+  }
+
+  #notify(): void {
+    for (const wake of [...this.#wakeWaiters]) wake()
+  }
+
+  #handle({ method, params, sessionId }: CdpEvent): void {
+    if (!method.startsWith('Network.')) return
+    if (sessionId === undefined || !this.#watched.has(sessionId)) {
+      this.#ignoredEvents += 1
+      return
+    }
+    const event = details(params)
+    const requestId = text(event.requestId)
+    // Events about a session's policy and the like name no request; they are not ours to count.
+    if (requestId === undefined) return
+    switch (method) {
+      case 'Network.requestWillBeSent':
+        this.#requestWillBeSent(sessionId, requestId, event)
+        break
+      case 'Network.webSocketCreated':
+        this.#webSocketCreated(sessionId, requestId, event)
+        break
+      default:
+        this.#progress(method, sessionId, requestId, event)
+    }
+  }
+
+  #requestWillBeSent(sessionId: string, requestId: string, event: Details): void {
+    const request = details(event.request)
+    const url = text(request.url)
+    if (url === undefined) {
+      this.#ignoredEvents += 1
+      return
+    }
+    const known = this.#findOrLink(sessionId, requestId, url)
+    if (known === undefined) {
+      this.#begin(sessionId, requestId, url, text(request.method) ?? 'GET', event)
+      return
+    }
+    // Chrome sends the same event again, with `redirectResponse`, when the server redirected.
+    if (event.redirectResponse !== undefined && !this.#overBudget()) {
+      if (known.chain.length < MAX_CHAIN_LENGTH && this.#remember(url)) {
+        known.addHop(cut(url))
+      }
+      known.status = undefined
+      known.mimeType = undefined
+      known.decodedBytes = 0
+      known.activeSince = performance.now()
+      this.#touch()
+    }
+  }
+
+  #begin(sessionId: string, requestId: string, url: string, method: string, event: Details): void {
+    if (this.#records.length >= this.#maxRecords || this.#overBudget()) {
+      this.#truncated = true
+      return
+    }
+    this.#remember(url)
+    const record = new TrackedRequest(
+      { sessionId, requestId, url: cut(url), method },
+      performance.now(),
+    )
+    record.frameId = text(event.frameId)
+    record.resourceType = text(event.type)
+    record.initiator = text(details(event.initiator).type)
+    record.longLived = record.resourceType === 'EventSource' || record.resourceType === 'WebSocket'
+    if (!record.longLived) this.#pending.add(record)
+    this.#records.push(record)
+    this.#link(sessionId, requestId, record)
+    this.#touch()
+  }
+
+  #webSocketCreated(sessionId: string, requestId: string, event: Details): void {
+    const url = text(event.url)
+    if (url === undefined || this.#findOrLink(sessionId, requestId, url) !== undefined) {
+      this.#ignoredEvents += 1
+      return
+    }
+    this.#begin(sessionId, requestId, url, 'GET', {
+      type: 'WebSocket',
+      initiator: event.initiator,
+    })
+  }
+
+  #progress(method: string, sessionId: string, requestId: string, event: Details): void {
+    const record = this.#findOrLink(sessionId, requestId)
+    if (record === undefined) {
+      this.#ignoredEvents += 1
+      return
+    }
+    switch (method) {
+      case 'Network.responseReceived': {
+        const response = details(event.response)
+        record.status = count(response.status) || undefined
+        record.mimeType = text(response.mimeType)
+        record.resourceType = text(event.type) ?? record.resourceType
+        record.frameId ??= text(event.frameId)
+        if (response.fromDiskCache === true || response.fromPrefetchCache === true) {
+          record.fromCache = true
+        }
+        break
+      }
+      case 'Network.dataReceived':
+        record.decodedBytes += count(event.dataLength)
+        // Data still arriving is progress, so a long download is not stuck.
+        record.activeSince = performance.now()
+        return
+      case 'Network.requestServedFromCache':
+        record.fromCache = true
+        break
+      case 'Network.loadingFinished':
+        this.#end(record, 'finished')
+        record.encodedBytes = count(event.encodedDataLength)
+        break
+      case 'Network.loadingFailed':
+        this.#end(record, 'failed')
+        record.failure = {
+          errorText: text(event.errorText) ?? '',
+          blockedReason: text(event.blockedReason),
+        }
+        break
+      case 'Network.webSocketClosed':
+        this.#end(record, 'finished')
+        break
+      default:
+        return
+    }
+    this.#touch()
+  }
+
+  /**
+   * The record of this pair. A pair that is new is linked to a request of another session when
+   * that request is still pending and either has this address (`url` is given) or is the only
+   * pending one with this id.
+   */
+  #findOrLink(sessionId: string, requestId: string, url?: string): TrackedRequest | undefined {
+    const direct = this.#byPair.get(pairKey(sessionId, requestId))
+    if (direct !== undefined) return direct
+    const candidates = (this.#byRequestId.get(requestId) ?? []).filter(
+      (record) =>
+        record.state === 'pending' && (url === undefined || record.chain.includes(cut(url))),
+    )
+    const [only, ...others] = candidates
+    if (only === undefined || others.length > 0) return undefined
+    this.#link(sessionId, requestId, only)
+    return only
+  }
+
+  #end(record: TrackedRequest, state: 'finished' | 'failed'): void {
+    record.state = state
+    this.#pending.delete(record)
+  }
+
+  #link(sessionId: string, requestId: string, record: TrackedRequest): void {
+    this.#byPair.set(pairKey(sessionId, requestId), record)
+    const sharing = this.#byRequestId.get(requestId)
+    if (sharing === undefined) this.#byRequestId.set(requestId, [record])
+    else if (!sharing.includes(record)) sharing.push(record)
+  }
+
+  #remember(url: string): boolean {
+    this.#urlChars += cut(url).length
+    return !this.#overBudget()
+  }
+
+  #overBudget(): boolean {
+    if (this.#urlChars > MAX_TOTAL_URL_CHARS) this.#truncated = true
+    return this.#urlChars > MAX_TOTAL_URL_CHARS
+  }
+
+  #touch(): void {
+    this.#lastActivityAt = performance.now()
+    this.#notify()
+  }
+}
+
+function cut(url: string): string {
+  return url.length > MAX_URL_CHARS ? url.slice(0, MAX_URL_CHARS) : url
+}

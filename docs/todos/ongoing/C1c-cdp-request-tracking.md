@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | ID | `C1c` |
-| Status | `ready` |
+| Status | `ongoing` |
 | Plan | [packmein v1](../../plans/packmein-v1.md), sections 5.1, 7.1 and 9.4 (row C1c) |
 | Depends on | C1b |
 | ADRs | None |
