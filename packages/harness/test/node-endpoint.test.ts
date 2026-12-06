@@ -48,8 +48,8 @@ test(
       await connected.close()
 
       // A browser that was told to quit needs a moment to do so.
-    await sleep(500)
-    assert.equal(isRunning(), true, 'close left the browser running')
+      await sleep(500)
+      assert.equal(isRunning(), true, 'close left the browser running')
       const again = await connectEndpoint(endpoint)
       assert.equal(again.version.full, connected.version.full)
       await again.close()
