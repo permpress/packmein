@@ -27,7 +27,10 @@ export interface Installed {
   readonly saved: SavedGetters
   readonly getters: GettersSource
   readonly flags: readonly ReportFlag[]
-  /** Holds `getters-replaced` when a check found a replacement. A late install starts with none: its `judge` adds `getters-unverified` to every late read. */
+  /**
+   * Holds `getters-replaced` when a check found a replacement. A late install starts with none: its
+   * `judge` adds `getters-unverified` to every late read.
+   */
   readonly losses: readonly Loss[]
   /**
    * `walk` as it was at document start, with these getters. A hook that the install script
