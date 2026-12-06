@@ -5,11 +5,11 @@
 | Field | Value |
 |---|---|
 | ID | `C3` |
-| Status | `ready` |
+| Status | `ongoing` |
 | Plan | [packmein v1](../../plans/packmein-v1.md), sections 5.3, 5.4 and 9.4 (row C3) |
 | Depends on | C1c |
 | ADRs | None |
-| Branch | `feat/c3-cdp-navigate-and-wait` |
+| Branch | `feat/c3-navigate-and-wait` |
 | PR title | `feat(cdp): navigate, wait for load and quiet, and drive scripts-off pages` |
 | Size | M (planned 350 lines with tests; waiting policy is where real pages differ from fixtures) |
 | PR | — |
