@@ -25,7 +25,7 @@ Stop a single control character such as `\f` (form feed) or `\v` (vertical tab) 
 
 ## Scope
 
-**In scope:** replacing the set in attribute values and in text nodes (text, `title`, comments are not written, so only text and attributes), one loss note per attribute or text node, the new loss code and its row in `LOSS_DROPS_CONTENT`, the plan table, tests, and fuzz generator coverage.
+**In scope:** replacing the set in attribute values and in text nodes (comments are not written), one loss note per attribute or text node, the new loss code and its row in `LOSS_DROPS_CONTENT`, the plan table, tests, and fuzz generator coverage.
 
 **Out of scope:** CSS text (B11a to B11e handle their own cleaning); attribute names (already refused or dropped as `attribute-dropped`); changing the verifier's scan.
 
