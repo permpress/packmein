@@ -52,8 +52,12 @@ for (const [label, character] of ONE_PER_CLASS) {
 }
 
 test('every character of the set is replaced and none of it reaches the file', () => {
-  const set = [0, 1, 2, 3, 4, 5, 6, 7, 8, 0x0b, 0x0c, 0x0e, 0x7f, 0x80, 0x9f]
-  for (let code = 0x0f; code <= 0x1f; code += 1) set.push(code)
+  const set: number[] = []
+  for (let code = 0; code <= 0x9f; code += 1) {
+    const isKeptWhitespace = code === 9 || code === 10 || code === 13
+    const isPrintable = code > 0x1f && code < 0x7f
+    if (!isKeptWhitespace && !isPrintable) set.push(code)
+  }
   const everyCharacter = set.map((code) => String.fromCharCode(code)).join('')
   const result = serializePage([h('p', { title: everyCharacter }, everyCharacter)])
   assert.doesNotMatch(result.html, /(?![\t\n\r])\p{Cc}/u)
@@ -116,7 +120,7 @@ test('text in pre and textarea is replaced and a script is not written', () => {
   assert.equal(result.losses[0]?.detail, '#text (2)')
 })
 
-test('a control character in the root lang or dir is replaced and noted', () => {
+test('a control character in the root lang is replaced and noted', () => {
   const result = serializeRoot(h('html', { lang: 'e\fn' }, h('head'), h('body', {}, 'x')))
   assert.match(result.html, /<html lang="e�n">/)
   assert.deepEqual(result.losses, replaced('lang (1)'))

@@ -324,6 +324,7 @@ function attributeCase(
   element: Piece,
   absent: RegExp[],
   losses = ['attribute-dropped'],
+  present?: string[],
 ): HostileCase {
   return {
     topic: 'attribute names',
@@ -333,6 +334,7 @@ function attributeCase(
     by: 'serializer',
     losses,
     absent,
+    ...(present ? { present } : {}),
   }
 }
 
@@ -343,6 +345,7 @@ const ATTRIBUTE_NAMES: HostileCase[] = [
     el('p', { title: 'a\fb\v', lang: 'e\x01', alt: '\x7f\x85' }, 'c\fd\0\x9f'),
     [/(?![\t\n\r])\p{Cc}/u],
     ['control-character-replaced'],
+    ['title="a\uFFFDb\uFFFD"', 'lang="e\uFFFD"', 'alt="\uFFFD\uFFFD"'],
   ),
   attributeCase(
     'attr-case',
