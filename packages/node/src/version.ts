@@ -106,3 +106,12 @@ export async function chromeVersion(
   }
   return version
 }
+
+/** Throws `NO_BROWSER` naming `subject`, the browser's version and the floor when it is below it. */
+export function requireSupportedVersion(subject: string, version: ChromeVersion): void {
+  if (version.major >= MIN_CHROME_MAJOR) return
+  throw new PackmeinError(
+    'NO_BROWSER',
+    `${subject} is ${version.name} ${version.full}; version ${MIN_CHROME_MAJOR} or newer is needed`,
+  )
+}
