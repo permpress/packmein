@@ -63,7 +63,7 @@ export interface ChromeSession {
 }
 
 /** The part of a DevTools Protocol node that `readTrueTree` uses. */
-interface CdpNode {
+export interface CdpNode {
   nodeType: number
   localName?: string
   nodeValue?: string
@@ -87,6 +87,13 @@ function trueNodeOf(node: CdpNode): TrueNode[] {
       children: (node.children ?? []).flatMap(trueNodeOf),
     },
   ]
+}
+
+/** The root element of the light tree under a document node that `DOM.getDocument` returned. */
+export function trueRootOf(document: CdpNode): TrueElement {
+  const [html] = (document.children ?? []).flatMap(trueNodeOf)
+  if (typeof html !== 'object') throw new Error('the page has no root element')
+  return html
 }
 
 interface Evaluated {
@@ -274,9 +281,7 @@ export async function openChromeSession(options: InChromeOptions = {}): Promise<
             sessionId,
           ),
         )
-        const [html] = (root.children ?? []).flatMap(trueNodeOf)
-        if (typeof html !== 'object') throw new Error('the page has no root element')
-        return html
+        return trueRootOf(root)
       },
       close: async () => {
         closing.resolve()

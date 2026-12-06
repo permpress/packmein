@@ -216,6 +216,9 @@ importers:
 
   packages/cdp:
     dependencies:
+      '@packmein/browser':
+        specifier: workspace:*
+        version: link:../browser
       '@packmein/core':
         specifier: workspace:*
         version: link:../core

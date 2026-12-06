@@ -19,8 +19,15 @@ const COMMAND_MESSAGE_CHARS = 1000
  * something unusable.
  * `closed`: the client or the connection ended.
  * `detached`: one target's session ended while the connection went on.
+ * `hook-missing`: the page's early script did not leave its frozen hook in the world to read from.
  */
-export type CdpErrorKind = 'command' | 'timeout' | 'protocol' | 'closed' | 'detached'
+export type CdpErrorKind =
+  | 'command'
+  | 'timeout'
+  | 'protocol'
+  | 'closed'
+  | 'detached'
+  | 'hook-missing'
 
 export class CdpError extends Error {
   readonly kind: CdpErrorKind

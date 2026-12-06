@@ -2,7 +2,18 @@
 // can reach only the sinkhole. The sealed Chrome speaks `DevTools`; this wraps it as the
 // `CdpConnection` that `CdpClient` takes. For tests only: the product connects through
 // `@packmein/node`.
-import { CdpClient, type CdpConnection } from '@packmein/cdp'
+import {
+  applyPageSettings,
+  type CaptureTab,
+  CdpClient,
+  type CdpConnection,
+  createContext,
+  openPage,
+  type PageSettingsOptions,
+  RequestTable,
+  resolvePageSettings,
+  TargetTree,
+} from '@packmein/cdp'
 import { type DevTools, type IsolatedChromeOptions, withIsolatedChrome } from '../src/chrome.ts'
 import { startSinkhole } from '../src/sinkhole.ts'
 
@@ -50,7 +61,9 @@ function connectionOf(devTools: DevTools): CdpConnection {
 export async function withCdpClient<T>(
   localOrigins: readonly string[],
   use: (client: CdpClient) => Promise<T>,
-  options: Partial<Pick<IsolatedChromeOptions, 'isolateSandboxedIframes' | 'tempRoot'>> = {},
+  options: Partial<
+    Pick<IsolatedChromeOptions, 'isolateSandboxedIframes' | 'tempRoot' | 'timeLimitMs'>
+  > = {},
 ): Promise<T> {
   const sinkhole = await startSinkhole(localOrigins)
   try {
@@ -61,4 +74,37 @@ export async function withCdpClient<T>(
   } finally {
     await sinkhole.close()
   }
+}
+
+/** The version that a test capture names in its user agent. */
+export const TEST_VERSION = '0.0.0-test'
+
+export interface Tab extends CaptureTab {
+  tree: TargetTree
+}
+
+/** One capture in its own context: its settings applied to the page and every frame, its table watching. */
+export async function openTab(
+  client: CdpClient,
+  settings: Omit<PageSettingsOptions, 'version'> = {},
+): Promise<Tab> {
+  const resolved = await resolvePageSettings(client, { version: TEST_VERSION, ...settings })
+  const table = new RequestTable(client)
+  const context = await createContext(client)
+  const page = await openPage(client, context)
+  await applyPageSettings({ kind: 'page', session: page.session }, resolved)
+  await table.watch(page.session)
+  const tree = await TargetTree.start(client, page, {
+    onTarget: async (target) => {
+      await applyPageSettings(target, resolved)
+      await table.watch(target.session, target.gone)
+    },
+  })
+  return { client, context, page, table, tree }
+}
+
+export async function closeTab(tab: Tab): Promise<void> {
+  tab.table.stop()
+  tab.tree.stop()
+  await tab.context.dispose()
 }

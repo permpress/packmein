@@ -13,6 +13,17 @@ export {
 export type { CdpConnection } from './connection.ts'
 export { type CaptureContext, createContext, type OpenedPage, openPage } from './context.ts'
 export {
+  captureTopFrame,
+  type PackTopFrameOptions,
+  type PreparedTopFrame,
+  packTopFrame,
+  prepareTopFrame,
+  type TopFrameCapture,
+  type TopFrameOptions,
+  type TopFrameWalk,
+  walkTopFrame,
+} from './driver.ts'
+export {
   type CaptureTab,
   denyDownloads,
   type NavigateOptions,
@@ -51,6 +62,12 @@ export {
   type TargetTreeOptions,
 } from './targets.ts'
 export {
+  type ChromeVerifier,
+  type ChromeVerifierOptions,
+  chromeVerifier,
+  MAX_SKELETON_BYTES,
+} from './verifier.ts'
+export {
   type Clock,
   COPY_RESERVE,
   DEFAULT_LOAD_MS,
@@ -65,3 +82,4 @@ export {
   waitDeadline,
   waitForPage,
 } from './wait.ts'
+export { readJson, readText, SLICE_CHARS, TEXT_END, TEXT_START } from './walk-read.ts'

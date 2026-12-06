@@ -21,6 +21,7 @@
     "node": ">=24"
   },
   "dependencies": {
+    "@packmein/browser": "workspace:*",
     "@packmein/core": "workspace:*"
   }
 }
