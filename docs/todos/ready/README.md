@@ -28,7 +28,6 @@ Todos that can be claimed once everything in their `Depends on` is in `done/`. C
 | [B17](B17-source-address-cleaning.md) | Remove credentials and token parameters from addresses |
 | [B18](B18-svg-and-mathml.md) | SVG and MathML by stages (D65); the umbrella, the first stage is B18a |
 | [B18a](B18a-sanitise-svg-images.md) | Sanitise SVG files so an `img` and a CSS image can embed them |
-| [C1b](C1b-cdp-targets.md) | Chrome step: attach to every frame and worker; isolated contexts |
 | [C1c](C1c-cdp-request-tracking.md) | Chrome step: request table across targets |
 | [C2b](C2b-node-connect-to-endpoint.md) | Chrome step: connect to a supplied WebSocket endpoint |
 | [C3](C3-cdp-navigate-and-wait.md) | Chrome step: navigate, wait, scripts off, timeouts |
