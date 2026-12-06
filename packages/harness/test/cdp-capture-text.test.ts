@@ -368,8 +368,9 @@ test(
           watchSession(tab, crash)
           await assert.rejects(limited('walking', walkTopFrame(session, prepared, navigation)), {
             code: 'NAVIGATION',
-            // Chrome may answer the walk's command with a lost context before the crash event arrives.
-            message: /crashed|context was gone|lost/,
+            // Chrome may answer the walk's command with a lost context before the crash event arrives, and
+            // on Linux a crashed page may send no crash event at all, so the command's own limit ends it.
+            message: /crashed|context was gone|lost|did not answer/,
           })
         } finally {
           await prepared.release()
