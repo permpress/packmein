@@ -576,7 +576,7 @@ export async function watchIsolated(
   const sinkhole = await startSinkhole(localOrigins)
   try {
     const chromeOptions = { proxyPort: sinkhole.port, timeLimitMs, tempRoot }
-    const page = await withIsolatedChrome(chromeOptions, (devTools) => {
+    const page = await withIsolatedChrome(chromeOptions, async (devTools) => {
       if (listen) devTools.listen(listen)
       const report = await watchPage(devTools, url, sinkhole.arrivals, { readResources, readPixels })
       // SPIKE: let a connection that is still in its handshake finish before the browser is killed.
