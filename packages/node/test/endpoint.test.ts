@@ -93,6 +93,13 @@ test('loopback names are accepted for ws:, and wss: is not refused for its schem
   assert.equal(remote.code, 'NO_BROWSER')
 })
 
+test('names that only look like loopback are INVALID_INPUT for ws:', async () => {
+  for (const host of ['localhost.evil.test', '127.0.0.1.nip.io', '0.0.0.0', '[::ffff:7f00:1]']) {
+    const error = await rejection(connectEndpoint(`ws://${host}:1/devtools/browser/x`))
+    assert.equal(error.code, 'INVALID_INPUT', host)
+  }
+})
+
 test('an HTTP address or one without a path is INVALID_INPUT and says where to find the WebSocket address', async () => {
   for (const address of ['http://localhost:9222', 'ws://127.0.0.1:9222', 'ws://127.0.0.1:9222/']) {
     const error = await rejection(connectEndpoint(address))
@@ -157,7 +164,7 @@ test('an answer without a product, an HTTP server and a silent socket are NO_BRO
   const silent = await startFakeServer()
   servers.push(noProduct, silent)
   assert.match((await rejection(connectEndpoint(noProduct.url))).message, /without a product/)
-  const slow = await rejection(connectEndpoint(silent.url, { connectMs: 100 }))
+  const slow = await rejection(connectEndpoint(silent.url, { connectMs: 1000 }))
   assert.equal(slow.code, 'NO_BROWSER')
   assert.match(slow.message, /did not answer within/)
 })

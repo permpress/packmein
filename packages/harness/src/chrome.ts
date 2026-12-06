@@ -10,7 +10,7 @@ import type { Readable, Writable } from 'node:stream'
 import { setTimeout as sleep } from 'node:timers/promises'
 
 // Only a Chrome that is already installed is used; the harness downloads none.
-const CHROME_PATHS = [
+export const CHROME_PATHS = [
   '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   '/usr/bin/google-chrome',
 ]

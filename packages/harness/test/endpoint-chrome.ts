@@ -2,11 +2,12 @@
 // picks itself, on loopback. The harness's sealed launcher speaks pipes only, so this one has the
 // same own-traffic switches and an unreachable proxy, but no way to reach the browser but the port.
 import { type ChildProcess, spawn } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { findChrome } from '@packmein/node'
 import {
+  CHROME_PATHS,
   OWN_TRAFFIC_FEATURES,
   OWN_TRAFFIC_SWITCHES,
   PREFERENCES,
@@ -21,6 +22,13 @@ export interface EndpointChrome {
   endpoint: string
   /** True until the browser's main process has ended and been collected. */
   isRunning(): boolean
+}
+
+/** The Chrome that the harness's own launcher uses, so that both start the same browser. */
+function chromePath(): string {
+  const path = CHROME_PATHS.find((candidate) => existsSync(candidate))
+  if (!path) throw new Error(`Google Chrome is not installed at ${CHROME_PATHS.join(' or ')}`)
+  return path
 }
 
 /** Chrome writes its port and the path of its WebSocket address, one to a line, once it listens. */
@@ -58,10 +66,12 @@ export async function withEndpointChrome<T>(
     await mkdir(join(profile, 'Default'))
     await writeFile(join(profile, 'Default', 'Preferences'), JSON.stringify(PREFERENCES))
     const started = spawn(
-      await findChrome(),
+      chromePath(),
       [
         '--headless=new',
         '--remote-debugging-port=0',
+        // Chrome quits when this process dies and the pipes close; nothing is sent over them.
+        '--remote-debugging-pipe',
         `--user-data-dir=${profile}`,
         '--no-first-run',
         '--no-default-browser-check',
@@ -81,7 +91,7 @@ export async function withEndpointChrome<T>(
       ],
       {
         detached: true,
-        stdio: 'ignore',
+        stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'],
         env: { PATH: '/usr/bin:/bin', HOME: profile, TMPDIR: profile, LANG: 'en_US.UTF-8' },
       },
     )

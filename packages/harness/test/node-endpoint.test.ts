@@ -47,9 +47,11 @@ test(
       assert.deepEqual(await contextIds(client), before)
       await connected.close()
 
-      // A browser that was told to quit needs a moment to do so.
-      await sleep(500)
-      assert.equal(isRunning(), true, 'close left the browser running')
+      // A browser that was told to quit does so within this time; a correct build never waits for it.
+      for (let waited = 0; waited < 1500; waited += 50) {
+        assert.equal(isRunning(), true, 'close left the browser running')
+        await sleep(50)
+      }
       const again = await connectEndpoint(endpoint)
       assert.equal(again.version.full, connected.version.full)
       await again.close()
