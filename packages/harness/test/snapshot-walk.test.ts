@@ -490,6 +490,32 @@ test(
   },
 )
 
+test(
+  'a late capture that also drops content reports one getters-unverified and is partial',
+  BROWSER_TEST,
+  async () => {
+    const own = await openChromeSession({
+      url: pages.url('plain.html'),
+      localOrigins: pages.server.origins,
+    })
+    try {
+      const result = (await own.evaluate(`(() => {
+      document.body.innerHTML = '<div id="a"></div>'
+      document.getElementById('a').attachShadow({ mode: 'open' }).innerHTML = '<p>hidden</p>'
+      return (${injectedExpression(randomHookName())}).run('{}')
+    })()`)) as RunResult
+      assert.deepEqual(
+        result.report.losses.map((loss: Report['losses'][number]) => loss.code).sort(),
+        ['getters-unverified', 'shadow-root-dropped'],
+      )
+      assert.equal(result.report.getters, 'late-unflagged')
+      assert.equal(result.report.status, 'partial')
+    } finally {
+      await own.close()
+    }
+  },
+)
+
 test('a document with no doctype is recorded as quirks mode', BROWSER_TEST, async () => {
   const own = await openChromeSession({
     url: pages.url('quirks.html'),

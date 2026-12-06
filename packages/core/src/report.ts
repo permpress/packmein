@@ -47,6 +47,7 @@ export interface Report {
    * How the DOM getters were read: `early` (saved before page code ran), `isolated` (saved in an
    * isolated world, out of the page's reach), `late-unflagged` (saved after page code ran, and
    * no replacement seen) or `late-flagged` (replacement seen, with the loss `getters-replaced`).
+   * Every late read also carries the informational loss `getters-unverified`, because
    * `late-unflagged` is no guarantee: a page built to hide its tampering passes the checks.
    * A route that reads no live page leaves it out.
    */
@@ -76,4 +77,5 @@ export const LOSS_CODES = [
   'quirks-mode-changed',
   'shadow-root-dropped',
   'getters-replaced',
+  'getters-unverified',
 ] as const
