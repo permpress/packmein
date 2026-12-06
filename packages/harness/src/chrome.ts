@@ -47,6 +47,9 @@ const OWN_TRAFFIC_SWITCHES = [
 ]
 
 function switches(profile: string, proxyPort: number, isolateSandboxedIframes: boolean): string[] {
+  const disabledFeatures = [...OWN_TRAFFIC_FEATURES]
+  // With frames in the page's own process, one session sees what they request.
+  if (!isolateSandboxedIframes) disabledFeatures.push('IsolateSandboxedIframes')
   return [
     '--headless=new',
     '--remote-debugging-pipe',
@@ -64,8 +67,7 @@ function switches(profile: string, proxyPort: number, isolateSandboxedIframes: b
     '--proxy-bypass-list=<-loopback>',
     '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
     '--disable-quic',
-    // With frames in the page's own process, one session sees what they request.
-    `--disable-features=${[...(isolateSandboxedIframes ? [] : ['IsolateSandboxedIframes']), ...OWN_TRAFFIC_FEATURES].join(',')}`,
+    `--disable-features=${disabledFeatures.join(',')}`,
     ...OWN_TRAFFIC_SWITCHES,
     'about:blank',
   ]

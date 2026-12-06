@@ -75,6 +75,7 @@ const AUTO_ATTACH = {
 }
 
 // A Map: Chrome's type is a string that a page influences, and `KINDS['constructor']` must not answer.
+// A `page` below the capture's page is a popup; the capture's own page is built in `start`.
 const KINDS = new Map<string, TargetKind>([
   ['iframe', 'frame'],
   ['worker', 'worker'],
@@ -267,13 +268,21 @@ export class TargetTree {
         owner.crashed = true
         owner.markGone('crashed')
         break
-      case 'Page.frameAttached':
-      case 'Page.frameNavigated':
-        this.#frameSeen(owner, method, params)
+      case 'Page.frameAttached': {
+        const { frameId, parentFrameId } = record(params)
+        this.#rememberFrame(owner, text(frameId), text(parentFrameId), undefined)
         break
-      case 'Page.frameDetached':
-        this.#localFrames.delete(text(record(params).frameId) ?? '')
+      }
+      case 'Page.frameNavigated': {
+        const { id, parentId, url } = record(record(params).frame)
+        this.#rememberFrame(owner, text(id), text(parentId), text(url))
         break
+      }
+      case 'Page.frameDetached': {
+        const frameId = text(record(params).frameId)
+        if (frameId !== undefined) this.#localFrames.delete(frameId)
+        break
+      }
     }
   }
 
@@ -291,7 +300,8 @@ export class TargetTree {
 
   #attached(parent: TrackedTarget, params: unknown): void {
     const attached = readAttached(params)
-    // A target that attached after the capture failed stays paused until its context is disposed.
+    // A target that attached after the capture failed or stopped stays paused until its context is
+    // disposed.
     if (attached === undefined || this.#halted() || this.#targets.has(attached.sessionId)) return
     if (this.#targets.size >= this.#maxTargets) {
       this.#fail(
@@ -307,7 +317,6 @@ export class TargetTree {
     const target = new TrackedTarget(this.#client, {
       ...attached,
       kind,
-      type: attached.type,
       parentSessionId: parent.sessionId,
     })
     // A frame that moved to its own process is a target now, not a frame of its parent's.
@@ -326,6 +335,7 @@ export class TargetTree {
         // Chrome tells of a crash only to a session that has enabled this domain, which a
         // worker's session does not have.
         if (target.kind === 'frame') await target.session.send('Inspector.enable')
+        // Another target's setup may have failed while this one waited for its own commands.
         if (this.#halted()) return
         await this.#onTarget(target)
       }
@@ -361,10 +371,13 @@ export class TargetTree {
     }
   }
 
-  #frameSeen(owner: TrackedTarget, method: string, params: unknown): void {
-    const attached = method === 'Page.frameAttached'
-    const frame = attached ? record(params) : record(record(params).frame)
-    const frameId = text(attached ? frame.frameId : frame.id)
+  /** A frame that the process of `owner` reports; `url` is unknown until it navigates. */
+  #rememberFrame(
+    owner: TrackedTarget,
+    frameId: string | undefined,
+    parentFrameId: string | undefined,
+    url: string | undefined,
+  ): void {
     // The main frame of a frame's own process is the target itself, which the tree already holds.
     if (frameId === undefined || frameId === owner.targetId) return
     const known = this.#localFrames.get(frameId)
@@ -376,8 +389,8 @@ export class TargetTree {
     }
     this.#localFrames.set(frameId, {
       frameId,
-      parentFrameId: text(attached ? frame.parentFrameId : frame.parentId) ?? known?.parentFrameId,
-      url: attached ? (known?.url ?? '') : (text(frame.url) ?? ''),
+      parentFrameId: parentFrameId ?? known?.parentFrameId,
+      url: url ?? known?.url ?? '',
       sessionId: owner.sessionId,
     })
   }

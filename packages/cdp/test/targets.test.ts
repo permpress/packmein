@@ -78,12 +78,11 @@ async function startTree(
   onTarget: TargetTreeOptions['onTarget'] = async () => {},
   maxTargets?: number,
 ) {
-  const tree = await TargetTree.start(
+  return TargetTree.start(
     chrome.client,
     { targetId: 't-page', session: chrome.client.session('page') },
     { onTarget, maxTargets },
   )
-  return tree
 }
 
 const kinds = (tree: TargetTree) =>
@@ -181,13 +180,13 @@ test('a command sent to a session that is gone rejects at once', async () => {
 test('a frame in a frame in a frame keeps its chain of parents', async () => {
   const chrome = fakeChrome()
   const tree = await startTree(chrome)
-  chrome.attach('page', 'b', 'iframe')
-  chrome.attach('b', 'a2', 'iframe')
+  chrome.attach('page', 'outer', 'iframe')
+  chrome.attach('outer', 'inner', 'iframe')
   await tree.settled()
   const parents = tree
     .targets()
     .map(({ sessionId, parentSessionId }) => `${sessionId}<${parentSessionId}`)
-  assert.deepEqual(parents, ['page<undefined', 'b<page', 'a2<b'])
+  assert.deepEqual(parents, ['page<undefined', 'outer<page', 'inner<outer'])
 })
 
 test('a worker is set up and marked; other kinds are listed and resumed without setup', async () => {
@@ -266,11 +265,11 @@ test('every target is gone when the connection ends', async () => {
 test('children of a target that detached first are gone too', async () => {
   const chrome = fakeChrome()
   const tree = await startTree(chrome)
-  chrome.attach('page', 'b', 'iframe')
-  chrome.attach('b', 'a2', 'iframe')
+  chrome.attach('page', 'outer', 'iframe')
+  chrome.attach('outer', 'inner', 'iframe')
   await tree.settled()
   const inner = tree.targets()[2] as Target
-  chrome.emit('Target.detachedFromTarget', { sessionId: 'b' }, 'page')
+  chrome.emit('Target.detachedFromTarget', { sessionId: 'outer' }, 'page')
   assert.ok(inner.gone.aborted)
   assert.deepEqual(kinds(tree), ['page:page'])
 })

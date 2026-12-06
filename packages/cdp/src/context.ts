@@ -37,7 +37,7 @@ export async function createContext(
   const answer = await client.send(method, { disposeOnDetach: true }, options)
   const browserContextId = requireId(answer, 'browserContextId', method)
   let disposing: Promise<void> | undefined
-  const dispose = async () => {
+  const sendDispose = async () => {
     try {
       await client.send('Target.disposeBrowserContext', { browserContextId })
     } catch (error) {
@@ -48,7 +48,7 @@ export async function createContext(
   return {
     browserContextId,
     dispose: () => {
-      disposing ??= dispose().catch((error: unknown) => {
+      disposing ??= sendDispose().catch((error: unknown) => {
         // A failed disposal may be tried again.
         disposing = undefined
         throw error
