@@ -101,8 +101,8 @@ interface Evaluated {
   exceptionDetails?: { text: string; exception?: { description?: string } }
 }
 
-// A connection that Chrome has opened and not yet used can still be in its handshake, so the check
-// waits for it to name its destination before it counts it as refused.
+// A silent connection, one that has not named its destination, can still be in its handshake. This
+// waits for it, at most the sinkhole's `settleMs`, before it counts the connection as refused.
 async function refusedConnections(sinkhole: Sinkhole): Promise<Error | undefined> {
   await sinkhole.settled()
   const refused = sinkhole.notPassedOn()

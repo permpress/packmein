@@ -174,7 +174,10 @@ export async function startSinkhole(
     arrivals: () => arrived,
     settled: () =>
       new Promise((resolve) => {
-        if (silent.size === 0) return resolve()
+        if (silent.size === 0) {
+          resolve()
+          return
+        }
         const endWait = () => {
           clearTimeout(timer)
           waiters.delete(endWait)

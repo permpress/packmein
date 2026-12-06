@@ -558,7 +558,8 @@ export interface IsolatedWatchOptions extends ReadOptions {
   listen?: (event: DevToolsEvent) => void
   /**
    * Whether to wait, before the browser stops, for a connection that has not named its destination.
-   * True if left out. A caller that discards `notPassedOn` sets it to false and saves the wait. The wait counts against `timeLimitMs`.
+   * True if left out. A caller that discards `notPassedOn` sets it to false and saves the wait.
+   * The wait counts against `timeLimitMs`.
    */
   waitsForSilentConnections?: boolean
 }
@@ -588,8 +589,9 @@ export async function watchIsolated(
         readResources,
         readPixels,
       })
-      // Stopping the browser closes a connection that is still in its handshake, and leaves it
-      // silent for good. The list is read after the stop, so a later connection is still reported.
+      // Wait before stopping: the stop would cut a connection that is about to name its destination,
+      // and it would be listed as naming none. A connection opened after the wait is still listed,
+      // as silent, because `notPassedOn()` is read once the browser has stopped.
       if (waitsForSilentConnections) await sinkhole.settled()
       return report
     })

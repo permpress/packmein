@@ -135,8 +135,10 @@ async function timeSettled(sinkhole: Sinkhole): Promise<number> {
   return performance.now() - start
 }
 
-// The 3 bytes of the greeting, and the rest of `socksBytes`, which is the request.
+// `socksBytes` starts with a greeting of 3 bytes; the request follows it.
 const GREETING_LENGTH = 3
+// A timer may fire a few milliseconds early.
+const TIMER_SLACK_MS = 10
 
 test('settled returns at once when no connection has arrived', { timeout: 5000 }, async () => {
   await withNamedServer(async (sinkhole) => {
@@ -150,7 +152,7 @@ test('a connection that stays silent is listed after the bound', { timeout: 5000
     async (sinkhole) => {
       await openSilent(sinkhole)
       const waitedMs = await timeSettled(sinkhole)
-      assert.ok(waitedMs >= 190 && waitedMs < 2000, `waited ${waitedMs} ms`)
+      assert.ok(waitedMs >= 200 - TIMER_SLACK_MS && waitedMs < 2000, `waited ${waitedMs} ms`)
       assert.deepEqual(sinkhole.notPassedOn(), [SILENT])
     },
     { settleMs: 200 },
@@ -195,7 +197,7 @@ for (const [greetingMs, requestMs] of [
         await sending
         // It returned when the request was parsed, not at the bound.
         assert.ok(
-          waitedMs >= greetingMs + requestMs - 20 && waitedMs < 5000,
+          waitedMs >= greetingMs + requestMs - TIMER_SLACK_MS && waitedMs < 5000,
           `waited ${waitedMs} ms`,
         )
         assert.deepEqual(sinkhole.notPassedOn(), [])
@@ -241,7 +243,7 @@ test('only the connection that stays silent is listed when another names itself'
       const waitedMs = await waiting
       // The other connection holds the wait until the bound. The bound leaves room for a busy
       // machine to deliver the request that comes 50 ms into the wait.
-      assert.ok(waitedMs >= 990 && waitedMs < 3000, `waited ${waitedMs} ms`)
+      assert.ok(waitedMs >= 1000 - TIMER_SLACK_MS && waitedMs < 3000, `waited ${waitedMs} ms`)
       assert.deepEqual(sinkhole.notPassedOn(), [SILENT])
     },
     { settleMs: 1000 },
