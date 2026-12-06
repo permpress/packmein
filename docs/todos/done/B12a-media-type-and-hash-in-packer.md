@@ -132,7 +132,7 @@ Plan sections 5.4 and 9.2; B8's open question on `sha256` (note the answer in th
 
 ### Open
 
-- An AVIF file with `mif1` as its major brand, and a HEIC file, are read as `video/mp4`, as the todo's `....ftyp` rule says. They are refused on `img`. A compatible-brand scan needs more than 16 bytes.
+- An AVIF file with `mif1` as its major brand, and a HEIC file, are read as `video/mp4`, as the todo's `....ftyp` rule says. They are refused on `img`. A compatible-brand scan needs more than 16 bytes. [B12g](B12g-avif-and-heic-brand-sniffing.md) added it.
 - Hashing is pure JavaScript at about 80 to 150 MB/s on a laptop (200 MiB took 1.3 to 3.2 s unloaded). Every loaded resource is hashed, used or not. On Workers it is unmeasured; `crypto.subtle` is the fallback the todo names.
 - Fonts have a type but no slot yet; B12d and B11b add the slots.
 
@@ -146,6 +146,6 @@ Plan sections 5.4 and 9.2; B8's open question on `sha256` (note the answer in th
 
 - D106: the owner chose 'Yes, list them (Recommended)'. [B12f](../ready/B12f-list-refused-and-empty-resources.md) lists a refused resource and a resource of 0 bytes in `Report.resources`.
 - D107: 'Drop them (Recommended)'. The header values of a blocked, failed or oversized resource stay dropped, as built.
-- D108: 'Yes, small follow-up todo (Recommended)'. [B12g](../ready/B12g-avif-and-heic-brand-sniffing.md) scans compatible brands with a longer head.
+- D108: 'Yes, small follow-up todo (Recommended)'. [B12g](B12g-avif-and-heic-brand-sniffing.md) scans compatible brands with a longer head.
 - D109: 'Yes, loud INVALID_INPUT (Recommended)'. B12f refuses a header `sha256` that is not 64 lowercase hexadecimal characters.
 - D110: 'Later, with the Workers step (Recommended)'. The speed of `crypto.subtle` against the pure SHA-256 is measured with the Workers step (plan section 8), and no todo is written now.
