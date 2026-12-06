@@ -28,8 +28,8 @@ export interface Installed {
   readonly getters: GettersSource
   readonly flags: readonly ReportFlag[]
   /**
-   * Holds `getters-replaced` when a check found a replacement. A late install starts with none: its
-   * `judge` adds `getters-unverified` to every late read.
+   * Early installs: `getters-replaced` when a suspect was found at save time. Late installs: always
+   * empty; `judge` returns `getters-replaced` (if flagged) and `getters-unverified` with the read.
    */
   readonly losses: readonly Loss[]
   /**

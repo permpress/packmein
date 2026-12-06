@@ -48,7 +48,7 @@ export interface Report {
    * isolated world, out of the page's reach), `late-unflagged` (saved after page code ran, and
    * no replacement seen) or `late-flagged` (replacement seen, with the loss `getters-replaced`).
    * Both late values carry `getters-unverified`: a page built to hide its tampering passes the
-   * checks, so neither value is proof.
+   * checks, so `late-unflagged` is no proof that the getters were clean.
    * A route that reads no live page leaves it out.
    */
   getters?: GettersSource

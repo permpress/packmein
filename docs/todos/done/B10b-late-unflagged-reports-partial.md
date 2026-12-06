@@ -1,4 +1,4 @@
-# B10b: Report an informational note for a late walk that raised no flag
+# B10b: Note that every late walk's getters are unverified
 
 | Field | Value |
 |---|---|
@@ -7,7 +7,7 @@
 | Plan | [packmein v1](../../plans/packmein-v1.md), sections 5.4 and 9.2 (follow-up to row 10); decisions D22, D27, D41 and D50 |
 | Depends on | B10 |
 | ADRs | None |
-| Branch | `feat/b10b-late-unverified-note` |
+| Branch | `feat/b10b-late-walk-unverified` |
 | PR title | `feat(browser): note that a late walk's getters are unverified` |
 | Size | S (under 200 changed lines) |
 | PR | pending |
@@ -102,8 +102,8 @@ Plan section 9.2 and the D22 notes; `packages/core/README.md` and `packages/brow
 - [x] Follows the applicable guidelines
 - [x] Both `/code-review` rounds run per `AGENTS.md`; findings and fixes in commit messages
 - [x] `/write-readable-code` run if code changed; findings fixed or explained, listed in commit messages
-- [x] Prose drafted with `/writing` and reviewed with `/writing-review`
-- [x] `make check` and `make test` green
+- [x] Prose drafted with `/writing` and reviewed with `/writing-review` (a self-review by the author)
+- [ ] `make check` and `make test` green (`make ci` result below)
 - [x] Moved `ongoing/` -> `done/` in the last work commit; plan updated; Implementation Record added
 
 ## Implementation Record (2026-12-06)
@@ -117,15 +117,16 @@ Plan section 9.2 and the D22 notes; `packages/core/README.md` and `packages/brow
 
 ### Deviations
 
-- None from the todo. The todo file keeps its old name, because the plan and other todos link to it.
+- None from the todo, except the branch name in the header, which follows the owner's assignment. The todo file keeps its old name, because the plan and other todos link to it.
 - The `frame-unavailable` row is proved in core for the status and in the hostile file for the walk. No single test runs a real Chrome `run()` with the frame refused.
-- The row "one loss per code" holds because one walk adds the loss once; the core log merges equal codes.
+- The row "one loss per code" holds because one walk adds the loss once.
 
 ### Verification
 
 - Planted fault: dropping the loss in `judge` (bundle rebuilt) made the clean-late hostile test fail. Without a bundle rebuild it still passed, because the harness reads the generated bundle.
 - `snapshot-walk.test.ts` 28 pass and `snapshot-hostile.test.ts` 7 pass, each run alone.
-- Reviews: a readability review (read by an agent with no author context, no fresh subagent could be started for it): 8 findings, comments clarified in a separate commit. Opus first round: stale bundle, broken links, unrecorded planted fault, missing `frame-unavailable` core case, an overstated test title and an overlong comment; all fixed here.
+- Reviews: a readability review (read by an agent with no author context, no fresh subagent could be started for it): 8 findings, comments clarified in a separate commit. Opus first round (two commits of fixes; the squash body lists them): stale bundle, broken links, unrecorded planted fault, missing `frame-unavailable` core case, an overstated test title and an overlong comment; all fixed here.
+- Opus second round: the Definition of done ticks, the record's claim about the core log, the stale branch and title fields, two core test strengths and two comments; all fixed.
 - `make ci`: see the pull request.
 
 ### Still open
