@@ -300,6 +300,7 @@ export async function launchChrome(options: LaunchChromeOptions = {}): Promise<L
     endGroup = groupEnder(browser.pid)
     // A group is ended as soon as its leader is gone, before its id can be reused.
     browser.once('exit', () => void endGroup().catch(() => {}))
+    // `connection` may be undefined to the compiler inside the closure below; `piped` is not.
     const piped = pipeConnection(browser, { maxMessageBytes })
     connection = piped
     const product = await askForProduct(piped, launchMs, (why) => noBrowserError(why, piped))

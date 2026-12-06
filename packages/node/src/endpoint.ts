@@ -7,7 +7,6 @@ import { websocketConnection } from './websocket.ts'
 
 export const DEFAULT_CONNECT_MS = 10_000
 const SOCKET_CLOSE_WAIT_MS = 2000
-const CLOSED = 3
 /** What `Browser.getVersion` calls a Chrome: "Chrome/158..." or "HeadlessChrome/158...". */
 const CHROME_NAME = /^(Headless)?Chrome$/
 
@@ -138,7 +137,7 @@ function openSocket({ href, origin }: EndpointAddress, connectMs: number): Promi
 /** Resolves once the socket has closed, or after `waitMs`. */
 function untilSocketClosed(socket: WebSocket, waitMs: number): Promise<void> {
   return new Promise((resolve) => {
-    if (socket.readyState === CLOSED) {
+    if (socket.readyState === WebSocket.CLOSED) {
       resolve()
       return
     }
@@ -195,16 +194,13 @@ export async function connectEndpoint(
     )
   }
   const deadline = Date.now() + connectMs
+  // A floor of 1 ms: a timer of 0 or less would fire at once.
+  const remainingMs = () => Math.max(1, deadline - Date.now())
   const socket = await openSocket(address, connectMs)
-  // The options were checked above, so this cannot throw and leave the socket open.
+  // `readOptions` checked `maxMessageBytes`, so this cannot throw and leave the socket open.
   const connection = websocketConnection(socket, { maxMessageBytes })
   try {
-    const version = await readVersion(
-      connection,
-      address.origin,
-      Math.max(1, deadline - Date.now()),
-      connectMs,
-    )
+    const version = await readVersion(connection, address.origin, remainingMs(), connectMs)
     return { connection, version, close: () => closeSocket(connection, socket) }
   } catch (error) {
     connection.close()
@@ -212,6 +208,7 @@ export async function connectEndpoint(
   }
 }
 
+/** Waits on the socket itself, because the connection reports its end as soon as it is asked to close. */
 async function closeSocket(connection: CdpConnection, socket: WebSocket): Promise<void> {
   connection.close()
   await untilSocketClosed(socket, SOCKET_CLOSE_WAIT_MS)

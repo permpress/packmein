@@ -27,17 +27,22 @@ export interface WebSocketConnectionOptions {
 
 const CONNECTING = 0
 const OPEN = 1
-// Application codes of the 4000 range: the standard codes 1002 and 1009 cannot be set by a script.
-const PROTOCOL_ERROR_CLOSE = 4001
+// A script may set only 1000 or 3000 to 4999, so the standard codes 1002 and 1009 are out of reach.
+// These application codes say why the connection was closed; the close text repeats the reason.
 const MESSAGE_TOO_LARGE_CLOSE = 4000
+const BINARY_FRAME_CLOSE = 4001
+const LISTENER_FAILED_CLOSE = 4002
 /** The code that a socket reports when its connection ended without a close frame. */
 const ABNORMAL_CLOSE = 1006
 
 /**
- * Adapts a `WebSocket` that is open (or already closed, which it reports as lost) to a `CdpConnection`. Chrome sends text frames only: a binary frame
- * closes the connection. A text frame over `maxMessageBytes` closes it as well, and its text is
- * neither delivered nor kept. The runtime builds the frame before the adapter sees it, so a frame
- * that the runtime itself refuses ends the connection with code 1006, and the close reason says so.
+ * Adapts a `WebSocket` to a `CdpConnection`. The socket must be open; one that has closed already
+ * is reported as lost.
+ *
+ * - Chrome sends text frames only, so a binary frame closes the connection.
+ * - A text frame over `maxMessageBytes` closes it too, and its text is neither delivered nor kept.
+ * - The runtime builds a frame before the adapter sees it. A frame that the runtime itself refuses
+ *   ends the connection with code 1006, and the close reason says so.
  */
 export function websocketConnection(
   socket: WebSocket,
@@ -65,7 +70,7 @@ export function websocketConnection(
       } catch (cause) {
         failAndClose(
           new WebSocketCloseError('listener-failed', 'a message listener threw', { cause }),
-          PROTOCOL_ERROR_CLOSE,
+          LISTENER_FAILED_CLOSE,
         )
         return
       }
@@ -77,7 +82,7 @@ export function websocketConnection(
     if (typeof data !== 'string') {
       failAndClose(
         new WebSocketCloseError('binary-frame', 'the browser sent a binary frame'),
-        PROTOCOL_ERROR_CLOSE,
+        BINARY_FRAME_CLOSE,
       )
     } else if (Buffer.byteLength(data) > maxMessageBytes) {
       failAndClose(

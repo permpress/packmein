@@ -13,10 +13,12 @@ const VERSION_TIME_LIMIT_MS = 10_000
 /** A real answer is one short line. */
 const MAX_OUTPUT_BYTES = 64 * 1024
 /** `<name> <major>.<minor>.<build>.<patch>`, as in "Google Chrome 158.0.8127.108". */
+/** `<name>/<major>.<minor>.<build>.<patch>`, as in the "Chrome/158.0.8127.108" of `Browser.getVersion`. */
+const PRODUCT = /^([^/\s]+)\/(\d+)\.(\d+)\.(\d+)\.(\d+)$/
 const VERSION_LINE = /^(\S.*?) (\d+)\.(\d+)\.(\d+)\.(\d+)(?:\s|$)/
 
 export interface ChromeVersion {
-  /** For example "Google Chrome". */
+  /** What the source calls it: "Google Chrome" from `--version`, "Chrome" or "HeadlessChrome" from `Browser.getVersion`. */
   name: string
   major: number
   /** For example "158.0.8127.108". */
@@ -25,7 +27,11 @@ export interface ChromeVersion {
 
 /** What `--version` printed, read as a Chromium version, or `undefined` when it is none. */
 export function parseVersionLine(output: string): ChromeVersion | undefined {
-  const match = VERSION_LINE.exec(output.trim())
+  return versionOf(VERSION_LINE.exec(output.trim()))
+}
+
+/** The name and the four numbers of a match of `VERSION_LINE` or `PRODUCT`. */
+function versionOf(match: RegExpExecArray | null): ChromeVersion | undefined {
   if (!match) return undefined
   const [, name = '', major = '', ...rest] = match
   return { name, major: Number(major), full: [major, ...rest].join('.') }
@@ -116,13 +122,7 @@ export function requireSupportedVersion(subject: string, version: ChromeVersion)
   )
 }
 
-/** `<name>/<major>.<minor>.<build>.<patch>`, as in the "Chrome/158.0.8127.108" of `Browser.getVersion`. */
-const PRODUCT = /^([^/\s]+)\/(\d+)\.(\d+)\.(\d+)\.(\d+)$/
-
 /** The version that a browser's `product` names, or `undefined` when it is not in that form. */
 export function parseProduct(product: string): ChromeVersion | undefined {
-  const match = PRODUCT.exec(product)
-  if (!match) return undefined
-  const [, name = '', major = '', ...rest] = match
-  return { name, major: Number(major), full: [major, ...rest].join('.') }
+  return versionOf(PRODUCT.exec(product))
 }

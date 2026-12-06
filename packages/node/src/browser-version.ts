@@ -18,27 +18,28 @@ function parseAnswer(text: string, id: number): Record<string, unknown> | undefi
 
 /**
  * Asks `Browser.getVersion` and resolves with the product the browser reports. Rejects with the
- * error that `fail` builds from a reason when the browser stays silent for `timeoutMs`, leaves
+ * error that `makeError` builds from a reason when the browser stays silent for `timeoutMs`, leaves
  * first, or answers without a product.
  */
 export function askForProduct(
   connection: CdpConnection,
   timeoutMs: number,
-  fail: (why: string) => PackmeinError,
+  makeError: (why: string) => PackmeinError,
   /** The limit the caller named, for the message; differs from `timeoutMs` when part of it was spent. */
   limitMs: number = timeoutMs,
 ): Promise<string> {
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(
-      () => reject(fail(`the browser did not answer within ${limitMs} ms`)),
-      timeoutMs,
-    )
     let settled = false
+    // Declared first: the timer below calls it.
     const settle = (finish: () => void) => {
       settled = true
       clearTimeout(timer)
       finish()
     }
+    const timer = setTimeout(
+      () => settle(() => reject(makeError(`the browser did not answer within ${limitMs} ms`))),
+      timeoutMs,
+    )
     connection.onMessage((text) => {
       if (settled) return
       const answer = parseAnswer(text, GET_VERSION_ID)
@@ -46,12 +47,12 @@ export function askForProduct(
       settle(() =>
         typeof answer.product === 'string'
           ? resolve(answer.product)
-          : reject(fail('the browser answered Browser.getVersion without a product')),
+          : reject(makeError('the browser answered Browser.getVersion without a product')),
       )
     })
     connection.onClose((reason) =>
       settle(() =>
-        reject(fail(`the browser left before it answered: ${reason?.message ?? 'closed'}`)),
+        reject(makeError(`the browser left before it answered: ${reason?.message ?? 'closed'}`)),
       ),
     )
     connection.send(JSON.stringify({ id: GET_VERSION_ID, method: 'Browser.getVersion' }))
