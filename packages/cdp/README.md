@@ -76,30 +76,42 @@ The user agent is Chrome's own string, `HeadlessChrome` included, followed by `p
 
 Not here: child frames, closed shadow roots, the resource methods that run after the load-time read, cookies, scroll and the options check.
 
-## Resource bytes
+## Bytes are read as each request ends
 
-`createByteFetcher({ client, table })` returns the `fetchResource` hook for the Chrome route. It reads each response with `Network.getResponseBody` when the request ends, while Chrome still holds the body, and keeps the bytes in a core `Spool` (in memory unless the caller passes one). Create it before the page loads, so that it sees every request end, and call `stop()` when the capture is over: it waits for the reads under way, then releases the spool it made, or discards only what it stored in a spool that the caller passed.
+`createByteFetcher({ client, table })` returns the `fetchResource` hook for the Chrome route. It reads each response with `Network.getResponseBody` when its request ends, while Chrome still holds the body, and keeps the bytes in a core `Spool` (in memory unless the caller passes one). Anything it cannot read is a named miss, never a guess.
 
-The hook looks the address up in the request table by the request's final address, then by any address of its redirects, in any frame. A frame number in the hook's call is the packer's, not Chrome's, so frames are not told apart. It answers with a `resource` record and chunks of at most 256 KiB, exactly one with `last: true`. The record carries `via: 'load'`, Chrome's `mimeType` and the byte count. It carries no `sha256` and its type is not checked: the packer hashes and sniffs every resource itself (D60). `outcomeOf(url)` and `outcomeOfRecord(record)` give what the read made of a request without handing the bytes on, which the methods that run after this one start from.
+Create it before the page loads, so that it sees every request end. Call `stop()` when the capture is over. It waits for reads under way, then releases its own spool, or discards only its own entries from a spool that the caller passed.
 
-A request ends in one of these outcomes:
+The hook finds the request by its address, which may be the final one or any step of a redirect, in any frame. The hook's frame number is the packer's, not Chrome's, so frames are not told apart. It answers with a `resource` record and chunks of at most 256 KiB, exactly one with `last: true`. The record carries `via: 'load'`, Chrome's `mimeType` and the byte count. It carries no `sha256`, and its type is not checked: the packer hashes and sniffs every resource itself. `outcomeOf(url)` and `outcomeOfRecord(record)` give the outcome without handing the bytes on. Later methods start from these outcomes.
 
-| Outcome                                  | When                                                                                             |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| bytes, `status: 'loaded'`                | Chrome gave the body, and it passed the checks below                                             |
-| `oversized`                              | the decoded size (the sum of `dataReceived.dataLength`) is over `resourceBytes`; nothing is read |
-| `blocked`                                | the request failed with a `blockedReason` or `ERR_BLOCKED_BY_*`                                  |
-| `failed`                                 | the request failed, or its last answer was not a 2xx (an error page, an unfollowed redirect)     |
-| a miss, `status: 'failed'` with a reason | the read gave no bytes, and a method that runs after it may still find them                      |
+| Outcome                    | When                                                                                                                                  |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| bytes, `status: 'loaded'`  | Chrome gave the body and it passed the checks in the bullets below                                                                    |
+| `oversized`                | the body is over `resourceBytes`, by its decoded size (the sum of `dataReceived.dataLength`) before the read or by its bytes after it |
+| `blocked`                  | the request failed with a `blockedReason` or `ERR_BLOCKED_BY_*`                                                                       |
+| `failed`                   | the request failed, or its last answer was not a 2xx, 206 or 304 (an error page, an unfollowed redirect)                              |
+| a miss, `status: 'failed'` | no bytes; `outcomeOf` gives the reason, and a later method may still find the bytes                                                   |
 
-A miss carries one reason. `not-network` is a `data:` or `blob:` address. `not-read-type` is a document, script or fetch, which are not read. `unfinished` and `not-requested` are a request still running and an address the page never asked for. `partial-206` and `empty-304` are not read at all, because their bodies are a slice and nothing. `size-unknown` is a response that sent no data events (a cache answer), refused because its size could not be checked against the message limit. `too-large-for-load` is over 64 MiB or over what one message of the client can hold. `empty-body`, `bad-body`, `text-recoded`, `read-failed` and `session-gone` are answers that Chrome gave and the checks refused, or a read that failed. `deferred` means that the eager budget was spent.
+| Reason                                                  | Meaning                                                                                  |
+| ------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `not-network`                                           | a `data:` or `blob:` address                                                             |
+| `not-read-type`                                         | any type but stylesheet, image, font, media or other: documents and scripts are not read |
+| `unfinished`                                            | the request is still running                                                             |
+| `not-requested`                                         | the page never asked for this address                                                    |
+| `partial-206`                                           | the answer is a slice; nothing is read                                                   |
+| `empty-304`                                             | a revalidation, with an empty body; nothing is read                                      |
+| `size-unknown`                                          | no data events came (a cache answer), so the body could be too large for one message     |
+| `too-large-for-load`                                    | over 64 MiB, or over what one message can hold                                           |
+| `empty-body`, `bad-body`, `read-failed`, `session-gone` | Chrome sent an empty or malformed body, or the read failed or its session left           |
+| `text-recoded`                                          | text that does not re-encode to the bytes that arrived                                   |
+| `deferred`                                              | the eager budget was spent, or the fetcher was stopped                                   |
 
-- **One reply must not end the client.** A body comes back as one message, and a message over the client's limit closes the client. The read limit is therefore the smaller of `resourceBytes`, 64 MiB (E3's bodies of 97 MiB lost the connection) and what the message can hold: four characters for three bytes for base64, and six characters for one byte for text, which JSON may escape that wide. With the default message limit of 96 MiB, a binary body of up to 64 MiB and a text body of up to 16 MiB are read.
-- **Text.** Chrome gives text as characters. It is kept only when its UTF-8 bytes are as many as arrived. Chrome 158 gave Latin-1 and UTF-16 stylesheets as base64 of the bytes that were sent, so the check did not fire on them in the real-Chrome test. The unit tests cover it.
-- **Budget and concurrency.** Eager reads stop at 1 GiB of spool in total (D82; the real-page run measures it), counted before each read from the decoded size. At most four bodies are asked for at once, because the host holds each reply whole while it decodes it. The base64 decoder writes into one array of the exact size.
+- **One reply must not end the client.** A body comes back as one message, and a message over the client's limit closes the client. The read limit is the smallest of `resourceBytes`, 64 MiB (bodies of 97 MiB lost the connection in research tests, as of December 2026) and what a message can hold. Base64 takes four characters per three bytes. Text may take six characters per byte, because JSON escapes a control character as `\u00XX`. A body that names a charset, and every stylesheet, counts as text. With the default message limit of 96 MiB, a binary body up to 64 MiB and a text body just under 16 MiB are read.
+- **Text.** Chrome gives text as characters. The text is kept only when its UTF-8 bytes are as many as arrived and it names no charset or UTF-8. As of December 2026, Chrome 158 gave Latin-1 and UTF-16 stylesheets as base64 of the bytes that were sent, so only unit tests reach this check.
+- **Budget and concurrency.** Eager reads stop after 1 GiB of spool in total, our estimate that the real-page run measures. The decoded size counts before each read. At most four bodies are asked for at once, because the host holds each reply whole while it decodes it.
 - **Same address twice.** If one address was requested twice, such as a revalidation, any request that gave bytes serves. If none did, the latest miss says why, so that a later method can try it.
-- **Memory.** A body is held as the reply string, then as bytes, then in the spool. Until a file spool exists, a page lives in memory.
-- A 304 answer inside one document arrives as a 200 with the cached body, and is read. A 304 for a second document has an empty body and is a miss.
+- **Revalidation.** A 304 answer inside one document arrives as a 200 with the cached body, and is read. A 304 for a second document has an empty body and is a miss.
+- **Memory.** A body is held as the reply string, the parsed message and the bytes, and the memory spool keeps those bytes without a copy. Until a file spool exists, a page lives in memory.
 
 ## Names re-exported from core
 

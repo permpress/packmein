@@ -115,12 +115,12 @@ make ci
 
 ### What was built
 
-- `packages/cdp/src/bytes.ts`: `createByteFetcher({ client, table, ... })` returns a `ByteFetcher`. It reads each body with `Network.getResponseBody` as its request ends, keeps the bytes in a core `Spool` (memory unless the caller passes one) and answers the `fetchResource` hook with a `resource` record (`via: 'load'`, Chrome's `mimeType`, the byte count) and chunks of at most 256 KiB, exactly one with `last: true`. `outcomeOf(url)` and `outcomeOfRecord(record)` say what the read made of a request, for C6b to start from. `stop()` waits for reads under way and frees what the fetcher holds.
+- `packages/cdp/src/bytes.ts`: `createByteFetcher({ client, table, ... })` returns a `ByteFetcher`. It reads each body with `Network.getResponseBody` as its request ends and keeps the bytes in a core `Spool` (memory unless the caller passes one). It answers the `fetchResource` hook with a `resource` record (`via: 'load'`, Chrome's `mimeType`, the byte count). The chunks are at most 256 KiB, and exactly one has `last: true`. `outcomeOf(url)` and `outcomeOfRecord(record)` say what the read made of a request, for C6b to start from. `stop()` waits for reads under way and frees what the fetcher holds.
 - `packages/cdp/src/body.ts`: the rules before and after a read (`decideBeforeReading`, `readBody`, `loadReadLimit`). `src/base64.ts` decodes straight into one array of the exact size. `src/chunks.ts` splits and numbers the chunks.
 - `RequestTable` gained `onEnded(listener)` and `RequestRecord` gained `lastSessionId` and `charset`. `CdpClient` gained a `maxMessageChars` getter. A read goes to the session of the request's last event.
 - Outcomes: bytes; `oversized` (decoded size over `resourceBytes`, nothing read); `blocked`; `failed` (a failed request, or a last answer outside 2xx); or a named miss, which the hook reports as `status: 'failed'` with no `via`. The reasons are in the README.
-- Tests: 34 unit cases on a fake Chrome (`packages/cdp/test/body.test.ts`, with `fake-network.ts` moved out of `requests.test.ts`) and 12 in real Chrome 158 (`packages/harness/test/cdp-bytes.test.ts`). The Chrome cases cover a stylesheet, same- and cross-origin images, a font, a CSS image and a sprite, an image used twice, a redirect, a cross-origin frame, a 304, a 206, non-UTF-8 stylesheets, an oversized image, `data:`, a 404 and a CSP block, a hostile SVG and a 24 MiB image.
-- Planted faults, run once each: treating 206 as success fails the audio test in Chrome and the unit test; dropping `last: true` fails the chunk unit test and the Chrome case that checks the last chunk. Both were removed.
+- Tests: 34 unit cases on a fake Chrome (`packages/cdp/test/body.test.ts`, with `fake-network.ts` moved out of `requests.test.ts`) and 12 in real Chrome 158 (`packages/harness/test/cdp-bytes.test.ts`). The Chrome cases cover these groups: files (a stylesheet, same- and cross-origin images, a font, a CSS image, a sprite); one image used twice, a redirect and a cross-origin frame; a 304, a 206 and non-UTF-8 stylesheets; an oversized image and `data:`; a 404 and a CSP block; a hostile SVG and a 24 MiB image.
+- Planted faults, run once each: treating 206 as success fails the 206 (audio) case in Chrome and the unit test; dropping `last: true` fails the chunk unit test and the Chrome case that checks the last chunk. Both were removed.
 
 ### Findings about Chrome 158
 
@@ -131,22 +131,22 @@ make ci
 
 ### Deviations and additions
 
-- **No `sha256`, no sniffing.** The todo asks for a hash in the record. D60 makes the packer own both, and a header hash is only checked, so the route sends none. `mediaType` is Chrome's label and the packer ignores it.
+- **No `sha256`, no sniffing.** The todo asks for a hash in the record. D60 makes the packer own both. It only checks a hash that the route sends and computes its own, so the route sends none. `mediaType` is Chrome's label and the packer ignores it.
 - **Signature.** `createByteFetcher(options)` takes the client and the table, not `(table, targets)`: the read needs the client and nothing from the target tree. `toItems` became `splitIntoPieces` and `toChunks`.
 - **Fixture.** The cases are served by the in-memory site of `request-site.ts` (which gained an `etag` answer for revalidation), not a `fixtures/bytes/` folder, because every folder in `fixtures/` is scored by the route tests.
 - **Read limit.** One reply is one message, and a message over the client's limit closes the client. The read limit is therefore the least of `resourceBytes`, 64 MiB and what a message holds: 4 characters per 3 bytes for base64, and 6 per byte for text, which includes any body that names a charset and every stylesheet. The fetcher takes an optional `maxMessageChars` for a transport limit shorter than the client's. Bodies over that limit are the miss `too-large-for-load`.
 - **No size, no read.** A request with no `dataReceived` bytes (a cache answer) is the miss `size-unknown`, because its body could be too large for a message. The todo treats cache hits as misses by their empty body; this refuses them earlier.
-- **Status.** The todo names 206, 304 and 204. A last answer outside 2xx is also `failed`, so an error page or an unfollowed redirect is not embedded as the image.
+- **Status.** The todo names 206, 304 and 204. A last answer outside 2xx, other than 206 and 304, is also `failed`, so an error page or an unfollowed redirect is not embedded as the image.
 - **Text check.** Text is kept when its UTF-8 bytes are as many as arrived and its declared charset, if any, is UTF-8. A file in another encoding that names no charset, and re-encodes to the same length, would pass. That is open.
 - **Same address twice.** Any request that gave bytes serves, so a 304 for a second document does not hide the first load. Failing that, the latest miss is reported.
-- Eager reads are four at a time. The 1 GiB budget (D82) counts the decoded size before each read; a request that ends while other reads hold it is `deferred` and asked again on the next call.
+- Eager reads are four at a time. The 1 GiB budget (D82) counts the decoded size before each read; a request that ends while other reads hold the budget is `deferred` and asked again on the next call.
 
 ### Reviews
 
 - Opus first round, source only. Fixed: the choice between text and base64 was guessed from the type alone (now charset and stylesheet count as text); the transport's own limit; the hook ignored its signal while waiting; the session was chosen late; a failed write left pieces; the limiter could run one read too many; statuses outside 2xx; an uneven order in `#sessionGone`; a stored body with no piece.
 - Opus second round, independent, on the fixed diff. Fixed: `stop()` freed a spool that the caller owns; a deferral stayed for good; the wrong outcome for two requests of one address; calls after `stop()`; the 206 Chrome case depended on Chrome's follow-up requests; an untrue comment and an overclaiming test title. Left: the hook waits for every request of an address, so many requests for one address queue behind the read limit.
 - Readability: a fresh Opus subagent given the diff and the skill. Its findings (names, an untrue comment, base64 offsets, braces, IDs in comments, dropped promises in test helpers) are in their own commit.
-- Prose: drafted with the writing guidelines. `writing-review` was a self-review, not an independent one.
+- Prose: drafted with the writing guidelines, then reviewed by a fresh Opus subagent with the `writing-review` skill (independent, not a self-review). It found three README sentences that the code contradicts and long sentences in the record; the README was rewritten and the record's sentences were split, in their own commit. The "Fixed:" lists in this section are still long.
 
 ### Open
 
