@@ -1,3 +1,9 @@
+export {
+  type ConnectEndpointOptions,
+  type ConnectedEndpoint,
+  connectEndpoint,
+  DEFAULT_CONNECT_MS,
+} from './endpoint.ts'
 export { type FindChromeOptions, findChrome } from './find.ts'
 export {
   DEFAULT_LAUNCH_MS,
@@ -13,4 +19,11 @@ export {
   type PipeConnectionOptions,
   pipeConnection,
 } from './pipe.ts'
+export { unsupportedForEndpoint } from './unsupported.ts'
 export { type ChromeVersion, chromeVersion, MIN_CHROME_MAJOR } from './version.ts'
+export {
+  WebSocketCloseError,
+  type WebSocketCloseReason,
+  type WebSocketConnectionOptions,
+  websocketConnection,
+} from './websocket.ts'
