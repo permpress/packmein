@@ -22,7 +22,7 @@ Finish what [B10c](../done/B10c-snapshot-walk-test-never-settles.md) left open i
 - `packages/harness/test/step-limit.ts`: `withinLimit`, `withStepLimits` and `openLimitedSession`. A timed-out step rejects with its name, but the session stays open, so the browser lives until `TIME_LIMIT_MS` of the session.
 - `evaluateInChrome` in `packages/harness/src/in-chrome.ts` opens a session, evaluates each expression and closes. `snapshot-text.test.ts` calls it once (line 93), and `verify-browser.test.ts` calls it at lines 188, 244 and 257. The last call sets `timeLimitMs: 4000` on purpose, to test the browser's own limit.
 - `verify-browser.test.ts`, near lines 211 to 217: the test 'parsing a hostile page runs nothing and asks for nothing' opens `own` and calls `own.close()` after the assertions, outside a `finally`. When an assertion or a step fails, `own` stays open. B10c's record did not list this; the B10c review found it.
-- [E14](E14-sinkhole-handshake-race.md) is separate: it concerns the sinkhole, not the step limit.
+- [E14](../done/E14-sinkhole-handshake-race.md) is separate: it concerns the sinkhole, not the step limit.
 
 ## Scope
 

@@ -5,14 +5,14 @@
 | Field | Value |
 |---|---|
 | ID | `E14` |
-| Status | `ongoing` |
+| Status | `done` |
 | Plan | [packmein v1](../../plans/packmein-v1.md), sections 9.1 and 9.2 (decision D102) |
 | Depends on | B10 |
 | ADRs | None |
 | Branch | `docs/e14-sinkhole-handshake-race` |
 | PR title | `docs(research): record E14 sinkhole handshake race results` |
-| Size | S (a results page of about 100 lines; spike code stays on its branch) |
-| PR | — |
+| Size | S (a results page of about 80 lines; spike code stays on its branch) |
+| PR | (this pull request) |
 
 ## Goal
 
@@ -42,12 +42,12 @@ Answer two questions. Under load, can the harness sinkhole report a connection t
 
 ## Steps
 
-- [ ] Reproduce with raw sockets and no Chrome. Start `startSinkhole(['http://localhost:<port>'])`, open a TCP connection, send nothing, and call `notPassedOn()`: it should list the connection as naming no destination. Then send the greeting, then the request, in pieces with delays of 0, 10, 100 and 1000 ms, and record `notPassedOn()` and `arrivals()` after each piece.
-- [ ] Reproduce with Chrome. Open a clean local fixture page through `withIsolatedChrome` and the harness's open call 200 times at idle, then 200 times under a CPU load that keeps the machine at a load average of at least 2 times its core count (a generator on the spike branch). Count the runs that throw the `named no destination` error. Record Chrome's version, the load average per run and the machine.
-- [ ] Find which Chrome connections stay without a request: record for each failing run the time between a connection's arrival and its request, from a log line added to a copy of the sinkhole on the spike branch. Check whether Chrome's preconnect or spare sockets explain them.
-- [ ] Decide whether the entry at arrival is a fault or a deliberate choice. The comment in `sinkhole.ts` says it keeps "a connection that never names a destination" from being lost. Test that case: a connection that opens and never sends must still fail the check at the end of the session, but need not fail it while the handshake may still finish.
-- [ ] Spike a fix on the branch and run the 200-run load test again: count a connection as refused only after it has named a bad destination, or has stayed silent past a grace period measured in step 3, and keep the final check at session end strict. Record the failure count and what a silent connection now reports.
-- [ ] State what the counter should do and give the size of the follow-up change.
+- [x] Reproduce with raw sockets and no Chrome. Start `startSinkhole(['http://localhost:<port>'])`, open a TCP connection, send nothing, and call `notPassedOn()`: it should list the connection as naming no destination. Then send the greeting, then the request, in pieces with delays of 0, 10, 100 and 1000 ms, and record `notPassedOn()` and `arrivals()` after each piece.
+- [x] Reproduce with Chrome. Open a clean local fixture page through `withIsolatedChrome` and the harness's open call 200 times at idle, then 200 times under a CPU load that keeps the machine at a load average of at least 2 times its core count (a generator on the spike branch). Count the runs that throw the `named no destination` error. Record Chrome's version, the load average per run and the machine.
+- [x] Find which Chrome connections stay without a request: record for each failing run the time between a connection's arrival and its request, from a log line added to a copy of the sinkhole on the spike branch. Check whether Chrome's preconnect or spare sockets explain them.
+- [x] Decide whether the entry at arrival is a fault or a deliberate choice. The comment in `sinkhole.ts` says it keeps "a connection that never names a destination" from being lost. Test that case: a connection that opens and never sends must still fail the check at the end of the session, but need not fail it while the handshake may still finish.
+- [x] Spike a fix on the branch and run the 200-run load test again: count a connection as refused only after it has named a bad destination, or has stayed silent past a grace period measured in step 3, and keep the final check at session end strict. Record the failure count and what a silent connection now reports.
+- [x] State what the counter should do and give the size of the follow-up change.
 
 ## Edge cases (must be covered)
 
@@ -108,10 +108,21 @@ make check-docs
 
 ## Definition of done
 
-- [ ] Claimed: first commit moved this file `ready/` -> `ongoing/`
-- [ ] Follows the applicable guidelines
-- [ ] Both review rounds run (first on Opus, second independent, also Opus); findings and fixes in commit messages
-- [ ] `/write-readable-code` not run if no code reaches `main`
-- [ ] Prose drafted with `/writing` and reviewed with `/writing-review`
-- [ ] `make check-docs` green
-- [ ] Moved `ongoing/` -> `done/` in the last work commit; plan updated; Implementation Record added
+- [x] Claimed: first commit moved this file `ready/` -> `ongoing/`
+- [x] Follows the applicable guidelines
+- [x] Both review rounds run (first on Opus, second independent, also Opus); findings and fixes in commit messages
+- [x] `/write-readable-code` not run: no code reached `main`
+- [x] Prose drafted with `/writing` and reviewed with `/writing-review`
+- [x] `make check-docs` green (and the code checks the routine sets for a docs-only branch)
+- [x] Moved `ongoing/` -> `done/` in the last work commit; plan updated; Implementation Record added
+
+## Implementation Record (2026-12-06)
+
+- **Built:** throwaway code on branch `spike/e14-sinkhole-handshake-race` (commit `57c0411`, pushed, never merged); [results](../../research/capture-engine/sinkhole-handshake-race.md).
+- **Verdict:** partly. Raw sockets list a connection from arrival until its request is parsed, at every delay. Chrome opens three connections per page and the third carries no request, so the quiet check cannot wait for it. Across 1,120 natural runs on a three-resource page (loads of 6 to 376 on 8 cores, serial and up to 12 loops in parallel, with event-loop stalls), none failed. Holding each handshake back made a clean page fail with the CI message: `openChromeSession` failed 2 of 15 at 1.2 s and 15 of 15 at 2.5 s, `openLivePage` 15 of 15 at 4 s. A grace period with a strict end check failed 20 of 20 at 2.5 s. A wait of up to 5 s before each check, and before the browser is killed, passed at 2.5 s (0 of 20) and 4 s (0 of 15), and still listed a silent connection.
+- **Recommended, awaiting the owner:** make the sinkhole's check wait for silent open connections, up to a bound; [B10f](../ready/B10f-sinkhole-waits-for-silent-connections.md) is written and not claimed. The failure only ever errs toward a false failure.
+- **Deviations:** the idle control was never idle (load 5.7 at its quietest); the load generator was written and not used, as other sessions kept the load above 16; no workflow ran on the spike branch for the CI image (it spends Actions minutes). The todo's first fix, a grace period, was tested and does not work.
+- **Not tested:** natural reproduction (the CI failures are explained by the mechanism, not reproduced; no CI log has timings), the CI image, other pages, frames and WebSockets, other Chrome versions, Linux, Firefox and WebKit, and delays that hit only the third connection.
+- **CI note:** this branch is docs only. Per the owner's instruction for this run, no `make ci` was queued, because the machine was loaded above 100 with other runs; `pnpm run check-code`, `make check-docs` and GitHub's checks were the gate.
+- **Reviews:** `/write-readable-code` not run, as no code reached `main`. See the pull request for the two Opus reviews and the `writing-review` status.
+- **Still open:** the owner's decision on B10f and on its bound of 5 s.
