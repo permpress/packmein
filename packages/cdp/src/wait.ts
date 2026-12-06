@@ -104,6 +104,7 @@ function timer(clock: Clock, ms: number) {
   const wait = Number.isFinite(ms) ? Math.max(0, ms) : 0
   const stopper = new AbortController()
   const fired = new Promise<'timeout'>((resolve) => {
+    // `Clock.sleep` never rejects, so there is nothing to catch.
     void clock.sleep(wait, stopper.signal).then(() => {
       if (!stopper.signal.aborted) resolve('timeout')
     })
@@ -165,30 +166,30 @@ export async function waitForPage(
       load.cancel()
     }
     for (;;) {
-      const outcome = await waitForQuiet(waits, limits, clock, aborted)
-      if (outcome !== 'navigated') return outcome === 'quiet' ? 'settled' : 'settle-timeout'
+      const next = await waitForQuiet(waits, limits, clock, aborted)
+      if (next !== 'restart') return next
     }
   } finally {
     release()
   }
 }
 
-/** One try at a quiet network: it ends in quiet, in a timeout, or in a navigation that voids it. */
+/** One try at a quiet network: it ends settled, at its limit, or in a navigation that voids it ('restart'). */
 async function waitForQuiet(
   waits: PageWaits,
   limits: WaitLimits,
   clock: Clock,
   aborted: Promise<never>,
-): Promise<'quiet' | 'timeout' | 'navigated'> {
+): Promise<'settled' | 'settle-timeout' | 'restart'> {
   const stopQuiet = new AbortController()
   const budget = Math.min(limits.settleMs, limits.deadlineAt - clock.now())
   const limit = timer(clock, budget)
   const moved = whenNavigated(waits, waits.navigationCount())
   try {
     return await Promise.race([
-      waits.quiet(stopQuiet.signal).then(() => 'quiet' as const),
-      limit.fired,
-      moved.navigated,
+      waits.quiet(stopQuiet.signal).then(() => 'settled' as const),
+      limit.fired.then(() => 'settle-timeout' as const),
+      moved.navigated.then(() => 'restart' as const),
       aborted,
     ])
   } finally {

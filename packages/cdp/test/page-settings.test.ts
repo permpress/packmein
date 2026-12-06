@@ -30,7 +30,7 @@ function recordingSession() {
   return { session, sent }
 }
 
-test('the user agent keeps Chrome own string and adds the packmein token', async () => {
+test("the user agent keeps Chrome's own string and adds the packmein token", async () => {
   const settings = await resolvePageSettings(browser(), { version: '1.2.3' })
   assert.equal(
     settings.userAgent,

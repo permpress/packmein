@@ -152,7 +152,7 @@ function documentOf(table: RequestTable, loaderId: string | undefined): RequestR
     .find((record) => record.requestId === loaderId && record.resourceType === 'Document')
 }
 
-function requirePage(record: RequestRecord | undefined): RequestRecord {
+function assertHtmlDocumentLoaded(record: RequestRecord | undefined): RequestRecord {
   if (record === undefined) {
     throw new PackmeinError('NAVIGATION', 'Chrome made no request for the document')
   }
@@ -186,7 +186,7 @@ async function currentUrl(session: CdpSession, signal: AbortSignal | undefined):
   return typeof url === 'string' ? url : ''
 }
 
-function requireDocument(url: string): void {
+function assertFinalUrlIsWebPage(url: string): void {
   if (url.startsWith(CHROME_ERROR_SCHEME)) {
     throw new PackmeinError('NAVIGATION', 'Chrome ended on its error page')
   }
@@ -195,8 +195,8 @@ function requireDocument(url: string): void {
   }
 }
 
-/** Starts the navigation and answers the committed document's frame, or fails with a named error. */
-async function commit(
+/** Starts the navigation and returns the loader id of the document it commits, or throws a named error. */
+async function startNavigation(
   { page }: CaptureTab,
   address: string,
   budgetMs: number,
@@ -270,29 +270,34 @@ export async function navigate(
   const loadUntil = Math.min(navigationStart + loadMs, deadlineAt)
   const { client, context, page, table } = capture
   // Commands before the navigation obey the abort signal and the capture's deadline too.
-  const early = {
+  const setupCommandOptions = {
     signal: options.signal,
     timeoutMs: Math.max(1, Math.ceil(deadlineAt - navigationStart)) + COMMAND_SLACK_MS,
   }
 
-  await denyDownloads(client, context, early)
-  await page.session.send('Page.enable', undefined, early)
-  await page.session.send('Page.setLifecycleEventsEnabled', { enabled: true }, early)
+  await denyDownloads(client, context, setupCommandOptions)
+  await page.session.send('Page.enable', undefined, setupCommandOptions)
+  await page.session.send('Page.setLifecycleEventsEnabled', { enabled: true }, setupCommandOptions)
   const watching = watchPage(page.session)
   try {
-    const { loaderId } = await commit(capture, address, loadUntil - clock.now(), options.signal)
+    const { loaderId } = await startNavigation(
+      capture,
+      address,
+      loadUntil - clock.now(),
+      options.signal,
+    )
     watching.setInitialLoader(loaderId)
     // The document's request is in the table now, which `whenQuiet` needs: asked before the first
     // request, it reads a silent table as a quiet page.
-    requirePage(documentOf(table, loaderId))
+    assertHtmlDocumentLoaded(documentOf(table, loaderId))
     const stopReason = await waitForPage(
       { ...watching, quiet: (signal) => table.whenQuiet(QUIET_MS, signal) },
       { loadUntil, settleMs, deadlineAt },
       { signal: options.signal },
     )
-    const document = requirePage(documentOf(table, watching.currentLoader()))
+    const document = assertHtmlDocumentLoaded(documentOf(table, watching.currentLoader()))
     const finalUrl = await currentUrl(page.session, options.signal)
-    requireDocument(finalUrl)
+    assertFinalUrlIsWebPage(finalUrl)
     return {
       finalUrl,
       status: document.status ?? 0,

@@ -65,9 +65,6 @@ function checkedViewport(viewport: Viewport | undefined): PageSettings['viewport
  * packmein is asking. Capture does not pretend to be a person's browser (plan 5.6).
  */
 async function identify(client: CdpClient, version: string): Promise<string> {
-  if (typeof version !== 'string' || !/^[0-9A-Za-z][0-9A-Za-z.+-]{0,63}$/.test(version)) {
-    throw new PackmeinError('INVALID_INPUT', 'the packmein version is not a plain version string')
-  }
   const answer = await client.send<{ userAgent?: unknown }>('Browser.getVersion')
   const chrome = answer?.userAgent
   if (typeof chrome !== 'string' || chrome === '') {
@@ -85,6 +82,14 @@ function checkedJavascript(javascript: unknown): boolean {
   return javascript
 }
 
+/** The version goes into a header, so it must be plain text. */
+function checkedVersion(version: unknown): string {
+  if (typeof version !== 'string' || !/^[0-9A-Za-z][0-9A-Za-z.+-]{0,63}$/.test(version)) {
+    throw new PackmeinError('INVALID_INPUT', 'the packmein version is not a plain version string')
+  }
+  return version
+}
+
 /** Checks the options and reads Chrome's user agent once for the whole capture. */
 export async function resolvePageSettings(
   client: CdpClient,
@@ -93,7 +98,7 @@ export async function resolvePageSettings(
   return {
     javascript: checkedJavascript(options.javascript),
     viewport: checkedViewport(options.viewport),
-    userAgent: await identify(client, options.version),
+    userAgent: await identify(client, checkedVersion(options.version)),
   }
 }
 

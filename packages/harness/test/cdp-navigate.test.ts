@@ -374,21 +374,25 @@ test(
   },
 )
 
-test('a name that does not resolve is NAVIGATION with Chrome own text', BROWSER_TEST, async () => {
-  await withSite(
-    () => ({}),
-    async (client) => {
-      const tab = await openTab(client)
-      // The sealed Chrome reaches the network only through a proxy that refuses, so Chrome's text is
-      // the proxy's failure, not ERR_NAME_NOT_RESOLVED; the mapping is the same.
-      await assert.rejects(navigate(tab, 'http://no-such-host.invalid/'), {
-        code: 'NAVIGATION',
-        message: /net::ERR_[A-Z_]+/,
-      })
-      await closeTab(tab)
-    },
-  )
-})
+test(
+  "a name that does not resolve is NAVIGATION with Chrome's own text",
+  BROWSER_TEST,
+  async () => {
+    await withSite(
+      () => ({}),
+      async (client) => {
+        const tab = await openTab(client)
+        // The sealed Chrome reaches the network only through a proxy that refuses, so Chrome's text is
+        // the proxy's failure, not ERR_NAME_NOT_RESOLVED; the mapping is the same.
+        await assert.rejects(navigate(tab, 'http://no-such-host.invalid/'), {
+          code: 'NAVIGATION',
+          message: /net::ERR_[A-Z_]+/,
+        })
+        await closeTab(tab)
+      },
+    )
+  },
+)
 
 test(
   'a certificate that Chrome does not trust is NAVIGATION, and nothing bypasses it',
@@ -468,7 +472,7 @@ test('the viewport sets the width of the top page', BROWSER_TEST, async () => {
 })
 
 test(
-  'the user agent keeps Chrome own string and adds the packmein token, in the page and on the wire',
+  "the user agent keeps Chrome's own string and adds the packmein token, in the page and on the wire",
   BROWSER_TEST,
   async () => {
     await withSite(

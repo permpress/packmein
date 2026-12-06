@@ -50,7 +50,7 @@ export const LOSS_DROPS_CONTENT: Readonly<Record<LossCode, boolean>> = {
   // A repair keeps every text node in order. A retag that removes an `href` adds `reference-dropped`.
   'nesting-repaired': false,
   // The capture stopped waiting for the page to load or settle, so late content may be missing.
-  // Only a route adds it, after a timeout with a usable page.
+  // `navigate` in `@packmein/cdp` adds it when a wait ends at its limit with a usable page.
   'wait-timed-out': true,
 }
 
