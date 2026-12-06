@@ -5,7 +5,7 @@
 | Field | Value |
 |---|---|
 | ID | `B8b` |
-| Status | `ready` |
+| Status | `done` |
 | Plan | [packmein v1](../../plans/packmein-v1.md), section 9.2 (row 8, follow-up); decision D135 |
 | Depends on | B12a |
 | ADRs | None |
@@ -89,3 +89,26 @@ None.
 - [ ] Prose drafted with `/writing` and reviewed with `/writing-review`
 - [ ] `make check` and `make test` green
 - [ ] Moved `ongoing/` -> `done/` in the last work commit; plan updated; Implementation Record added
+
+## Implementation Record (2026-12-06)
+
+### What was built
+
+- The three tests now take `{ timeout: 30_000 }` as the options argument of `test(...)`: `a caller can raise limits.totalBytes above the default` (`pack-limits.test.ts`), `200 MiB in 800 pieces matches node:crypto` (`sha256.test.ts`) and the 800-chunk `limits.resourceBytes` test (`pack.test.ts`). Biome splits the long title line in `pack.test.ts` over three lines. No assertion or limit changed.
+
+### Which form, and the proof
+
+- The `node:test` options form works on both runners, so no second form was needed. Bun 1.4.4 maps `node:test` and honours the option.
+- A throwaway file (not committed) gave Bun three tests that sleep 6 s. With `{ timeout: 30_000 }` the test passed. With no option it failed at 5 s. With `{ timeout: 2_000 }` it failed at 2 s, so a hang still fails at the stated limit. Node has no default per-test timeout and passed the same file.
+- The other tests in the three files keep the default.
+
+### Checks
+
+- `pnpm run check-code` passes.
+- All three files pass under `node --test`. Under `bun test` the three tests were run on a machine with a load average of 400 to 570, so they timed out at the new 30 s limit (50 to 68 s of wall time). That shows the limit is honoured and is not a result for the change. Under that load a few 25 MiB tests of `pack-limits.test.ts` also passed 5 s. See the open question.
+- `make ci`: GitHub's `code` job (full `make ci` with Bun) is the gate; see the PR.
+- Prose was drafted with the `writing` skill and reviewed by the author only (a self-review).
+
+### Open
+
+- The grep for other slow core tests found 25 MiB cases in `pack-limits.test.ts` (around 1 to 2 s unloaded). They are not in D135's list, so they were left alone. If GitHub's Bun run times out on them, they need the same option.
