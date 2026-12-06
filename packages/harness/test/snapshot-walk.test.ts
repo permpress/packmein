@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 import type { WalkResult } from '@packmein/browser'
 import type { NodeOp, Report } from '@packmein/core'
-import { type ChromeSession, openChromeSession } from '../src/in-chrome.ts'
+import type { ChromeSession } from '../src/in-chrome.ts'
 import { BROWSER_TEST } from './offline-helpers.ts'
 import {
   type Attempt,
@@ -19,6 +19,7 @@ import {
   servePages,
   treeOfRecords,
 } from './snapshot-helpers.ts'
+import { FILE_SESSION_LIMIT_MS, openLimitedSession } from './step-limit.ts'
 
 const WORLD = 'packmein-walker'
 const HOOK = randomHookName()
@@ -34,7 +35,9 @@ before(async () => {
     'image.svg':
       '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="5" height="5"/></svg>',
   })
-  session = await openChromeSession({
+  session = await openLimitedSession({
+    // The file's one session outlasts the default minute when the machine is loaded.
+    timeLimitMs: FILE_SESSION_LIMIT_MS,
     url: pages.url('plain.html'),
     localOrigins: pages.server.origins,
     earlyScripts: [{ source: installScript('isolated-world', HOOK), worldName: WORLD }],
@@ -42,8 +45,12 @@ before(async () => {
   })
 }, BROWSER_TEST)
 after(async () => {
-  await session?.close()
-  await pages?.close()
+  // The page server must close even when the session's close fails, or its open port keeps the runner alive.
+  try {
+    await session?.close()
+  } finally {
+    await pages?.close()
+  }
 }, BROWSER_TEST)
 
 /** Builds `html` as the body of the page, walks it, and gives the result or the refusal. */
@@ -494,7 +501,7 @@ test(
   'a late capture that also drops content reports one getters-unverified and is partial',
   BROWSER_TEST,
   async () => {
-    const own = await openChromeSession({
+    const own = await openLimitedSession({
       url: pages.url('plain.html'),
       localOrigins: pages.server.origins,
     })
@@ -517,7 +524,7 @@ test(
 )
 
 test('a document with no doctype is recorded as quirks mode', BROWSER_TEST, async () => {
-  const own = await openChromeSession({
+  const own = await openLimitedSession({
     url: pages.url('quirks.html'),
     localOrigins: pages.server.origins,
     earlyScripts: [{ source: installScript('new-document', HOOK) }],
@@ -531,7 +538,7 @@ test('a document with no doctype is recorded as quirks mode', BROWSER_TEST, asyn
 })
 
 test('a document that is not text/html is refused', BROWSER_TEST, async () => {
-  const own = await openChromeSession({
+  const own = await openLimitedSession({
     url: pages.url('image.svg'),
     localOrigins: pages.server.origins,
     earlyScripts: [{ source: installScript('new-document', HOOK) }],
@@ -548,7 +555,7 @@ test(
   'a late walk adds one node and two mutation records to the page, as the README says',
   BROWSER_TEST,
   async () => {
-    const own = await openChromeSession({
+    const own = await openLimitedSession({
       url: pages.url('plain.html'),
       localOrigins: pages.server.origins,
     })
@@ -585,7 +592,7 @@ test(
   'a page cannot take over the walk through Object.prototype, options or its own globalThis',
   BROWSER_TEST,
   async () => {
-    const own = await openChromeSession({
+    const own = await openLimitedSession({
       url: pages.url('plain.html'),
       localOrigins: pages.server.origins,
       earlyScripts: [{ source: installScript('new-document', HOOK) }],
@@ -632,7 +639,7 @@ test(
   'a late getter that tells the truth once and lies after is caught on the read that is kept',
   BROWSER_TEST,
   async () => {
-    const own = await openChromeSession({
+    const own = await openLimitedSession({
       url: pages.url('plain.html'),
       localOrigins: pages.server.origins,
     })
@@ -659,7 +666,7 @@ test(
   'a late page that hides its open shadow roots from the page read is flagged, and so is a replaced createElement',
   BROWSER_TEST,
   async () => {
-    const own = await openChromeSession({
+    const own = await openLimitedSession({
       url: pages.url('plain.html'),
       localOrigins: pages.server.origins,
     })
