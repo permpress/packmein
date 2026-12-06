@@ -297,17 +297,18 @@ test(
     await withSite(
       () => ({
         '/first.html': html(
-          '<body><script>new Image().src = "/slow1.png"; setTimeout(() => location.replace("/second.html"), 1000)</script>',
+          '<body><script>new Image().src = "/slow1.png"; setTimeout(() => location.replace("/second.html"), 1300)</script>',
         ),
-        '/slow1.png': { type: 'image/png', delayMs: 600 },
+        '/slow1.png': { type: 'image/png', delayMs: 1_000 },
         '/second.html': html('<body>second<script>new Image().src = "/slow2.png"</script>'),
         '/slow2.png': { type: 'image/png', delayMs: 1_500 },
       }),
       async (client, site) => {
-        // Without a fresh settle window after the redirect, the limit would fall at about 2,500 ms,
-        // before the second page is quiet at about 3,000 ms.
+        // The first page loads at once and is quiet at about 1,550 ms; the redirect at 1,300 ms comes first.
+        // Without a fresh settle window the limit falls at about 2,900 ms, before the second page is
+        // quiet at about 3,400 ms. With one, it falls at about 4,100 ms.
         const { tab, result } = await capture(client, site, '/first.html', {
-          timeouts: { settleMs: 2_500 },
+          timeouts: { settleMs: 2_800 },
         })
         assert.equal(result.finalUrl, `${site.origins[0]}/second.html`)
         assert.equal(result.stopReason, 'settled')
@@ -497,7 +498,7 @@ test(
   BROWSER_TEST,
   async () => {
     await withSite(
-      () => ({ '/page.html': html('<body>static', SCRIPTED) }),
+      () => ({ '/page.html': html('<body>static<noscript>ns</noscript>', SCRIPTED) }),
       async (client, site) => {
         const off = await capture(client, site, '/page.html', {}, { javascript: false })
         assert.equal(off.result.stopReason, 'settled')
@@ -506,7 +507,7 @@ test(
         await new Promise((resolve) => setTimeout(resolve, 600))
         assert.equal(
           await readDocument(off.tab.page.session, await mainFrameId(off.tab)),
-          '|static',
+          '|staticns',
           'no script ran',
         )
         await closeTab(off.tab)
@@ -515,7 +516,7 @@ test(
         await new Promise((resolve) => setTimeout(resolve, 600))
         assert.equal(
           await readDocument(on.tab.page.session, await mainFrameId(on.tab)),
-          'load-ran|statictimer-text',
+          'load-ran|staticnstimer-text',
           'the control page does build itself',
         )
         await closeTab(on.tab)

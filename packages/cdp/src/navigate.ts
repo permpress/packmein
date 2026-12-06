@@ -22,6 +22,8 @@ const HTML_TYPES: ReadonlySet<string> = new Set(['text/html', 'application/xhtml
 const MAX_CHROME_TEXT = 200
 /** Lets the navigation's own deadline, not the client's default timeout, end a slow `Page.navigate`. */
 const COMMAND_SLACK_MS = 1_000
+/** A page that navigates or frames without end cannot grow what the watch remembers past this. */
+const MAX_TRACKED_LOADERS = 1_000
 const WAIT_TIMED_OUT = 'wait-timed-out'
 
 export interface CaptureTab {
@@ -43,7 +45,10 @@ export interface NavigateOptions {
 }
 
 export interface NavigationResult {
-  /** The address of the document that the page ended on, after redirects and client navigations. */
+  /**
+   * The address of the document that the page ended on, after redirects and client navigations.
+   * It is as Chrome has it, user name and token parameters included: clean it before recording it.
+   */
   finalUrl: string
   /** The status of that document's last response. */
   status: number
@@ -109,13 +114,14 @@ function watchPage(session: CdpSession) {
     if (method === 'Page.lifecycleEvent') {
       const { name, loaderId } = (params ?? {}) as { name?: unknown; loaderId?: unknown }
       if (name === 'load' && typeof loaderId === 'string') {
-        loadedLoaders.add(loaderId)
+        if (loadedLoaders.size < MAX_TRACKED_LOADERS) loadedLoaders.add(loaderId)
         if (isLoaded()) markLoaded()
       }
     } else if (method === 'Page.frameNavigated') {
       const frame = (params as { frame?: { parentId?: unknown; loaderId?: unknown } } | null)?.frame
       if (typeof frame?.loaderId !== 'string' || frame.parentId !== undefined) return
       if (loaders.includes(frame.loaderId)) return
+      if (loaders.length >= MAX_TRACKED_LOADERS) return
       loaders.push(frame.loaderId)
       if (isLoaded()) markLoaded()
       for (const listener of [...listeners]) listener()
@@ -218,6 +224,8 @@ async function startNavigation(
   } catch (error) {
     if (signal?.aborted) throw error
     if (limit.aborted) {
+      // The navigation goes on in Chrome unless it is stopped; a tab that is kept must not commit late.
+      await page.session.send('Page.stopLoading', undefined, { timeoutMs: 1_000 }).catch(() => {})
       throw new PackmeinError('TIMEOUT_NO_SNAPSHOT', 'no document arrived before the time limit')
     }
     // Chrome refuses some addresses with an error reply instead of an `errorText`.
@@ -270,14 +278,19 @@ export async function navigate(
   const loadUntil = Math.min(navigationStart + loadMs, deadlineAt)
   const { client, context, page, table } = capture
   // Commands before the navigation obey the abort signal and the capture's deadline too.
-  const setupCommandOptions = {
+  // Each gets only what is left, so that three slow commands cannot spend the budget three times.
+  const setupCommandOptions = () => ({
     signal: options.signal,
-    timeoutMs: Math.max(1, Math.ceil(deadlineAt - navigationStart)) + COMMAND_SLACK_MS,
-  }
+    timeoutMs: Math.max(1, Math.ceil(deadlineAt - clock.now())) + COMMAND_SLACK_MS,
+  })
 
-  await denyDownloads(client, context, setupCommandOptions)
-  await page.session.send('Page.enable', undefined, setupCommandOptions)
-  await page.session.send('Page.setLifecycleEventsEnabled', { enabled: true }, setupCommandOptions)
+  await denyDownloads(client, context, setupCommandOptions())
+  await page.session.send('Page.enable', undefined, setupCommandOptions())
+  await page.session.send(
+    'Page.setLifecycleEventsEnabled',
+    { enabled: true },
+    setupCommandOptions(),
+  )
   const watching = watchPage(page.session)
   try {
     const { loaderId } = await startNavigation(
@@ -295,7 +308,10 @@ export async function navigate(
       { loadUntil, settleMs, deadlineAt },
       { signal: options.signal },
     )
-    const document = assertHtmlDocumentLoaded(documentOf(table, watching.currentLoader()))
+    // A document that the table has no request for (a full table) falls back to the first one.
+    const document = assertHtmlDocumentLoaded(
+      documentOf(table, watching.currentLoader()) ?? documentOf(table, loaderId),
+    )
     const finalUrl = await currentUrl(page.session, options.signal)
     assertFinalUrlIsWebPage(finalUrl)
     return {
