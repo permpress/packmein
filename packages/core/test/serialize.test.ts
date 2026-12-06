@@ -281,10 +281,13 @@ test('a handle in src or href is still a dropped reference', () => {
   assert.deepEqual(lossCodes(result), ['reference-dropped'])
 })
 
-test('a handle in an upper-case presentation name is a malformed name and goes as content', () => {
-  const result = serializePage([h('ruby', { FILL: { resource: 'r1' } }, 'x')], {
-    context: handleContext(),
-  })
+test('a handle in a malformed presentation name goes as content', () => {
+  const result = serializePage(
+    [h('ruby', { FILL: { resource: 'r1' }, 'fill ': { resource: 'r1' } }, 'x')],
+    {
+      context: handleContext(),
+    },
+  )
   assert.deepEqual(lossCodes(result), ['attribute-dropped'])
 })
 

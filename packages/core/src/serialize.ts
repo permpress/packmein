@@ -321,9 +321,9 @@ function keptAttributeValue(
     writer.log.note('style-dropped', 'style attribute')
     return undefined
   }
-  // Before any token claim below: a dropped attribute must not take one. A handle holds no
-  // text to read, so the name alone decides: a handle here is a loading reference (D86).
   if (typeof value !== 'string') {
+    // A handle holds no text to scan, so the name alone decides. Checked before the address is
+    // claimed, so a dropped handle takes no token.
     if (isPresentationAttribute(name)) {
       writer.log.note('attribute-dropped-by-policy', name)
       return undefined
@@ -332,6 +332,7 @@ function keptAttributeValue(
   }
 
   const text = cleanText(value)
+  // Before any token claim below: a dropped attribute must not take one.
   if (isPresentationAttribute(name) && needsCssReading(text)) {
     writer.log.note('attribute-dropped-by-policy', name)
     return undefined
