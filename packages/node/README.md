@@ -1,6 +1,6 @@
 # @packmein/node
 
-`@packmein/node` finds an installed Chromium browser, starts it headless in a new temporary profile, and hands back a `CdpConnection` over the browser's pipes. As of December 2026 it is private and unpublished, and anything here may change. It downloads no browser.
+`@packmein/node` finds an installed Chromium browser, starts it headless in a new temporary profile, and hands back a `CdpConnection` over the browser's pipes. It can also connect to a Chrome that someone else started, over a WebSocket. As of December 2026 it is private and unpublished, and anything here may change. It downloads no browser.
 
 ```ts
 import { CdpClient } from '@packmein/cdp'
@@ -37,3 +37,31 @@ A Chrome that runs as root on Linux cannot start its sandbox. `launchChrome` doe
 ## The pipe
 
 `pipeConnection(browser, { maxMessageBytes })` frames messages with a NUL byte over descriptors 3 and 4. It counts the bytes of each message as the chunks arrive. Past `maxMessageBytes` (96 MiB by default) it drops the pieces and closes with a `PipeCloseError` whose `reason` is `message-too-large`, before the message is joined into text. The client's `maxMessageChars` stays as a second check. Other close reasons are `browser-exited` and `spawn-failed`.
+
+## A Chrome that someone else started
+
+`connectEndpoint(url, { connectMs?, maxMessageBytes?, cookies? })` connects to the WebSocket address of a running Chrome, for example the `webSocketDebuggerUrl` in the answer of `http://127.0.0.1:9222/json/version`, or the `DevToolsActivePort` file of a Chrome started with `--remote-debugging-port`. It returns the same `{ connection, version, close }` as `launchChrome`. The connection uses the runtime's built-in `WebSocket`, so no package is added.
+
+```ts
+const { connection, version, close } = await connectEndpoint('ws://127.0.0.1:9222/devtools/browser/<id>')
+const client = new CdpClient(connection)
+const context = await createContext(client)
+try {
+  // capture in the context
+} finally {
+  await context.dispose()
+  await close()
+}
+```
+
+- Only `wss:` addresses and `ws:` addresses on this machine (`localhost`, `127.x.x.x`, `[::1]`) are accepted. Cookie values and the control of a browser must not cross a network in clear text. Any other address is `INVALID_INPUT`, as is an address with a user name or a password, an `http:` address, and one with no path. Errors name the scheme, host and port only, never the path or query, which may hold a token.
+- A refused connection, a server that is not Chrome, a Chrome older than `MIN_CHROME_MAJOR`, and a browser that stays silent for `connectMs` (10,000 by default, covering the connection and `Browser.getVersion`) are `NO_BROWSER`.
+- `close()` closes the socket and nothing else. It never sends `Browser.close`, and it does not remove the context: the caller disposes it first, and a connection that ends takes its `disposeOnDetach` contexts with it.
+- `cookies: 'off'` and `cookies: { profile }` are `UNSUPPORTED_OPTION` (`unsupportedForEndpoint` names them). A cookie file and `isolated` work. Whether `allowPrivateNetwork: false` can be honoured on a supplied Chrome is decided elsewhere (D36): it needs a proxy that the browser can reach.
+- A context isolates cookies and storage. It does not isolate CPU, memory, or the other tabs on that Chrome, and a capture can slow or disturb them.
+
+### Message limit
+
+`websocketConnection(socket, { maxMessageBytes })` counts the bytes of each text frame (96 MiB by default) before it passes the text on. A frame over the limit closes the socket with the text `message-too-large`, and its text is neither delivered nor kept in an error. A binary frame closes it too. Close reasons are on `WebSocketCloseError.reason`: `message-too-large`, `binary-frame`, `listener-failed`, `connection-lost` and `closed-by-browser`.
+
+The runtime builds a frame before the adapter sees it, so the adapter cannot stop one early. Node's `WebSocket` took a 127 MiB message and dropped the connection at 129 MiB (E3). Bun took a 40 MiB message whole in the unit test; its own limit is not measured. A drop without a close frame is code 1006, and `connection-lost` says that a message may have been too large. The chunks of 8 MiB or less that the byte retrieval uses stay far below either limit.
