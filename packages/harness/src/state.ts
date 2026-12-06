@@ -184,6 +184,10 @@ export async function readSavedState(
 ): Promise<PageState> {
   const file = resolve(path)
   if (!(await stat(file)).isFile()) throw new Error(`${path} is not a regular file`)
-  const { page } = await watchIsolated(pathToFileURL(file).href, { tempRoot, readPixels: true })
+  const { page } = await watchIsolated(pathToFileURL(file).href, {
+    tempRoot,
+    readPixels: true,
+    waitsForSilentConnections: false,
+  })
   return stateOfPage(page)
 }
