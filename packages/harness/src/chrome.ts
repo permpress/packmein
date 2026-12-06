@@ -217,7 +217,7 @@ async function launch(
   profile: string,
   proxyPort: number,
   isolateSandboxedIframes: boolean,
-  extraPreferences: object,
+  extraPreferences: Readonly<Record<string, unknown>>,
 ): Promise<ChildProcess> {
   const path = CHROME_PATHS.find((candidate) => existsSync(candidate))
   if (!path) throw new Error(`Google Chrome is not installed at ${CHROME_PATHS.join(' or ')}`)
@@ -279,8 +279,8 @@ export interface IsolatedChromeOptions {
    * own. Off by default: one session then sees what such a frame requests.
    */
   isolateSandboxedIframes?: boolean | undefined
-  /** Keys written into the profile's `Default/Preferences` after the harness's own, which they replace. */
-  preferences?: object | undefined
+  /** Top-level keys written into the profile's `Default/Preferences`; one that the harness also sets replaces it, subtree and all. */
+  preferences?: Readonly<Record<string, unknown>> | undefined
 }
 
 /**

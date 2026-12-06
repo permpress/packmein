@@ -19,7 +19,7 @@ const STORAGE_DISABLED_DETAIL =
 // Chrome's own content setting for cookies (2 is "block"), written as the profile preference that
 // the settings page writes. Nothing else stopped a cookie from being sent and stored in Chrome 158:
 // `Emulation.setDocumentCookieDisabled`, `Network.setCookieControls`, empty `Cookie` headers, `Fetch`
-// interception and storage-access denial all failed (E3, "Cookies off needs a launch preference").
+// interception and storage-access denial all failed (docs/research/capture-engine/byte-retrieval.md, "Cookies off needs a launch preference").
 // The settings page itself is private and may change, so do not retry those, and rely on the check
 // after the load (`requireNoStoredCookies`) to catch a Chrome that ignores this key.
 const COOKIES_OFF_PREFERENCES = {

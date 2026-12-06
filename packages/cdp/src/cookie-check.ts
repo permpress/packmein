@@ -1,6 +1,7 @@
 import { type CdpClient, CdpError } from './client.ts'
 import type { CaptureContext } from './context.ts'
 
+// A domain comes from the page, and an error message should stay short.
 const MAX_DOMAINS_NAMED = 5
 const MAX_DOMAIN_LENGTH = 100
 
@@ -55,6 +56,6 @@ export async function requireNoStoredCookies(
   const more = domains.length > named.length ? ` and ${domains.length - named.length} more` : ''
   throw new CdpError(
     'cookies-stored',
-    `cookies are off, yet Chrome stored ${cookies.length} (domains: ${named.join(', ')}${more}); this Chrome ignored the setting, so the cookies option cannot be kept`,
+    `cookies are off, yet Chrome stored ${cookies.length} (domains: ${named.join(', ')}${more}); this Chrome ignored the setting, so cookies: 'off' cannot be honored with this Chrome`,
   )
 }

@@ -39,13 +39,15 @@ test('anything else is INVALID_INPUT', () => {
   }
 })
 
-test("the type allows one value, so 'off' cannot be combined with a profile", () => {
-  assert.throws(() => {
+test('a combined value or a list is a type error and is refused when it runs', () => {
+  assert.throws(
     // @ts-expect-error cookies takes one value
-    cookiePolicy({ profile: '/p', off: true })
-  })
-  assert.throws(() => {
+    () => cookiePolicy({ profile: '/p', off: true }),
+    { code: 'UNSUPPORTED_OPTION' },
+  )
+  assert.throws(
     // @ts-expect-error a list of values is not a value
-    cookiePolicy(['off', { profile: '/p' }])
-  })
+    () => cookiePolicy(['off', { profile: '/p' }]),
+    { code: 'INVALID_INPUT' },
+  )
 })

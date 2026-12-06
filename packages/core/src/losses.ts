@@ -56,7 +56,7 @@ export const LOSS_DROPS_CONTENT: Readonly<Record<LossCode, boolean>> = {
   // `navigate` in `@packmein/cdp` adds it when a wait ends at its limit with a usable page.
   'wait-timed-out': true,
   // Cookies off also turns off page storage, the Cache API and service workers. The page may have
-  // rendered differently, and that is the option's stated cost, so it only informs (D27).
+  // rendered differently, and that is the option's stated cost, so it only informs.
   'storage-disabled': false,
 }
 

@@ -87,8 +87,8 @@ export interface LaunchChromeOptions {
   /**
    * `'off'` starts Chrome with a profile that blocks every cookie, so none is sent or stored; page
    * storage and service workers stop working too. `'isolated'` (the default) changes nothing at
-   * launch, because each capture's own context keeps its cookies in memory. Anything else is
-   * `UNSUPPORTED_OPTION`. `cookiePolicy` tells the capture what to check and report.
+   * launch, because each capture's own context keeps its cookies in memory. `{ file }` and
+   * `{ profile }` are `UNSUPPORTED_OPTION`; any other value is `INVALID_INPUT`. `cookiePolicy` tells the capture what to check and report.
    */
   cookies?: CaptureOptions['cookies'] | undefined
 }
@@ -200,13 +200,13 @@ async function startBrowser(
   path: string,
   profile: string,
   noSandbox: boolean,
-  policy: CookiePolicy,
+  extraPreferences: CookiePolicy['preferences'],
 ): Promise<ChildProcess> {
   await mkdir(join(profile, 'Default'))
-  // Written before the spawn: a browser must never start without the preference that was promised.
+  // Top-level keys of the extra preferences replace the launcher's own; they are not merged. Written before the spawn: a browser must never start without the preference that was promised.
   await writeFile(
     join(profile, 'Default', 'Preferences'),
-    JSON.stringify({ ...PREFERENCES, ...policy.preferences }),
+    JSON.stringify({ ...PREFERENCES, ...extraPreferences }),
   )
   return spawn(path, switches(profile, noSandbox), {
     // A process group of its own, so that all of it can be killed at once.
@@ -310,7 +310,7 @@ export async function launchChrome(options: LaunchChromeOptions = {}): Promise<L
   let endGroup = groupEnder(undefined)
   let connection: PipeConnection | undefined
   try {
-    const browser = await startBrowser(path, profile, noSandbox, policy)
+    const browser = await startBrowser(path, profile, noSandbox, policy.preferences)
     endGroup = groupEnder(browser.pid)
     // A group is ended as soon as its leader is gone, before its id can be reused.
     browser.once('exit', () => void endGroup().catch(() => {}))

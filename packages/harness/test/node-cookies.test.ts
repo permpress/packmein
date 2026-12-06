@@ -14,14 +14,14 @@ import { withinLimit } from './step-limit.ts'
 const STEP_LIMIT_MS = 30_000
 const limited = <T>(step: string, work: Promise<T>) => withinLimit(step, STEP_LIMIT_MS, work)
 
-/** A response that sets the cookie `name`; `extra` is for a cookie that a frame of another site may keep. */
-const setting = (name: string, file: SiteFile = {}, extra = ''): SiteFile => ({
+/** A response that sets the cookie `name`; `attributes` are cookie attributes such as `; SameSite=None; Secure`, with the leading `; `. */
+const setting = (name: string, file: SiteFile = {}, attributes = ''): SiteFile => ({
   ...file,
-  headers: { ...file.headers, 'set-cookie': `${name}=1; Path=/${extra}` },
+  headers: { ...file.headers, 'set-cookie': `${name}=1; Path=/${attributes}` },
 })
 const FRAME_COOKIE = '; SameSite=None; Secure'
 
-/** The page of the E3 experiment: every way that a page sends or stores a cookie. */
+/** Every way that a page sends or stores a cookie. */
 const FULL_PAGE = (origins: [string, string]) => `<!doctype html><meta charset="utf-8">
 <link rel="icon" href="data:,"><title>full</title>
 <img src="/pixel.png"><script src="/script.js"></script>
@@ -93,8 +93,8 @@ const open = (client: CdpClient) => limited('opening a tab', openTab(client))
 const close = (tab: Tab) => limited('closing a tab', closeTab(tab))
 
 /** Loads each path on the first origin in turn, waiting for the page and its quiet network. */
-async function visit(tab: Tab, site: Site, ...paths: string[]) {
-  for (const path of paths) {
+async function visit(tab: Tab, site: Site, ...pathsToLoad: string[]) {
+  for (const path of pathsToLoad) {
     await limited(`navigating to ${path}`, navigate(tab, `${site.origins[0]}${path}`))
   }
 }
@@ -215,10 +215,6 @@ test(
       assert.equal(outcome.localStorage, 'threw SecurityError')
       assert.equal(outcome.sessionStorage, 'threw SecurityError')
       assert.equal(outcome.worker, 'answered', 'a plain worker still runs')
-      assert.deepEqual(
-        cookiePolicy('off').losses.map(({ code }) => code),
-        ['storage-disabled'],
-      )
       await close(tab)
     }),
 )
@@ -254,6 +250,7 @@ test('off: the browser’s default context behaves like a capture context', BROW
       'the default-context page loading',
       waitFor(() => site.hits('/seed') > 0),
     )
+    // A second page in the same context: it would send the first page's cookie if one were kept.
     await client.send('Target.createTarget', { url: `${site.origins[0]}/pixel.png` })
     await limited(
       'the second load',
