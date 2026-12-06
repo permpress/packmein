@@ -14,6 +14,8 @@
 | Size | L (about 600 changed lines with tests, the page list excluded; see the risks) |
 | PR | — |
 
+> **C8a result (2026-12-05), recommended, awaiting owner:** the live reference browser's proxy shape is confirmed by the [C8a result](../../research/capture-engine/egress-policy.md): Chrome sends every destination as a name, a single lookup with connect-to-the-checked-address was not rebound in the spike's stub setup, and the block list must judge mapped, NAT64 and 6to4 forms. The research did not test the port allow-list or real public pages. Import the address table from C8b once it exists.
+
 ## Goal
 
 Add a runner to `packages/harness` that loads at least 100 public pages live and captures each three times with a capture route. It scores every saved file against its live page with the measures of [B5c](../done/B5c-text-scores.md) to [B7](../done/B7-state-and-cost-measures.md), and writes only addresses and scores. It is the "Real pages" column of plan section 7.2.

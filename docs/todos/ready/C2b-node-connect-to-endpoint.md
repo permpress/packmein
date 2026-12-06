@@ -12,6 +12,8 @@
 | Size | S (planned 150 lines with tests) |
 | PR | — |
 
+> **C8a result (2026-12-05), recommended, awaiting owner:** a per-context proxy set with `Target.createBrowserContext({ proxyServer, proxyBypassList })` worked on a Chrome that the spike did not set a proxy flag on, for every case but WebRTC UDP, with the harness's other flags set and plain `http:` only; a Chrome without those flags was not tested. It needs a proxy that the supplied Chrome can reach, and a WebRTC fix the caller controls. Without a reachable proxy the endpoint route should say `UNSUPPORTED_OPTION` for `allowPrivateNetwork: false`. See the [C8a result](../../research/capture-engine/egress-policy.md).
+
 ## Goal
 
 Support `--endpoint ws://...`: the capture drives a Chrome that the caller already runs, in a new isolated context, and leaves that Chrome running. Browser Run will take the same shape later.

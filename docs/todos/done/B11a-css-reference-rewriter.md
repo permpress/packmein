@@ -1,5 +1,7 @@
 # B11a: Rewrite the references in a piece of CSS, by token
 
+> **Note, 2026-12-05:** the walker will pass this function CSSOM `cssText`, which keeps relative addresses as written and respells values (`rgb(238, 51, 51)`, longhands), so `baseUrl` is always set for sheets read from a page; nothing here changes. ([E11 results](../../research/capture-engine/css-source.md); recommended, awaiting owner)
+
 | Field | Value |
 |---|---|
 | ID | `B11a` |

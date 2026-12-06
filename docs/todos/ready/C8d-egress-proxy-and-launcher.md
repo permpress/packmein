@@ -14,6 +14,8 @@
 
 > The design below is **proposed** and is written before C8a has a result. C8a may change it. When C8a is done, update this todo's design section first, then build. If C8a recommends a different mechanism, change the title and the Target files in the claiming commit.
 
+> **C8a result (2026-12-05), recommended, awaiting owner:** build design P as proposed. [C8a result](../../research/capture-engine/egress-policy.md): with the launcher flags and the WebRTC preference (`disable_non_proxied_udp`) none of 42 network cases reached a private stand-in. Do not use `Fetch` interception as the enforcing line. a refused tunnel gives `net::ERR_SOCKS_CONNECTION_FAILED` (reply codes 2 and 4 alike; a document load may also report `ERR_ABORTED`), up to six refusals were logged for one case, and raises no event for WebSocket, TURN over TCP or `Network.loadNetworkResource`, so `blockedFrom` must map `BLOCKED_ADDRESS` from the navigation error plus the proxy's refusal log, not from `loadingFailed` text, and must match the proxy's own refusal log (name, port, time). The driver must also refuse non-http(s) start addresses: `Page.navigate` loaded `chrome://` and `file:` in every design. Chrome rejects SOCKS5 credentials (`ERR_NO_SUPPORTED_PROXIES`); an HTTP proxy with Basic auth works if a CDP session answers the 407 once, and, of the options tested, only that closes the proxy to other local processes. A supplied endpoint: a per-context proxy (`Target.createBrowserContext` with `proxyServer`) covered everything but WebRTC UDP; whether to allow it, and with what WebRTC fix, is the owner's decision.
+
 ## Goal
 
 Make the plan's network rule true for a Chrome that packmein starts. Every request, from every frame, worker and socket, passes the policy of [C8b](C8b-egress-proxy.md), also after redirects and name re-resolution. `allowPrivateNetwork: true` turns the blocking off. A refused top-level navigation is the error `BLOCKED_ADDRESS`. This todo is the proxy, the launcher flags and the error mapping.
@@ -21,7 +23,7 @@ Make the plan's network rule true for a Chrome that packmein starts. Every reque
 ## Context
 
 - Plan section 5.6: "Server network access: every request from Chrome or the packer, including frames and sockets, passes a policy that blocks private and local addresses, also after redirects and name re-resolution." Section 5.4: `BLOCKED_ADDRESS`. Section 5.3: `allowPrivateNetwork?: boolean // false`. Section 5.6, Conduct: no impersonation; honour robots for automated capture (the runner of H1 does this outside the route).
-- [C8a](C8a-egress-policy-research.md): the experiment that picks the mechanism and lists residual cases. This todo builds what it recommends. [C8b](C8b-egress-proxy.md) holds the address table and the resolver.
+- [C8a](../done/C8a-egress-policy-research.md): the experiment that picks the mechanism and lists residual cases. This todo builds what it recommends. [C8b](C8b-egress-proxy.md) holds the address table and the resolver.
 - `packages/harness/src/sinkhole.ts`: parses SOCKS5 requests that carry names. `packages/harness/src/chrome.ts`: `--proxy-server`, `--proxy-bypass-list=<-loopback>`, `--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1`, `--disable-quic`, and the WebRTC preference. They show the flags that keep Chrome from resolving or sending anything itself.
 - [H1](H1-real-page-runner.md) proposes its own `public-proxy.ts` with an `isPublicAddress` and a list of ranges. Two address tables would drift. 
 
