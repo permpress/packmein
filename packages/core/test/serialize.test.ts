@@ -183,7 +183,7 @@ for (const name of PRESENTATION_NAMES) {
   })
 }
 
-test('a url( in any letter case or with CSS escapes goes', () => {
+test('a loading function, CSS escapes, quotes and at-rules in the value go', () => {
   const values = [
     'image-set("http://e.invalid/a.png" 1x)',
     'src(x)',
@@ -251,7 +251,7 @@ test('a resource handle in a presentation attribute is a dropped reference', () 
   const context = contextFor(loadedResource('r1', 'image/png'))
   const result = serializePage([h('ruby', { fill: { resource: 'r1' } }, 'x')], { context })
   assert.ok(!result.html.includes('fill'))
-  assert.equal(lossCodes(result).includes('attribute-dropped-by-policy'), false)
+  assert.deepEqual(lossCodes(result), ['reference-dropped'])
 })
 
 test('an attribute in another namespace goes', () => {

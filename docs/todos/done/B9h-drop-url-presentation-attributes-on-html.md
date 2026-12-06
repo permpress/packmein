@@ -7,7 +7,7 @@
 | Plan | [packmein v1](../../plans/packmein-v1.md), sections 5.7 and 9.2 (follow-up to row 9); decisions D27, D32 and D45 |
 | Depends on | B9f |
 | ADRs | None |
-| Branch | `feat/b9h-drop-url-presentation-attributes` |
+| Branch | `feat/b9h-presentation-url` |
 | PR title | `feat(core): drop presentation attributes with a url() on HTML elements` |
 | Size | S (under 200 changed lines) |
 | PR | — |
@@ -39,7 +39,7 @@ Make the serializer drop a `fill`, `stroke`, `filter` or similar presentation at
 | `packages/core/test/serialize.test.ts` | the cases below |
 | `docs/plans/packmein-v1.md` | the table "Which code each place reports" gains a row; `docs/todos/done/B9f-hostile-generated-trees.md` gets a note that the excuse is gone |
 
-## Which loss, and why (proposal)
+## Which loss, and why (proposal; the rule was widened beyond `url(`, see the record)
 
 Report `attribute-dropped-by-policy`, with the attribute name in `detail`, and keep the file `complete`. The reason is D32's test: a browser ignores these attributes on an HTML element, so a reader of the page sees no difference, and the rule exists to keep the file passing the offline scan, which is a safety check. A new code adds nothing the existing one lacks. If a reviewer holds that dropping them is content, the existing `attribute-dropped` (`partial`) is the alternative; the owner decides then. Only a value without `url(` stays kept.
 
@@ -119,14 +119,14 @@ Plan section 5.7 and the "Which code each place reports" table; `packages/core/R
 
 ### Deviations and notes
 
-- **The rule is wider than D45's `url(`.** The first version dropped only `url(`, as D45 and the todo say. The 300-seed run then failed on seed 47: `filter="\"><script>1</script>"` on an `img` was kept and the scan reported CSS that cannot be read. The Opus review had predicted the class (`image-set(`, `src(`, `@import`, unterminated strings, `@charset`). The owner had said on 2026-12-06 to widen the rule if the fuzz found others, so `needsCssReading` replaced the `url(` test. It over-drops: any value with a quote, a backslash, `@`, `/` or a non-ASCII letter goes, though a browser ignores these attributes on an HTML element anyway. Plain values such as `red` and `blur(2px)` stay. The loss code is unchanged.
+- **The rule is wider than D45's `url(`.** The first version dropped only `url(`, as D45 and the todo say. The 300-seed run then failed on seed 47: `filter="\"><script>1</script>"` on an `img` was kept and the scan reported CSS that cannot be read. The Opus review had predicted the class (`image-set(`, `src(`, `@import`, unterminated strings, `@charset`). The owner had said on 2026-12-06 to widen the rule if the fuzz found others, so `needsCssReading` replaced the `url(` test. It over-drops: any value with a quote, a backslash, `@`, `/` or a non-ASCII character that is not white space goes, though a browser ignores these attributes on an HTML element anyway. Plain values such as `red` and `blur(2px)` stay. The loss code is unchanged.
 - `FILL` and `Fill` are not lowercased by the serializer; a name outside lowercase letters is dropped earlier as `attribute-dropped` (content), as before.
 - A comment or a NUL inside `url` (`u/**/rl(`, `u\0rl(`) is dropped too, because `/` and U+FFFD (what `cleanText` writes for NUL) are outside the plain set.
 
 ### Reviews
 
 - Readability review: a subagent with the skill and the diff, 8 findings; naming, a comment on the token order and a test assertion were fixed in a separate commit.
-- Round one, Opus: the offline scan flags values other than `url(` (above, kept by the owner's answer), the unused `isExcused` parameter, and missing SVG and resource-handle tests; the last two are fixed.
+- Round one, Opus: the offline scan flags values other than `url(` on these attributes; fixed by the widening after fuzz seed 47, the unused `isExcused` parameter, and missing SVG and resource-handle tests; the last two are fixed.
 - Prose: this record was drafted with the `writing` skill; the `writing-review` pass is a self-review.
 
 ### Fuzz runs

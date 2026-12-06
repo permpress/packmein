@@ -229,7 +229,7 @@ export const POLICY =
  * Presentation attributes that a browser reads as CSS on an SVG element and ignores on an HTML
  * one. The offline scan reads them as CSS on every element, so a value that holds a loading function or needs a full CSS reading is dropped (D45).
  */
-const URL_PRESENTATION_ATTRIBUTES: ReadonlySet<string> = new Set([
+const PRESENTATION_ATTRIBUTES: ReadonlySet<string> = new Set([
   'fill',
   'stroke',
   'filter',
@@ -243,8 +243,7 @@ const URL_PRESENTATION_ATTRIBUTES: ReadonlySet<string> = new Set([
   'color-profile',
 ])
 
-export const isUrlPresentationAttribute = (name: string): boolean =>
-  URL_PRESENTATION_ATTRIBUTES.has(name)
+export const isPresentationAttribute = (name: string): boolean => PRESENTATION_ATTRIBUTES.has(name)
 
 /** A browser strips every character up to and including the space from the start of an address. */
 const LAST_STRIPPED_CODE_UNIT = 0x20

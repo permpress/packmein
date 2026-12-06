@@ -25,7 +25,7 @@ import {
   IFRAME_POLICY_ATTRIBUTES,
   isKeptLinkAddress,
   isPolicyAttribute,
-  isUrlPresentationAttribute,
+  isPresentationAttribute,
   LINK_ELEMENTS,
   MAX_DIR_LENGTH,
   MAX_ELEMENT_DEPTH,
@@ -282,7 +282,7 @@ function claimResourceAddress(
 }
 
 /** Characters of a value that the offline scan reads without quotes, comments, escapes or at-rules. */
-const PLAIN_CSS = /^[-\w#%.,+()\s]*$/
+const PLAIN_CSS = /^[-\w#%.,+()\t\n\f\r ]*$/
 /** A function that loads an address, as the offline scan knows them. */
 const LOADING_FUNCTION = /(?:url|src|image|image-set|cross-fade)\s*\(/i
 
@@ -327,7 +327,7 @@ function keptAttributeValue(
 
   const text = cleanText(value)
   // Before any token claim below: a dropped attribute must not take one.
-  if (isUrlPresentationAttribute(name) && needsCssReading(text)) {
+  if (isPresentationAttribute(name) && needsCssReading(text)) {
     writer.log.note('attribute-dropped-by-policy', name)
     return undefined
   }
