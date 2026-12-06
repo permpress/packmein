@@ -31,7 +31,6 @@ Todos that can be claimed once everything in their `Depends on` is in `done/`. C
 | [B18a](B18a-sanitise-svg-images.md) | Sanitise SVG files so an `img` and a CSS image can embed them |
 | [C1b](C1b-cdp-targets.md) | Chrome step: attach to every frame and worker; isolated contexts |
 | [C1c](C1c-cdp-request-tracking.md) | Chrome step: request table across targets |
-| [C2a](C2a-node-find-and-launch-chrome.md) | Chrome step: `@packmein/node` finds and starts Chrome over pipes |
 | [C2b](C2b-node-connect-to-endpoint.md) | Chrome step: connect to a supplied WebSocket endpoint |
 | [C3](C3-cdp-navigate-and-wait.md) | Chrome step: navigate, wait, scripts off, timeouts |
 | [C4](C4-cdp-scroll.md) | Chrome step: scroll for lazy content |
