@@ -26,7 +26,7 @@ import {
   IFRAME_POLICY_ATTRIBUTES,
   isKeptLinkAddress,
   isPolicyAttribute,
-  isPresentationAttribute,
+  isUrlPresentationAttribute,
   LINK_ELEMENTS,
   MAX_DIR_LENGTH,
   MAX_ELEMENT_DEPTH,
@@ -317,7 +317,8 @@ function keptAttributeValue(
   }
 
   const text = cleanText(value)
-  if (isPresentationAttribute(name) && holdsCssUrl(text)) {
+  // Before any token claim below: a dropped attribute must not take one.
+  if (isUrlPresentationAttribute(name) && holdsCssUrl(text)) {
     writer.log.note('attribute-dropped-by-policy', name)
     return undefined
   }

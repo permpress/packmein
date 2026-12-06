@@ -209,8 +209,9 @@ test('a presentation attribute without a url( stays', () => {
   assert.deepEqual(result.losses, [])
 })
 
-test('a url( split by a comment or a replaced NUL is not a url( and stays', () => {
+test('a url( split by a comment or a NUL (which cleanText replaces) is not a url( and stays', () => {
   const result = serializePage([h('ruby', { fill: 'u/**/rl(x)', stroke: 'u\0rl(x)' }, 'x')])
+  assert.equal(bodyHtml(result), '<ruby fill="u/**/rl(x)" stroke="u\uFFFDrl(x)">x</ruby>')
   assert.deepEqual(result.losses, [])
 })
 
