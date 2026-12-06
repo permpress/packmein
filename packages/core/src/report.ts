@@ -4,9 +4,9 @@ export type ResourceOutcome = 'embedded' | 'failed' | 'blocked' | 'oversized'
 export interface ReportResource {
   url: string
   outcome: ResourceOutcome
-  /** Size of the raw resource. */
+  /** Size of the raw resource, as the packer counted it; absent when no bytes arrived. */
   bytes?: number
-  /** Hex SHA-256 digest of the raw resource. */
+  /** Hex SHA-256 digest that the packer computed; absent unless the resource was loaded and read in full. */
   sha256?: string
   /** The route or hook that fetched the bytes. */
   via?: string
@@ -79,4 +79,5 @@ export const LOSS_CODES = [
   'getters-replaced',
   'getters-unverified',
   'control-character-replaced',
+  'wait-timed-out',
 ] as const

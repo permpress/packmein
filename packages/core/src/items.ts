@@ -151,7 +151,23 @@ function copyResource(raw: Record<string, unknown>): ResourceRecord {
   return copy
 }
 
-/** A chunk is copied: the producer may reuse its buffer, and a Proxy is not a typed array. */
+/** The built-in `length` getter of typed arrays, so that a chunk cannot answer with a `length` of its own. */
+const typedArrayLength = Object.getOwnPropertyDescriptor(
+  Object.getPrototypeOf(Uint8Array.prototype),
+  'length',
+)?.get as (this: Uint8Array) => number
+
+/**
+ * A chunk is copied into a new buffer of our own: the producer may reuse its buffer, a Proxy is not
+ * a typed array, and `slice` would ask the chunk's own `constructor` what to build, which could
+ * hand back the producer's buffer and let it change bytes after they are hashed.
+ */
+function copyBytes(data: Uint8Array): Uint8Array {
+  const copy = new Uint8Array(typedArrayLength.call(data))
+  copy.set(data)
+  return copy
+}
+
 function copyChunk(raw: Record<string, unknown>): ResourceChunk {
   const { data } = raw
   if (!(data instanceof Uint8Array)) return refuse('data is not a Uint8Array')
@@ -159,7 +175,7 @@ function copyChunk(raw: Record<string, unknown>): ResourceChunk {
     kind: 'chunk',
     handle: textOf(raw.handle, 'handle'),
     index: idOf(raw.index, 'index'),
-    data: Uint8Array.prototype.slice.call(data),
+    data: copyBytes(data),
     last: booleanOf(raw.last, 'last'),
   }
 }

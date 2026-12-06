@@ -10,12 +10,12 @@ Todos that can be claimed once everything in their `Depends on` is in `done/`. C
 | [E14](E14-sinkhole-handshake-race.md) | Research: whether a connection still in its handshake can read as refused by the harness sinkhole under load (D102) |
 | [B9k](B9k-iframe-presentation-attributes-are-policy.md) | Presentation attributes on an `iframe` are policy drops; a pack-level test that the file is `complete` (D95, D96) |
 | [B10d](B10d-chunked-transfer-from-the-page.md) | The page keeps the output and hands it out one chunk per evaluate (D55) |
+| [B10e](B10e-step-timeout-closes-the-browser.md) | Every Chrome test step runs under a limit, and a step that times out closes its browser (D104, D105) |
 | [B11c](B11c-verifier-checks-css.md) | Verifier accepts CSS that passes an allowlist check |
 | [B11b](B11b-serializer-writes-stylesheets.md) | Serializer writes `style` elements |
 | [B11e](B11e-inline-style-attributes.md) | Inline `style` attributes |
 | [B11d](B11d-walker-reads-stylesheets.md) | Walker reads stylesheets |
 | [B11f](B11f-keep-fragment-url-references.md) | Keep a CSS `url(#id)` that loads nothing |
-| [B12a](B12a-media-type-and-hash-in-packer.md) | Packer sniffs types and hashes bytes |
 | [B12b](B12b-page-fetch-and-images.md) | Fetch in the page; embed images |
 | [B12c](B12c-srcset-and-picture.md) | `srcset` and `picture` |
 | [B12d](B12d-fonts.md) | Fonts: embed, local, omit; hoist out of shadow trees |
@@ -29,7 +29,6 @@ Todos that can be claimed once everything in their `Depends on` is in `done/`. C
 | [B17](B17-source-address-cleaning.md) | Remove credentials and token parameters from addresses |
 | [B18](B18-svg-and-mathml.md) | SVG and MathML by stages (D65); the umbrella, the first stage is B18a |
 | [B18a](B18a-sanitise-svg-images.md) | Sanitise SVG files so an `img` and a CSS image can embed them |
-| [C3](C3-cdp-navigate-and-wait.md) | Chrome step: navigate, wait, scripts off, timeouts |
 | [C4](C4-cdp-scroll.md) | Chrome step: scroll for lazy content |
 | [C5a](C5a-cdp-capture-driver.md) | Chrome step: capture the top frame through the injected bundle |
 | [C5b](C5b-cdp-frames.md) | On hold: child frames, cross-origin frames |
