@@ -22,7 +22,7 @@ Add the first stage of [B18](B18-svg-and-mathml.md)'s staged path (D65, 2026-12-
 - [E2](../../research/capture-engine/hostile-round-trip.md): the SVG attacks that made requests or ran code (`svg-foreign-img`, `svg-integration`, `svg-style-in-html`, SVG `mask` and `cursor` with remote `url()`, `image`, `use` and `feImage` with remote addresses, `set` animation of `href`). The hostile cases are the test list of this todo.
 - [E8](../../research/capture-engine/skeleton-verification.md): SVG bytes under an image type were inert in the engines tried. A file labelled `image/svg+xml` was not tested, which is why this todo sanitises before it embeds.
 - D28 and [B9d](../done/B9d-browser-verifier.md): the verifier scans markup, and resource bytes are not inspected. A sanitised SVG inside a `data:` address is therefore judged once, here, by construction.
-- [B12a](B12a-media-type-and-hash-in-packer.md): the sniffer and the packer's hash; it adds no SVG signature and refuses SVG. This todo extends both.
+- [B12a](../done/B12a-media-type-and-hash-in-packer.md): the sniffer and the packer's hash; it adds no SVG signature and refuses SVG. This todo extends both.
 - [B11a](../done/B11a-css-reference-rewriter.md): `rewriteCss`, which a `style` element or attribute inside an SVG would need. This stage drops them instead.
 - `RESOURCE_SLOTS` in `packages/core/src/rules.ts`: `img src` takes `IMAGE_MEDIA_TYPES`.
 - `tsconfig.base.json` sets `lib` to `es2024` only, so core has no DOM, no `URL` and no `DOMParser`. The pass is string and byte level.

@@ -1,5 +1,6 @@
 import type { AbortGuard } from './abort.ts'
 import { PackmeinError } from './errors.ts'
+import { createFingerprintReader, type Fingerprint, type FingerprintReader } from './fingerprint.ts'
 import { copyItem } from './items.ts'
 import {
   DEFAULT_RESOURCE_BYTES,
@@ -74,7 +75,10 @@ interface FrameState {
 }
 
 interface ResourceEntry {
-  /** A copy; `status` changes when a limit or a wrong size makes the resource unusable. */
+  /**
+   * A copy; `status` changes when a limit or a wrong size makes the resource unusable. `finish`
+   * replaces `mediaType`, `bytes` and `sha256` with what the bytes show.
+   */
   record: ResourceRecord
   /** Raw bytes counted from the chunks, whether they were kept or not. */
   bytes: number
@@ -82,6 +86,8 @@ interface ResourceEntry {
   expectsChunks: boolean
   nextIndex: number
   sealed: boolean
+  /** Reads the bytes that are kept; it stops at the chunk that makes the resource oversized. */
+  fingerprint: FingerprintReader
 }
 
 export interface Capture {
@@ -138,6 +144,30 @@ function heldUnits(item: CaptureItem): number {
     default:
       return 0
   }
+}
+
+/** A resource that was not loaded has no bytes of ours to vouch for what its header says. */
+function dropUnverifiedHeaderValues(entry: ResourceEntry): void {
+  const { record } = entry
+  delete record.sha256
+  // An oversized resource's size was counted from every chunk, though the bytes after the limit were not kept.
+  if (record.status === 'oversized' && entry.expectsChunks) record.bytes = entry.bytes
+  else delete record.bytes
+}
+
+/** True when the header claims a size or a hash that the bytes do not have. */
+function headerContradicts(record: ResourceRecord, found: Fingerprint): boolean {
+  const wrongSize = record.bytes !== undefined && record.bytes !== found.bytes
+  const wrongHash = record.sha256 !== undefined && record.sha256.toLowerCase() !== found.sha256
+  return wrongSize || wrongHash
+}
+
+/** The bytes decide what a loaded resource is: the record takes the sniffed type and the computed size and hash. */
+function applyFingerprint(record: ResourceRecord, found: Fingerprint): void {
+  record.bytes = found.bytes
+  record.sha256 = found.sha256
+  if (found.mediaType === undefined) delete record.mediaType
+  else record.mediaType = found.mediaType
 }
 
 const TOP_FRAME: FrameId = 0
@@ -208,6 +238,7 @@ function createReader(environment: ReaderEnvironment) {
       expectsChunks,
       nextIndex: 0,
       sealed: !expectsChunks,
+      fingerprint: createFingerprintReader(),
     })
   }
 
@@ -236,6 +267,7 @@ function createReader(environment: ReaderEnvironment) {
       await markOversized(entry)
       return
     }
+    entry.fingerprint.add(chunk.data)
     await abort.race(spool.write(chunk.handle, chunk.index, chunk.data))
   }
 
@@ -258,11 +290,17 @@ function createReader(environment: ReaderEnvironment) {
     }
   }
 
-  /** A loaded resource whose chunk bytes differ from its header is as unusable as one that failed. */
-  async function failOnWrongSize(entry: ResourceEntry): Promise<void> {
+  /** A header that contradicts the bytes makes a loaded resource as unusable as one that failed. */
+  async function settleResource(entry: ResourceEntry): Promise<void> {
     const { record } = entry
-    if (record.status !== 'loaded' || record.bytes === undefined || record.bytes === entry.bytes)
+    if (record.status !== 'loaded') {
+      dropUnverifiedHeaderValues(entry)
       return
+    }
+    const found = entry.fingerprint.finish()
+    const contradicted = headerContradicts(record, found)
+    applyFingerprint(record, found)
+    if (!contradicted) return
     record.status = 'failed'
     await abort.race(spool.discard(record.handle))
   }
@@ -272,7 +310,7 @@ function createReader(environment: ReaderEnvironment) {
       refuse('the stream has no frame record for the top frame, 0')
     for (const entry of capture.resources.values()) {
       if (!entry.sealed) refuse(`the stream ends inside resource "${entry.record.handle}"`)
-      await failOnWrongSize(entry)
+      await settleResource(entry)
     }
     return capture
   }
