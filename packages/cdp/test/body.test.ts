@@ -6,6 +6,7 @@ import { RECORD_LIMITS } from '@packmein/core'
 import { decodeBase64 } from '../src/base64.ts'
 import { loadReadLimit, MAX_LOAD_READ_BYTES } from '../src/body.ts'
 import {
+  type ByteFetcher,
   type ByteFetcherOptions,
   type CaptureItem,
   CdpClient,
@@ -75,10 +76,8 @@ async function collect(items: AsyncIterable<CaptureItem>): Promise<CaptureItem[]
   return all
 }
 
-const ask = (
-  fetcher: { fetchResource: ReturnType<typeof createByteFetcher>['fetchResource'] },
-  url: string,
-) => collect(fetcher.fetchResource({ url, frame: 0, kind: 'image' }))
+const ask = (fetcher: ByteFetcher, url: string) =>
+  collect(fetcher.fetchResource({ url, frame: 0, kind: 'image' }))
 
 function joined(items: CaptureItem[]): Uint8Array {
   const parts = items.flatMap((item) => (item.kind === 'chunk' ? [item.data] : []))
@@ -509,12 +508,8 @@ test('no more than parallelReads bodies are asked for at once', async () => {
     outcomes.push(fetcher.outcomeOf(`http://a.test/${id}.png`))
   }
   const everything = Promise.all(outcomes)
-  let settled = false
-  void everything.then(() => {
-    settled = true
-  })
-  while (!settled) {
-    await sleep(5)
+  // Each turn lets the waiting reads answer; `Promise.race` ends the loop when all have.
+  while ((await Promise.race([everything, sleep(5).then(() => undefined)])) === undefined) {
     for (const resolve of release.splice(0)) resolve()
   }
   assert.equal(most, 2)

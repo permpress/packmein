@@ -35,7 +35,7 @@ export interface ByteFetcherOptions {
   parallelReads?: number | undefined
   /**
    * The longest reply, in characters, that the connection carries, when it is shorter than the
-   * client's limit: the transport has a byte limit of its own (D49). Default: the client's.
+   * client's limit: the transport has a byte limit of its own (the transport counts bytes). Default: the client's.
    */
   maxMessageChars?: number | undefined
 }
@@ -45,7 +45,7 @@ export interface ByteFetcherOptions {
  * Only a `miss` can be rescued by a method that runs after this one.
  */
 export type ByteOutcome =
-  | { kind: 'loaded'; key: string; bytes: number; mediaType: string | undefined }
+  | { kind: 'loaded'; key: string; size: number; mediaType: string | undefined }
   | Exclude<BodyOutcome, { kind: 'bytes' }>
 
 function requireWholeNumber(name: string, value: number, min: number): void {
@@ -173,6 +173,7 @@ export class ByteFetcher {
     return (
       outcomes.find((outcome) => outcome.kind === 'loaded') ??
       outcomes.findLast((outcome) => outcome.kind === 'miss') ??
+      // `records` is not empty here, so there is a last outcome.
       (outcomes.at(-1) as ByteOutcome)
     )
   }
@@ -206,10 +207,11 @@ export class ByteFetcher {
     }
   }
 
+  /** Starts the read of a request once, and gives the same promise afterwards; a request still pending is asked again. */
   #start(record: RequestRecord): Promise<ByteOutcome> {
     const known = this.#outcomes.get(record)
     if (known !== undefined) return known
-    const outcome = this.#decide(record)
+    const outcome = this.#readAndStore(record)
     // A failure of the spool is for the caller of the hook; one that nobody asked for yet is not unhandled.
     outcome.catch(() => {})
     // The table holds 50,000 requests at most, and a pending one is not stored, so it is asked again.
@@ -226,7 +228,7 @@ export class ByteFetcher {
     return outcome
   }
 
-  async #decide(record: RequestRecord): Promise<ByteOutcome> {
+  async #readAndStore(record: RequestRecord): Promise<ByteOutcome> {
     const limits = {
       resourceBytes: this.#resourceBytes,
       messageChars: this.#messageChars,
@@ -251,6 +253,7 @@ export class ByteFetcher {
       kept = body.bytes.length
       return stored
     } finally {
+      // Swap the reservation for what the spool holds: nothing after a miss or a failed write.
       this.#heldBytes += kept - reserved
     }
   }
@@ -269,7 +272,7 @@ export class ByteFetcher {
       await this.#spool.discard(key).catch(() => {})
       throw error
     }
-    return { kind: 'loaded', key, bytes: bytes.length, mediaType: record.mimeType }
+    return { kind: 'loaded', key, size: bytes.length, mediaType: record.mimeType }
   }
 
   async *#items(request: ResourceRequest, signal?: AbortSignalLike): AsyncGenerator<CaptureItem> {
@@ -288,7 +291,7 @@ export class ByteFetcher {
         yield {
           ...header,
           status: 'loaded',
-          bytes: outcome.bytes,
+          bytes: outcome.size,
           via: VIA_LOAD,
           ...(outcome.mediaType === undefined ? {} : { mediaType: outcome.mediaType }),
         }
@@ -304,7 +307,7 @@ export class ByteFetcher {
   }
 }
 
-/** `new ByteFetcher(options)`; the name says what the caller gets: the hook, and the means to stop it. */
+/** The class is exported as a type only, so that a caller makes one through here. */
 export function createByteFetcher(options: ByteFetcherOptions): ByteFetcher {
   return new ByteFetcher(options)
 }

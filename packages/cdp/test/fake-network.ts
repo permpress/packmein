@@ -26,11 +26,15 @@ export async function startTable(
       params: object
       sessionId?: string
     }
-    void Promise.resolve(answer(method, params, sessionId)).then((reply) =>
-      connection.receive(
-        'error' in reply ? { id, error: { code: -32000, message: reply.error } } : { id, ...reply },
-      ),
-    )
+    Promise.resolve(answer(method, params, sessionId))
+      .catch((error: unknown): Answer => ({ error: String(error) }))
+      .then((reply) =>
+        connection.receive(
+          'error' in reply
+            ? { id, error: { code: -32000, message: reply.error } }
+            : { id, ...reply },
+        ),
+      )
   }
   const table = new RequestTable(client, options)
   for (const id of sessions) await table.watch(client.session(id))

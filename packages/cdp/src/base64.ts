@@ -12,6 +12,12 @@ function valueAt(text: string, index: number): number {
   return code < 256 ? (VALUES[code] as number) : -1
 }
 
+function countPadding(text: string): 0 | 1 | 2 {
+  if (text.length === 0) return 0
+  if (text.charCodeAt(text.length - 1) !== PADDING) return 0
+  return text.charCodeAt(text.length - 2) === PADDING ? 2 : 1
+}
+
 /**
  * Decodes standard base64 straight into one array of the exact size: `atob` would first build a
  * string of the bytes, and a body may be tens of megabytes. Returns `undefined` for text that is not
@@ -20,11 +26,7 @@ function valueAt(text: string, index: number): number {
 export function decodeBase64(text: string): Uint8Array | undefined {
   const length = text.length
   if (length % 4 !== 0) return undefined
-  const padding =
-    length === 0
-      ? 0
-      : (text.charCodeAt(length - 1) === PADDING ? 1 : 0) +
-        (text.charCodeAt(length - 2) === PADDING ? 1 : 0)
+  const padding = countPadding(text)
   const bytes = new Uint8Array((length / 4) * 3 - padding)
   const lastGroup = length - 4
   let written = 0
@@ -37,9 +39,10 @@ export function decodeBase64(text: string): Uint8Array | undefined {
     // A value of -1 sets the sign bit, so one test covers all four.
     if ((first | second | third | fourth) < 0) return undefined
     const group = (first << 18) | (second << 12) | (third << 6) | fourth
-    bytes[written++] = group >> 16
-    if (written < bytes.length) bytes[written++] = (group >> 8) & 255
-    if (written < bytes.length) bytes[written++] = group & 255
+    bytes[written] = group >> 16
+    if (written + 1 < bytes.length) bytes[written + 1] = (group >> 8) & 255
+    if (written + 2 < bytes.length) bytes[written + 2] = group & 255
+    written += 3
   }
   return bytes
 }

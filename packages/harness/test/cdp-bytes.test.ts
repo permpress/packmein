@@ -1,5 +1,5 @@
 // The load-time byte read in real Chrome: each response is read when its request ends and compared
-// with the bytes that the local site sent. The cases are those of research E3 that this method must
+// with the bytes that the local site sent. The cases are those of the byte-retrieval research that this method must
 // serve, and those that it must name as misses.
 import assert from 'node:assert/strict'
 import { Buffer } from 'node:buffer'
@@ -262,7 +262,8 @@ test(
         await limited('second page', navigate(tab, `${a}/second.html`))
         const [first, second] = tab.table.byUrl(`${a}/e.png`)
         assert.deepEqual([first?.status, second?.status], [200, 304])
-        assert.deepEqual(await fetcher.outcomeOfRecord(second as never), {
+        assert.ok(second)
+        assert.deepEqual(await fetcher.outcomeOfRecord(second), {
           kind: 'miss',
           reason: 'empty-304',
         })
@@ -288,7 +289,8 @@ test('an audio answer of 206 is a miss, partial-206', BROWSER_TEST, async () => 
       // Chrome may follow with more range requests; the first answer is the one to look at.
       const [first] = tab.table.byUrl(`${a}/a.wav`)
       assert.equal(first?.status, 206)
-      assert.deepEqual(await fetcher.outcomeOfRecord(first as never), {
+      assert.ok(first)
+      assert.deepEqual(await fetcher.outcomeOfRecord(first), {
         kind: 'miss',
         reason: 'partial-206',
       })

@@ -3,7 +3,7 @@ import { CdpError, type CdpSession } from './client.ts'
 import type { RequestRecord } from './requests.ts'
 
 /**
- * The largest body that is read when its load finishes. Research E3 read bodies of 30 MiB and
+ * The largest body that is read when its load finishes. The research behind this read bodies of 30 MiB and
  * more at load, and bodies of 97 MiB and more lost the connection.
  */
 export const MAX_LOAD_READ_BYTES = 64 * 1024 * 1024
@@ -46,6 +46,7 @@ export interface ReadLimits {
   messageChars: number
 }
 
+/** Room in a message for the JSON around the body. */
 const SLACK_CHARS = 4096
 /** A JSON string holds a control character as six characters, `\u00XX`. */
 const JSON_ESCAPE_FACTOR = 6
