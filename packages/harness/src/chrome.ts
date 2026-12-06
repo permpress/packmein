@@ -46,7 +46,7 @@ const OWN_TRAFFIC_SWITCHES = [
   '--gaia-url=http://127.0.0.1:9',
 ]
 
-function switches(profile: string, proxyPort: number): string[] {
+function switches(profile: string, proxyPort: number, isolateSandboxedIframes: boolean): string[] {
   return [
     '--headless=new',
     '--remote-debugging-pipe',
@@ -65,7 +65,7 @@ function switches(profile: string, proxyPort: number): string[] {
     '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
     '--disable-quic',
     // With frames in the page's own process, one session sees what they request.
-    `--disable-features=IsolateSandboxedIframes,${OWN_TRAFFIC_FEATURES.join(',')}`,
+    `--disable-features=${[...(isolateSandboxedIframes ? [] : ['IsolateSandboxedIframes']), ...OWN_TRAFFIC_FEATURES].join(',')}`,
     ...OWN_TRAFFIC_SWITCHES,
     'about:blank',
   ]
@@ -211,12 +211,16 @@ async function stop(browser: ChildProcess): Promise<void> {
   }
 }
 
-async function launch(profile: string, proxyPort: number): Promise<ChildProcess> {
+async function launch(
+  profile: string,
+  proxyPort: number,
+  isolateSandboxedIframes: boolean,
+): Promise<ChildProcess> {
   const path = CHROME_PATHS.find((candidate) => existsSync(candidate))
   if (!path) throw new Error(`Google Chrome is not installed at ${CHROME_PATHS.join(' or ')}`)
   await mkdir(join(profile, 'Default'))
   await writeFile(join(profile, 'Default', 'Preferences'), JSON.stringify(PREFERENCES))
-  return spawn(path, switches(profile, proxyPort), {
+  return spawn(path, switches(profile, proxyPort, isolateSandboxedIframes), {
     // A process group of its own, so that all of it can be killed at once.
     detached: true,
     stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'],
@@ -264,6 +268,11 @@ export interface IsolatedChromeOptions {
   timeLimitMs: number
   /** The folder that holds the temporary profile; the system's temporary folder if left out. */
   tempRoot?: string | undefined
+  /**
+   * Leaves Chrome's own setting on, so that a sandboxed frame gets a process and a session of its
+   * own. Off by default: one session then sees what such a frame requests.
+   */
+  isolateSandboxedIframes?: boolean | undefined
 }
 
 /**
@@ -273,13 +282,18 @@ export interface IsolatedChromeOptions {
  * comes before it, and ending the processes afterwards has a limit of its own, 10 seconds.
  */
 export async function withIsolatedChrome<T>(
-  { proxyPort, timeLimitMs, tempRoot = tmpdir() }: IsolatedChromeOptions,
+  {
+    proxyPort,
+    timeLimitMs,
+    tempRoot = tmpdir(),
+    isolateSandboxedIframes = false,
+  }: IsolatedChromeOptions,
   use: (devTools: DevTools) => Promise<T>,
 ): Promise<T> {
   const profile = await mkdtemp(join(tempRoot, 'packmein-chrome-'))
   let browser: ChildProcess | undefined
   const run = async () => {
-    browser = await launch(profile, proxyPort)
+    browser = await launch(profile, proxyPort, isolateSandboxedIframes)
     return withTimeLimit(timeLimitMs, use(connect(browser)))
   }
   const endProcesses = async () => {
