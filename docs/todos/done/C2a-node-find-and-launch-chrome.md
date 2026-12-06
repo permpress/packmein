@@ -153,4 +153,4 @@ make ci
 - Whether `close()` should wait longer than 2 s for a graceful exit: not decided, 2 s kept.
 - Whether the harness's own launcher should call this one: C8d decides.
 - Windows is unsupported and unmeasured.
-- `make ci`: pending at the time of writing; the result is in the pull request.
+- `make ci`: green on the first queued run, after B10b's run had ended (script tests 57 pass; Node 1,265 pass, 0 fail; Bun 851 pass, 0 fail).
