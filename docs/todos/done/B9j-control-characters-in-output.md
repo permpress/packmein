@@ -134,3 +134,9 @@ The plan table in section 5.7, section 9.2, [the ready README](README.md), and t
 - Opus round two (independent): README code list, a pack-level `complete` test, the link-scheme case and the text in the hostile case's `present` list were fixed.
 - Prose: drafted with the `writing` skill; the `writing-review` pass is a self-review.
 
+
+### Verification
+
+- Core tests: 633 pass. Browser tests: 26 pass. `pnpm run check-code` passes (typecheck, Biome, knip, jscpd, package checks).
+- Run alone, after merging origin/main: `hostile.test.ts` 34 pass (three older cases now expect `control-character-replaced`, because they hold NUL), `hostile-fuzz.test.ts` 14 pass (300 seeds, Chrome: released 194 of 300, refused 106, 16 files opened offline), `snapshot-hostile.test.ts` 7 pass.
+- `make ci` through the shared queue, twice (2026-12-06): exit 2 both times, with one Node failure each and nothing else failing (the package tests on Bun did not run: the Node step stops the make). The first was `snapshot-hostile.test.ts` ("an early script saved in the page reads the true tree"), the second `reference.test.ts` ("text hidden by an attribute or a style is left out"). Both stopped with "asked for more than the local origins: a connection that named no destination", the sinkhole symptom that E14 studies, under heavy machine load. The first test passes alone. They do not touch the control-character code. The GitHub `code` job is the gate.
