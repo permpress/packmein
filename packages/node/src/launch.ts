@@ -3,8 +3,9 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { type CdpConnection, PackmeinError } from '@packmein/cdp'
+import { type CaptureOptions, type CdpConnection, PackmeinError } from '@packmein/cdp'
 import { askForProduct } from './browser-version.ts'
+import { type CookiePolicy, cookiePolicy } from './cookies.ts'
 import { findChrome } from './find.ts'
 import {
   MAX_MESSAGE_BYTES_LIMIT,
@@ -83,6 +84,13 @@ export interface LaunchChromeOptions {
   noSandbox?: boolean | undefined
   /** Longest accepted message from Chrome, in bytes. Default 96 MiB. */
   maxMessageBytes?: number | undefined
+  /**
+   * `'off'` starts Chrome with a profile that blocks every cookie, so none is sent or stored; page
+   * storage and service workers stop working too. `'isolated'` (the default) changes nothing at
+   * launch, because each capture's own context keeps its cookies in memory. Anything else is
+   * `UNSUPPORTED_OPTION`. `cookiePolicy` tells the capture what to check and report.
+   */
+  cookies?: CaptureOptions['cookies'] | undefined
 }
 
 export interface LaunchedChrome {
@@ -192,9 +200,14 @@ async function startBrowser(
   path: string,
   profile: string,
   noSandbox: boolean,
+  policy: CookiePolicy,
 ): Promise<ChildProcess> {
   await mkdir(join(profile, 'Default'))
-  await writeFile(join(profile, 'Default', 'Preferences'), JSON.stringify(PREFERENCES))
+  // Written before the spawn: a browser must never start without the preference that was promised.
+  await writeFile(
+    join(profile, 'Default', 'Preferences'),
+    JSON.stringify({ ...PREFERENCES, ...policy.preferences }),
+  )
   return spawn(path, switches(profile, noSandbox), {
     // A process group of its own, so that all of it can be killed at once.
     detached: true,
@@ -286,6 +299,7 @@ export async function launchChrome(options: LaunchChromeOptions = {}): Promise<L
   requireValidOptions(options)
   const { launchMs = DEFAULT_LAUNCH_MS, noSandbox = false, maxMessageBytes } = options
   requireSandboxableUser(noSandbox)
+  const policy = cookiePolicy(options.cookies)
   const path = await findChrome({ browser: options.browser })
   const version = await chromeVersion(path)
   requireSupportedVersion(path, version)
@@ -296,7 +310,7 @@ export async function launchChrome(options: LaunchChromeOptions = {}): Promise<L
   let endGroup = groupEnder(undefined)
   let connection: PipeConnection | undefined
   try {
-    const browser = await startBrowser(path, profile, noSandbox)
+    const browser = await startBrowser(path, profile, noSandbox, policy)
     endGroup = groupEnder(browser.pid)
     // A group is ended as soon as its leader is gone, before its id can be reused.
     browser.once('exit', () => void endGroup().catch(() => {}))

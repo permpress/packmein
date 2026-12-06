@@ -55,6 +55,9 @@ export const LOSS_DROPS_CONTENT: Readonly<Record<LossCode, boolean>> = {
   // The capture stopped waiting for the page to load or settle, so late content may be missing.
   // `navigate` in `@packmein/cdp` adds it when a wait ends at its limit with a usable page.
   'wait-timed-out': true,
+  // Cookies off also turns off page storage, the Cache API and service workers. The page may have
+  // rendered differently, and that is the option's stated cost, so it only informs (D27).
+  'storage-disabled': false,
 }
 
 function isKnownCode(code: string): code is LossCode {

@@ -16,3 +16,15 @@ export function unsupportedForEndpoint(options: {
   }
   return []
 }
+
+const REASONS: Readonly<Record<string, string>> = {
+  "cookies: 'off'":
+    "a profile setting written before Chrome starts, so only a Chrome that packmein starts can have it; with a supplied Chrome, use 'isolated'",
+  'cookies.profile': 'a profile folder on this machine, and a supplied browser may run elsewhere',
+}
+
+/** The `UNSUPPORTED_OPTION` message for the names that `unsupportedForEndpoint` returned. */
+export function unsupportedForEndpointMessage(names: readonly string[]): string {
+  const listed = names.map((name) => (REASONS[name] ? `${name} (${REASONS[name]})` : name))
+  return `a supplied browser cannot honor these options: ${listed.join('; ')}`
+}

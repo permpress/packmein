@@ -1,0 +1,51 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { cookiePolicy } from '../src/index.ts'
+
+test("'off' blocks every cookie by a profile preference and always reports the storage loss", () => {
+  const policy = cookiePolicy('off')
+  assert.deepEqual(policy.preferences, {
+    profile: { default_content_setting_values: { cookies: 2 } },
+  })
+  assert.equal(policy.expectsNoCookies, true)
+  assert.deepEqual(
+    policy.losses.map(({ code }) => code),
+    ['storage-disabled'],
+  )
+  assert.match(
+    policy.losses[0]?.detail ?? '',
+    /page storage, the Cache API and service workers are unavailable/,
+  )
+})
+
+test('isolated and the default need no preference, no check and no loss', () => {
+  for (const cookies of [undefined, 'isolated'] as const) {
+    const policy = cookiePolicy(cookies)
+    assert.deepEqual(policy.preferences, {}, String(cookies))
+    assert.equal(policy.expectsNoCookies, false)
+    assert.deepEqual(policy.losses, [])
+  }
+})
+
+test('a cookie file and a profile are UNSUPPORTED_OPTION, never ignored', () => {
+  for (const cookies of [{ file: 'c.json' }, { profile: '/p' }]) {
+    assert.throws(() => cookiePolicy(cookies), { code: 'UNSUPPORTED_OPTION' })
+  }
+})
+
+test('anything else is INVALID_INPUT', () => {
+  for (const cookies of ['on', null, 0, true, []]) {
+    assert.throws(() => cookiePolicy(cookies as never), { code: 'INVALID_INPUT' })
+  }
+})
+
+test("the type allows one value, so 'off' cannot be combined with a profile", () => {
+  assert.throws(() => {
+    // @ts-expect-error cookies takes one value
+    cookiePolicy({ profile: '/p', off: true })
+  })
+  assert.throws(() => {
+    // @ts-expect-error a list of values is not a value
+    cookiePolicy(['off', { profile: '/p' }])
+  })
+})

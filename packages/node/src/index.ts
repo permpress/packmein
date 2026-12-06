@@ -1,3 +1,4 @@
+export { type CookiePolicy, cookiePolicy } from './cookies.ts'
 export {
   type ConnectEndpointOptions,
   type ConnectedEndpoint,

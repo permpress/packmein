@@ -227,6 +227,7 @@ test('options: cookies off and a profile are UNSUPPORTED_OPTION by name; a file 
   const off = await rejection(connectEndpoint(server.url, { cookies: 'off' }))
   assert.equal(off.code, 'UNSUPPORTED_OPTION')
   assert.match(off.message, /cookies: 'off'/)
+  assert.match(off.message, /only a Chrome that packmein starts can have it/)
   const profile = await rejection(connectEndpoint(server.url, { cookies: { profile: '/tmp/p' } }))
   assert.equal(profile.code, 'UNSUPPORTED_OPTION')
   assert.match(profile.message, /cookies\.profile/)

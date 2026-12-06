@@ -30,6 +30,19 @@ The promise is Chrome 158 (the version CI runs) and newer. `MIN_CHROME_MAJOR` ho
 - `close()` sends `Browser.close`, waits up to 2 seconds, kills the whole process group, then removes the profile. It is safe to call twice and after a crash. It rejects once when the profile could not be removed.
 - When the caller's process is killed, Chrome leaves because its pipes close. The profile is not removed then.
 
+## Cookies
+
+`launchChrome({ cookies })` and `cookiePolicy(cookies)` cover two of the four values of the `cookies` option. A cookie file and a dedicated profile are `UNSUPPORTED_OPTION` here for now.
+
+- `'isolated'` is the default. Each capture makes a browser context of its own (`createContext`, from `@packmein/cdp`). Chrome keeps that context's cookies in memory and drops them when the context is disposed, so a second capture starts with none, and two captures at once share none. Nothing is read from or written to a profile beyond Chrome's own temporary one.
+- `'off'` means Chrome sends no `Cookie` header and stores no cookie, for any request or script, including those of workers, frames, redirects and beacons. It is only possible in a Chrome that packmein starts. `launchChrome` writes the profile preference `profile.default_content_setting_values.cookies = 2` into `Default/Preferences` before Chrome starts, and it applies to every context of that browser. A supplied Chrome (`connectEndpoint`) refuses it with `UNSUPPORTED_OPTION`.
+
+The cost of `'off'`: with cookies blocked, Chrome 158 also throws `SecurityError` from `localStorage`, `sessionStorage` and the Cache API, fails IndexedDB, and registers no service worker. Some pages then render differently: in the E3 experiment BBC News showed 129 characters of main text instead of about 7,500. `cookiePolicy('off').losses` holds the informational loss `storage-disabled`, which a capture adds to its report whether or not the page tried to use storage. The file stays `complete`.
+
+`cookiePolicy` returns what a capture needs: the `preferences` for the launcher, `expectsNoCookies`, and the `losses`. After the page has loaded, a capture with `expectsNoCookies` calls `requireNoStoredCookies(client, context)` from `@packmein/cdp`. Chrome's setting is private and may change in a release, so a cookie in the context fails the capture with a `CdpError` of kind `cookies-stored`, which names domains and never cookie names or values. It is a plain failure with a reason, not a public error code. No protocol command stops cookies instead of this preference: the other eight methods that E3 tried all failed.
+
+Not tested: HTTPS, HTTP/2, partitioned cookies, third-party blocking differences and Chrome versions other than 158.
+
 ## The sandbox
 
 A Chrome that runs as root on Linux cannot start its sandbox. `launchChrome` does not turn the sandbox off for you: it raises `NO_BROWSER` and names the option. `noSandbox: true` adds `--no-sandbox`. It removes the protection between a hostile page and the machine, so set it only inside a container or a machine that is itself the boundary. It is never a default.

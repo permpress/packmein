@@ -22,6 +22,7 @@ export {
 } from './client.ts'
 export type { CdpConnection } from './connection.ts'
 export { type CaptureContext, createContext, type OpenedPage, openPage } from './context.ts'
+export { requireNoStoredCookies, type StoredCookie, storedCookies } from './cookie-check.ts'
 export {
   captureTopFrame,
   type PackTopFrameOptions,

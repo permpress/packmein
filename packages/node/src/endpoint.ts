@@ -1,7 +1,7 @@
 import { type CaptureOptions, type CdpConnection, PackmeinError } from '@packmein/cdp'
 import { askForProduct } from './browser-version.ts'
 import { MAX_MESSAGE_BYTES_LIMIT, MAX_TIMER_MS, requireWholeNumber } from './pipe.ts'
-import { unsupportedForEndpoint } from './unsupported.ts'
+import { unsupportedForEndpoint, unsupportedForEndpointMessage } from './unsupported.ts'
 import { type ChromeVersion, parseProduct, requireSupportedVersion } from './version.ts'
 import { websocketConnection } from './websocket.ts'
 
@@ -188,10 +188,7 @@ export async function connectEndpoint(
   const { connectMs, maxMessageBytes, cookies } = readOptions(options)
   const unsupported = unsupportedForEndpoint({ cookies })
   if (unsupported.length > 0) {
-    throw new PackmeinError(
-      'UNSUPPORTED_OPTION',
-      `a supplied browser cannot honor these options: ${unsupported.join(', ')}`,
-    )
+    throw new PackmeinError('UNSUPPORTED_OPTION', unsupportedForEndpointMessage(unsupported))
   }
   const deadline = Date.now() + connectMs
   // A floor of 1 ms: a timer of 0 or less would fire at once.
