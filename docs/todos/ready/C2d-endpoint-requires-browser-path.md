@@ -12,7 +12,7 @@
 | Branch | `fix/c2d-endpoint-browser-path` |
 | PR title | `fix(node): require a browser path on a supplied DevTools endpoint` |
 | Size | S (under 200 changed lines) |
-| PR | [#72](https://github.com/permpress/packmein/pull/72) built C2b; this todo has no PR yet |
+| PR | — |
 
 ## Goal
 
