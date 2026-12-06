@@ -64,6 +64,10 @@ const MAX_CHAIN_LENGTH = 32
  * cut address no longer says which request it was, so `byUrl` never matches one this long.
  */
 const MAX_URL_CHARS = 64 * 1024
+function truncateUrl(url: string): string {
+  return url.length > MAX_URL_CHARS ? url.slice(0, MAX_URL_CHARS) : url
+}
+
 /** All addresses in the table together; past it the table stops recording and says so. */
 const MAX_TOTAL_URL_CHARS = 32 * 1024 * 1024
 /** The longest delay that a timer can wait. */
@@ -81,7 +85,8 @@ function text(value: unknown): string | undefined {
   return typeof value === 'string' ? value : undefined
 }
 
-function count(value: unknown): number {
+/** A finite number above zero, or 0 for anything else, a negative or a string included. */
+function positiveOrZero(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0
 }
 
@@ -171,7 +176,7 @@ export class RequestTable {
   }
 
   /**
-   * Starts to record the requests of `session`: turns `Network` on with E3's buffer limits.
+   * Starts to record the requests of `session`: turns `Network` on with the buffer limits of `network-settings.ts`.
    * Call it before the session's page loads anything, for a frame or worker from `onTarget`.
    */
   async watch(session: CdpSession, gone?: AbortSignal): Promise<void> {
@@ -199,7 +204,10 @@ export class RequestTable {
     return this.#ignoredEvents
   }
 
-  /** One record per request, in the order the requests began. */
+  /**
+   * One record per request, in the order the requests began. The records are live: a pending one
+   * changes as events arrive, so copy a field that must not.
+   */
   all(): readonly RequestRecord[] {
     return [...this.#records]
   }
@@ -301,44 +309,62 @@ export class RequestTable {
 
   #requestWillBeSent(sessionId: string, requestId: string, event: Details): void {
     const request = details(event.request)
-    const url = text(request.url)
-    if (url === undefined) {
+    const fullUrl = text(request.url)
+    if (fullUrl === undefined) {
       this.#ignoredEvents += 1
       return
     }
+    const url = truncateUrl(fullUrl)
     // A redirect names the next address, so a request of another session is found by the last one.
     const redirectedFrom = text(details(event.redirectResponse).url)
-    const known = this.#findOrLink(sessionId, requestId, redirectedFrom ?? url)
+    const known = this.#resolveAndLink(sessionId, requestId, redirectedFrom ?? url)
     if (known === undefined) {
-      this.#begin(sessionId, requestId, url, text(request.method) ?? 'GET', event)
-      return
+      this.#begin(sessionId, requestId, url, text(request.method) ?? 'GET', {
+        frameId: text(event.frameId),
+        resourceType: text(event.type),
+        initiatorType: text(details(event.initiator).type),
+      })
+    } else if (event.redirectResponse !== undefined) {
+      this.#followRedirect(known, url)
     }
-    // Chrome sends the same event again, with `redirectResponse`, when the server redirected.
-    if (event.redirectResponse === undefined) return
+    // Any other repeat of a known request is Chrome saying the same thing again.
+  }
+
+  #followRedirect(record: TrackedRequest, url: string): void {
     // The record always shows the address that the request has now. Past a bound the chain stops
     // growing, so it may leave out the middle hops.
-    if (known.chain.length < MAX_CHAIN_LENGTH && this.#remember(url)) known.chain.push(cut(url))
-    known.url = cut(url)
-    known.status = undefined
-    known.mimeType = undefined
-    known.decodedBytes = 0
-    known.activeSince = performance.now()
+    if (record.chain.length < MAX_CHAIN_LENGTH && !this.#isUrlBudgetSpent()) {
+      record.chain.push(url)
+      this.#urlChars += url.length
+    }
+    record.url = url
+    record.status = undefined
+    record.mimeType = undefined
+    record.decodedBytes = 0
+    record.activeSince = performance.now()
     this.#touch()
   }
 
-  #begin(sessionId: string, requestId: string, url: string, method: string, event: Details): void {
-    if (this.#records.length >= this.#maxRecords || this.#overBudget()) {
+  #begin(
+    sessionId: string,
+    requestId: string,
+    url: string,
+    method: string,
+    start: {
+      frameId: string | undefined
+      resourceType: string | undefined
+      initiatorType: string | undefined
+    },
+  ): void {
+    if (this.#records.length >= this.#maxRecords || this.#isUrlBudgetSpent()) {
       this.#truncated = true
       return
     }
-    this.#remember(url)
-    const record = new TrackedRequest(
-      { sessionId, requestId, url: cut(url), method },
-      performance.now(),
-    )
-    record.frameId = text(event.frameId)
-    record.resourceType = text(event.type)
-    record.initiator = text(details(event.initiator).type)
+    this.#urlChars += url.length
+    const record = new TrackedRequest({ sessionId, requestId, url, method }, performance.now())
+    record.frameId = start.frameId
+    record.resourceType = start.resourceType
+    record.initiator = start.initiatorType
     record.longLived = record.resourceType === 'EventSource' || record.resourceType === 'WebSocket'
     if (!record.longLived) this.#pending.add(record)
     this.#records.push(record)
@@ -347,19 +373,21 @@ export class RequestTable {
   }
 
   #webSocketCreated(sessionId: string, requestId: string, event: Details): void {
-    const url = text(event.url)
-    if (url === undefined || this.#findOrLink(sessionId, requestId, url) !== undefined) {
+    const fullUrl = text(event.url)
+    const url = fullUrl === undefined ? undefined : truncateUrl(fullUrl)
+    if (url === undefined || this.#resolveAndLink(sessionId, requestId, url) !== undefined) {
       this.#ignoredEvents += 1
       return
     }
     this.#begin(sessionId, requestId, url, 'GET', {
-      type: 'WebSocket',
-      initiator: event.initiator,
+      frameId: undefined,
+      resourceType: 'WebSocket',
+      initiatorType: text(details(event.initiator).type),
     })
   }
 
   #progress(method: string, sessionId: string, requestId: string, event: Details): void {
-    const record = this.#findOrLink(sessionId, requestId)
+    const record = this.#resolveAndLink(sessionId, requestId)
     if (record === undefined) {
       this.#ignoredEvents += 1
       return
@@ -367,7 +395,8 @@ export class RequestTable {
     switch (method) {
       case 'Network.responseReceived': {
         const response = details(event.response)
-        record.status = count(response.status) || undefined
+        const status = positiveOrZero(response.status)
+        record.status = status > 0 ? status : undefined
         record.mimeType = text(response.mimeType)
         record.resourceType = text(event.type) ?? record.resourceType
         record.frameId ??= text(event.frameId)
@@ -377,14 +406,15 @@ export class RequestTable {
         break
       }
       case 'Network.dataReceived':
-        record.decodedBytes += count(event.dataLength)
+        record.decodedBytes += positiveOrZero(event.dataLength)
+        // Data is not a change of state: it does not move the quiet time or wake a waiter.
         return
       case 'Network.requestServedFromCache':
         record.fromCache = true
         break
       case 'Network.loadingFinished':
         this.#end(record, 'finished')
-        record.encodedBytes = count(event.encodedDataLength)
+        record.encodedBytes = positiveOrZero(event.encodedDataLength)
         break
       case 'Network.loadingFailed':
         this.#end(record, 'failed')
@@ -397,6 +427,7 @@ export class RequestTable {
         this.#end(record, 'finished')
         break
       default:
+        // An event that the table does not follow is not activity.
         return
     }
     this.#touch()
@@ -407,7 +438,7 @@ export class RequestTable {
    * that request is still pending and either has this address (`url` is given) or is the only
    * pending one with this id.
    */
-  #findOrLink(sessionId: string, requestId: string, url?: string): TrackedRequest | undefined {
+  #resolveAndLink(sessionId: string, requestId: string, url?: string): TrackedRequest | undefined {
     const direct = this.#byPair.get(pairKey(sessionId, requestId))
     if (direct !== undefined) {
       direct.lastSessionId = sessionId
@@ -448,22 +479,15 @@ export class RequestTable {
     else if (!sharing.includes(record)) sharing.push(record)
   }
 
-  #remember(url: string): boolean {
-    this.#urlChars += cut(url).length
-    return !this.#overBudget()
-  }
-
-  #overBudget(): boolean {
-    if (this.#urlChars > MAX_TOTAL_URL_CHARS) this.#truncated = true
-    return this.#urlChars > MAX_TOTAL_URL_CHARS
+  /** True once the addresses held together pass their bound; the table then records no more. */
+  #isUrlBudgetSpent(): boolean {
+    const spent = this.#urlChars > MAX_TOTAL_URL_CHARS
+    if (spent) this.#truncated = true
+    return spent
   }
 
   #touch(): void {
     this.#lastActivityAt = performance.now()
     this.#notify()
   }
-}
-
-function cut(url: string): string {
-  return url.length > MAX_URL_CHARS ? url.slice(0, MAX_URL_CHARS) : url
 }

@@ -28,7 +28,7 @@ export const PIXEL = Buffer.from(
   'base64',
 )
 
-/** `{{A}}` and `{{B}}` in a text file become the two origins. */
+/** `files` gets the two origins, so that a page can name the other one; the origins have no other use. */
 export async function startSite(files: (origins: [string, string]) => Record<string, SiteFile>) {
   const origins: [string, string] = ['', '']
   const served = new Map<string, number>()
