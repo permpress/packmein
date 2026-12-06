@@ -24,6 +24,19 @@ A message that is not JSON, not an object, or not text closes the client with `C
 
 The client keeps one entry per waiting command, and each entry is removed on reply, timeout, abort or close. The client refuses an oversized message only after the connection has built it, so a connection must bound its own frames before it builds the string. `maxMessageChars` counts characters (UTF-16 code units), not bytes.
 
+## Contexts and targets
+
+`createContext(client)` makes a browser context that holds one capture (`Target.createBrowserContext` with `disposeOnDetach`), and `openPage(client, context)` opens an empty page in it on a flat session. `context.dispose()` closes the context, can be called twice, and resolves when Chrome has already left; any other failure rejects.
+
+`TargetTree.start(client, page, { onTarget })` calls `Target.setAutoAttach` on the capture's own page session with `flatten` and `waitForDebuggerOnStart`, and on each frame and dedicated worker session below it. It never calls it on the browser session, which would pause the targets of every context. For each frame or worker, `onTarget(target)` runs first and Chrome lets the target run only after it returns. If it throws, the capture has failed: `tree.failed` aborts, `tree.settled()` rejects with that error, and the target stays paused until its context is disposed. A target that detaches during its setup is not an error.
+
+- `tree.targets()` lists targets that have a session of their own: the page, each frame that Chrome moved into another process, and each dedicated worker (`kind` is `page`, `frame`, `worker`, `popup` or `other`).
+- `tree.localFrames()` lists frames that share their parent's process. They have no target; the tree learns them from `Page.frameAttached` and `Page.frameNavigated` on the process's session, so the setup must enable `Page`.
+- A command to a session that has detached or crashed rejects at once with `CdpError('detached')`. The tree enables `Inspector` on the page and on each frame, so that a crash (`Inspector.targetCrashed`) marks the target; a worker's session has no such domain.
+- When the connection ends, every target is marked gone. The tree holds at most `maxTargets` targets and as many local frames (1,000 by default); a page that starts more fails the capture with `INVALID_INPUT`.
+
+What the tests rely on: the harness's sealed Chrome (headless, a temporary profile, a proxy that refuses every address but the local fixture servers) with Chrome's own `IsolateSandboxedIframes` on for the sandboxed-frame test and off for the others. Chrome 158 attaches frames and dedicated workers through a page's auto-attach, but not popups or shared workers; service workers attach only from the browser session. The tree therefore lists the frames and workers of its page, and a popup stays outside it.
+
 ## Names re-exported from core
 
 `@packmein/node` and `@packmein/cli` may not depend on `@packmein/core`, so this package re-exports the names they need from `src/reexports.ts`.
