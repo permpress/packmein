@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { test } from 'node:test'
 import {
   type CaptureItem,
@@ -368,7 +369,7 @@ test('a stream that throws ends the run with its error and releases the spool', 
   assert.equal(counts.releases, 1)
 })
 
-test('a chunk whose constructor names another buffer is still copied before it is hashed', async () => {
+test('a chunk whose constructor names another buffer is copied before it is hashed, so changing that buffer later changes nothing', async () => {
   const shared = new Uint8Array(40)
   const hostile = sampleBytes(40)
   Object.defineProperty(hostile, 'constructor', {
@@ -378,15 +379,19 @@ test('a chunk whose constructor names another buffer is still copied before it i
       },
     },
   })
-  const items: CaptureItem[] = [
-    ...pageItems(IMAGE_PAGE),
-    resourceHeader('a'),
-    { kind: 'chunk', handle: 'a', index: 0, data: hostile, last: true },
-  ]
+  async function* items(): AsyncIterable<CaptureItem> {
+    yield* pageItems(IMAGE_PAGE)
+    yield resourceHeader('a')
+    yield { kind: 'chunk', handle: 'a', index: 0, data: hostile, last: true }
+    // The producer rewrites its buffer while the run goes on.
+    shared.fill(0x3c)
+  }
   const out = collectingSink()
-  const report = await pack(items, setupFor(out.sink))
-  shared.fill(0x3c)
-  assert.equal(report.resources[0]?.outcome, 'embedded')
+  const report = await pack(items(), setupFor(out.sink))
   const written = new TextDecoder().decode(Buffer.concat(out.writes))
   assert.ok(written.includes(platformBase64(sampleBytes(40))))
+  assert.equal(
+    report.resources[0]?.sha256,
+    createHash('sha256').update(sampleBytes(40)).digest('hex'),
+  )
 })

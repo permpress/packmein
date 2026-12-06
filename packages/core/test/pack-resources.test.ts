@@ -214,7 +214,7 @@ test('a resource over limits.resourceBytes keeps its status, reports the bytes c
   assert.equal(report.resources[0]?.bytes, 200)
 })
 
-test('a resource that is not loaded keeps the header values and gets no computed ones', async () => {
+test('a resource that is not loaded keeps no size or hash from its header', async () => {
   const items = [
     ...pageItems(IMAGE_PAGE),
     {
@@ -227,7 +227,10 @@ test('a resource that is not loaded keeps the header values and gets no computed
     } as const,
   ]
   const record = await readRecord(items)
-  assert.deepEqual([record?.bytes, record?.sha256, record?.status], [5, 'cd', 'blocked'])
+  assert.deepEqual(
+    [record?.bytes, record?.sha256, record?.status],
+    [undefined, undefined, 'blocked'],
+  )
 })
 
 test('a header sha256 in upper case is the same digest', async () => {

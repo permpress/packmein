@@ -48,7 +48,14 @@ function isMpegFrameHeader(head: Uint8Array): boolean {
   const bitrateIndex = third >> 4
   const sampleRateIndex = (third >> 2) & 0b11
   // Index values of all ones, and of 11 for the rate, are reserved: UTF-16 text such as `FF FE 3C 00` has them.
-  return version !== 0b01 && layer !== 0b00 && bitrateIndex !== 0b1111 && sampleRateIndex !== 0b11
+  // Layer I (0b11) is left out as well: it is rare, and a UTF-16 byte order mark, `FF FE`, would match it.
+  return (
+    version !== 0b01 &&
+    layer !== 0b00 &&
+    layer !== 0b11 &&
+    bitrateIndex !== 0b1111 &&
+    sampleRateIndex !== 0b11
+  )
 }
 
 /**

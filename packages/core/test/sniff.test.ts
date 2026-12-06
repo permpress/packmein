@@ -86,6 +86,9 @@ test('HTML saved as UTF-16 with a byte order mark is not audio', () => {
     )
   assert.equal(sniffMediaType(utf16('<html></html>')), undefined)
   assert.equal(sniffMediaType(utf16('<svg/>')), undefined)
+  for (const text of ['\n<html>', ' <svg/>', '\t<p>', 'hello']) {
+    assert.equal(sniffMediaType(utf16(text)), undefined, JSON.stringify(text))
+  }
   assert.equal(sniffMediaType(head([0xff, 0xff, 0xff, 0xff])), undefined)
   assert.equal(sniffMediaType(head([0xff, 0xfb, 0xf0, 0x00])), undefined, 'bitrate index 15')
   assert.equal(sniffMediaType(head([0xff, 0xfb, 0x9c, 0x00])), undefined, 'sample rate index 3')

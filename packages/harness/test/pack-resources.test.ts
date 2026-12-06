@@ -5,18 +5,19 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
-import { type ChromeSession, openChromeSession } from '../src/in-chrome.ts'
+import type { ChromeSession } from '../src/in-chrome.ts'
 import { FIXTURES_ROOT } from '../src/manifest.ts'
 import { readSavedResources } from '../src/resources.ts'
 import { documentOf, el, records, resourceItems } from './hostile-build.ts'
 import { runPack } from './hostile-run.ts'
 import { BROWSER_TEST, scratchPages } from './offline-helpers.ts'
+import { openLimitedSession } from './step-limit.ts'
 
 let session: ChromeSession
 before(async () => {
-  session = await openChromeSession()
+  session = await openLimitedSession()
 }, BROWSER_TEST)
-after(() => session.close(), BROWSER_TEST)
+after(() => session?.close(), BROWSER_TEST)
 
 const pages = scratchPages()
 

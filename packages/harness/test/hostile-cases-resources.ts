@@ -145,12 +145,12 @@ const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'imag
 const PLAYABLE_TYPES = ['audio/mpeg', 'audio/ogg', 'audio/wav', 'video/mp4', 'video/webm']
 
 /** One element per allowed type and slot: each resource holds markup, and each use is one resource. */
-function everySlot(bytes: Uint8Array, label: string): CaptureItem[] {
+function everySlot(bytesOf: (type: string) => Uint8Array, label: string): CaptureItem[] {
   const resources: CaptureItem[] = []
   const elements: Piece[] = []
   const use = (type: string, element: string, attribute: string): void => {
     const handle = `${label}-${resources.length}`
-    resources.push(...resourceItems(handle, type, bytes))
+    resources.push(...resourceItems(handle, type, bytesOf(type)))
     elements.push(el(element, { [attribute]: { resource: handle } }))
   }
   for (const type of IMAGE_TYPES) {
@@ -260,14 +260,47 @@ const resourceCase = (
   ...rest,
 })
 
+const ascii = (text: string): number[] => Array.from(text, (character) => character.charCodeAt(0))
+const SIZE = [0x24, 0, 0, 0]
+/** How a file of each allowed type starts, as the packer's sniffer reads it. */
+const SIGNATURES: Record<string, number[]> = {
+  'image/png': PNG_SIGNATURE,
+  'image/jpeg': [0xff, 0xd8, 0xff],
+  'image/gif': ascii('GIF89a'),
+  'image/webp': [...ascii('RIFF'), ...SIZE, ...ascii('WEBP')],
+  'image/avif': [...SIZE, ...ascii('ftypavif')],
+  'audio/mpeg': ascii('ID3'),
+  'audio/ogg': ascii('OggS'),
+  'audio/wav': [...ascii('RIFF'), ...SIZE, ...ascii('WAVE')],
+  'video/mp4': [...SIZE, ...ascii('ftypisom')],
+  'video/webm': [0x1a, 0x45, 0xdf, 0xa3],
+}
+const polyglot = (markup: Uint8Array) => (type: string) =>
+  Uint8Array.from([...(SIGNATURES[type] ?? []), ...markup])
+
 export const RESOURCES: HostileCase[] = [
+  // Markup behind a real signature is a file of that type to the packer, so it reaches every slot
+  // of its family and Chrome judges what it does there.
+  ...[
+    ['svg', SVG_BYTES],
+    ['html', HTML_BYTES],
+  ].map(([label, markup]) =>
+    resourceCase(
+      `${label as string}-bytes-behind-a-signature-under-every-allowed-type-and-slot`,
+      () => everySlot(polyglot(markup as Uint8Array), `${label as string}-signed`),
+      {
+        by: 'escaping',
+        present: ['data:image/png;base64,', 'data:audio/ogg;base64,', 'data:video/webm;base64,'],
+      },
+    ),
+  ),
   ...[
     ['svg', SVG_BYTES],
     ['html', HTML_BYTES],
   ].map(([label, bytes]) =>
     resourceCase(
       `${label as string}-bytes-under-every-allowed-type-and-slot`,
-      () => everySlot(bytes as Uint8Array, label as string),
+      () => everySlot(() => bytes as Uint8Array, label as string),
       {
         // The packer finds the type from the bytes: markup has none, whatever the label says.
         losses: ['media-type-refused'],

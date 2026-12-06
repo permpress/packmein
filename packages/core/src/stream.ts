@@ -153,12 +153,13 @@ function heldUnits(item: CaptureItem): number {
  */
 function adoptFingerprint(entry: ResourceEntry): boolean {
   const { record, fingerprint } = entry
-  if (record.status === 'oversized' && entry.expectsChunks) {
-    // Counted from every chunk, but the bytes after the limit were not hashed.
-    record.bytes = entry.bytes
+  if (record.status !== 'loaded') {
+    // A hash from the header was never checked. An oversized resource's size was counted from every chunk.
     delete record.sha256
+    if (record.status === 'oversized' && entry.expectsChunks) record.bytes = entry.bytes
+    else delete record.bytes
+    return false
   }
-  if (record.status !== 'loaded') return false
   const found = fingerprint.finish()
   const headerDiffers =
     (record.bytes !== undefined && record.bytes !== found.bytes) ||
