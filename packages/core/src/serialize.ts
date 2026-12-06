@@ -281,7 +281,10 @@ function claimResourceAddress(
   return `data:${mediaType};base64,${token}`
 }
 
-/** Characters of a value that the offline scan reads without quotes, comments, escapes or at-rules. */
+/**
+ * Characters of a value that the offline scan reads without quotes, comments, escapes or at-rules.
+ * A form feed is absent because `cleanText` has replaced it before this test runs.
+ */
 const PLAIN_CSS = /^[-\w#%.,+()\t\n\r ]*$/
 /** A function that loads an address, as the offline scan knows them. */
 const LOADING_FUNCTION = /(?:url|src|image|image-set|cross-fade)\s*\(/i
@@ -416,9 +419,7 @@ function judgeElement(op: ElementOp): ElementFate {
 
 function writeChild(writer: Writer, child: SourceChild, parent: TreeElement): void {
   if (!isElement(child)) {
-    const { text, hadControlCharacter } = cleanText(child.text)
-    if (hadControlCharacter) writer.log.note('control-character-replaced', '#text')
-    appendText(writer, parent, text)
+    appendText(writer, parent, cleanAndNote(writer, child.text, TEXT_NODE_LOSS_NAME))
     return
   }
   if (TEXT_ONLY_ELEMENTS.has(parent.name)) {
@@ -591,9 +592,13 @@ function writeFrame(writer: Writer, source: SourceElement, parent: TreeElement):
   closeElement(writer, element)
 }
 
-function keptRootValue(writer: Writer, name: string, value: string): string {
+/** What the loss lists for a text node; a leading `#` cannot start an attribute name. */
+const TEXT_NODE_LOSS_NAME = '#text'
+
+/** The cleaned value, after noting a control character replaced in it under `lossName`. */
+function cleanAndNote(writer: Writer, value: string, lossName: string): string {
   const { text, hadControlCharacter } = cleanText(value)
-  if (hadControlCharacter) writer.log.note('control-character-replaced', name)
+  if (hadControlCharacter) writer.log.note('control-character-replaced', lossName)
   return text
 }
 
@@ -612,7 +617,7 @@ function rootAttributes(writer: Writer, attributes: readonly Attribute[]): [stri
       limit !== undefined &&
       value.length <= limit &&
       !kept.some(([keptName]) => keptName === name)
-    if (isKept) kept.push([name, keptRootValue(writer, name, value)])
+    if (isKept) kept.push([name, cleanAndNote(writer, value, name)])
     else writer.log.note('attribute-dropped-by-policy', name)
   }
   return kept

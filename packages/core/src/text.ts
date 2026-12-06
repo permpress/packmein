@@ -1,4 +1,4 @@
-/** Every control character except tab, line feed and carriage return: the offline scan refuses these. */
+/** Every control character except tab, line feed and carriage return (so `\f`, `\v`, `\x7f`): the offline scan refuses these. */
 const REPLACED_CONTROL_CHARACTER = /(?![\t\n\r])\p{Cc}/gu
 
 export interface CleanedText {
@@ -7,7 +7,7 @@ export interface CleanedText {
   hadControlCharacter: boolean
 }
 
-/** Lone surrogates and control characters become U+FFFD. Each is one code unit, so the length holds. */
+/** Lone surrogates and control characters become U+FFFD. Each is one code unit, so `value.length` limits still hold. */
 export function cleanText(text: string): CleanedText {
   const wellFormed = text.toWellFormed()
   const cleaned = wellFormed.replace(REPLACED_CONTROL_CHARACTER, '\uFFFD')
