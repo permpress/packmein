@@ -64,7 +64,10 @@ function isMpegFrameHeader(head: Uint8Array): boolean {
 export function sniffMediaType(givenHead: Uint8Array): string | undefined {
   // A caller may pass more than `SNIFF_BYTES`; later bytes must never change the answer.
   const head = givenHead.subarray(0, SNIFF_BYTES)
+  // First: the four size bytes of an `ftyp` box may spell the start of another signature.
+  const isoType = sniffIsoMediaType(head)
+  if (isoType) return isoType
   const known = SIGNATURES.find(({ signature }) => startsWith(head, signature))
   if (known) return known.mediaType
-  return sniffIsoMediaType(head) ?? (isMpegFrameHeader(head) ? 'audio/mpeg' : undefined)
+  return isMpegFrameHeader(head) ? 'audio/mpeg' : undefined
 }

@@ -19,7 +19,7 @@ function startsWithFtyp(head: Uint8Array): boolean {
 
 /**
  * Where the brand list ends: the box size the file states, or the end of the head. A size of 0
- * (to the end of the file), 1 (a 64-bit size that follows), one below the fixed fields or one past
+ * (to the end of the file), 1 (a 64-bit size follows, a layout this scan does not read), one below the fixed fields or one past
  * the head cannot be trusted, so the head decides. Nothing is read past the head.
  */
 function brandListEnd(head: Uint8Array): number {

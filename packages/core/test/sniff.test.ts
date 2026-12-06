@@ -138,6 +138,26 @@ test('a box size that cannot be trusted leaves the head to decide, and nothing t
   }
 })
 
+test('a size that spells another signature does not change the type of an ftyp box', () => {
+  for (const sizeBytes of [
+    [0, 1, 0, 0],
+    ascii('OggS'),
+    ascii('wOFF'),
+    ascii('true'),
+    ascii('OTTO'),
+  ]) {
+    const box = ftypBox(0, 'isom', ['mp42'])
+    box.set(sizeBytes)
+    assert.equal(sniffMediaType(box), 'video/mp4', String(sizeBytes))
+  }
+})
+
+test('the minor version is not a compatible brand', () => {
+  const box = ftypBox(20, 'mif1', ['miaf'])
+  box.set(ascii('avif'), 12)
+  assert.equal(sniffMediaType(box), 'video/mp4')
+})
+
 test('a box of 16 bytes has no compatible brands', () => {
   assert.equal(sniffMediaType(ftypBox(16, 'mif1', ['avif'])), 'video/mp4')
 })
@@ -156,9 +176,11 @@ test('a head that ends inside an ftyp box is read as far as it goes, at every le
 
 test('a view into a larger buffer is read from its own start', () => {
   const box = boxOf('mif1', ['avif'])
+  // The bytes before the view state a size of 16, which would hide the brand if they were read.
   const buffer = new Uint8Array(box.length + 7)
-  buffer.set(box, 3)
-  assert.equal(sniffMediaType(buffer.subarray(3, 3 + box.length)), 'image/avif')
+  buffer.set([0, 0, 0, 16], 0)
+  buffer.set(box, 4)
+  assert.equal(sniffMediaType(buffer.subarray(4, 4 + box.length)), 'image/avif')
   assert.equal(sniffMediaType(Buffer.from(box)), 'image/avif')
 })
 
