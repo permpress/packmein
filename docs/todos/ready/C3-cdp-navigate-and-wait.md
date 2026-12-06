@@ -1,6 +1,6 @@
 # C3: Navigate, wait for load and quiet, and run with page scripts off
 
-> **Decided 2026-12-05 (D73, D83).** D73: the owner chose 'Throw for 400 and above (Recommended)': a status of 400 or more is `NAVIGATION` with the status in the message. D83: the owner chose 'Keep `packmein/<version>` (Recommended)': the route's user-agent token stays `packmein/<version>`, always on, with no caller-set suffix.
+> **Decided 2026-12-05 (D73, D83).** D73: the owner chose 'Throw for 400 and above (Recommended)': a status of 400 or more is `NAVIGATION` with the status in the message. D83: the owner chose 'Keep `packmein/<version>` (Recommended)': the route's user-agent token stays `packmein/<version>`, always on, with no caller-set suffix. D84 (2026-12-06): the owner chose 'Match robots on `packmein` (Recommended)', so H1 matches robots on `packmein` and asks for no suffix.
 
 | Field | Value |
 |---|---|
@@ -99,7 +99,7 @@ make ci
 ## Risks and open questions
 
 1. **HTTP error statuses: decided (D73).** Plan 5.4 names `NAVIGATION` only for navigation failures. A 404 page is a real page and a user may want it; [H1](H1-real-page-runner.md) treats 401, 403 and 429 as `blocked` and wants no retry. The owner chose to throw `NAVIGATION` for status 400 and above and let the caller decide, with the status in the message.
-2. **The user-agent token: decided (D83).** The token is `packmein/<version>`, always on, with no switch and no caller-set suffix (that would be a new option in plan 5.3 and flag in 5.5). [H1](H1-real-page-runner.md) wants its own token, `packmein-harness`, on the route it runs; the route cannot carry it, and H1's note says how that stays open.
+2. **The user-agent token: decided (D83).** The token is `packmein/<version>`, always on, with no switch and no caller-set suffix (that would be a new option in plan 5.3 and flag in 5.5). H1 matches robots on `packmein` (D84), so it needs no token of its own and C3 allows no caller suffix.
 3. **Defaults.** 30 s, 3 s, 500 ms, 25% and 60 s are ours. Plan section 7.2 sets only "capture within 60 s". C13 measures real pages.
 4. **`wait-timed-out` classification.** Marked as dropping content, so a timed-out file is `partial`. That follows plan 5.4. It is the first code that a route (not the packer or the walker) adds, so the table in `losses.ts` changes.
 5. **Pages that need scripts to be readable at all.** With `javascript: false` a single-page app shows an empty shell. That is the option working. The report's `losses` do not say so; whether they should is open for the owner.

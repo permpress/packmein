@@ -1,5 +1,7 @@
 # H1: Score real pages live, three captures each
 
+> **Decided 2026-12-06 (D84).** The owner chose 'Match robots on `packmein` (Recommended)': the runner matches robots groups on `packmein`, the route's token, and sends no `packmein-harness` token and no caller suffix. The identity and robots steps below say so; the note that follows is the earlier state.
+
 > **Note, 2026-12-05 (D83).** The owner chose 'Keep `packmein/<version>` (Recommended)' for the route's user-agent token, so the route sends `packmein/<version>` with no caller-set suffix. Open question 7 is answered for the route. The `packmein-harness` token that this todo describes for the live browser and for robots matching is not covered by D83: the route cannot carry it, so the runner must either match robots on `packmein` for the route's loads or the owner must allow a caller-set suffix. This is not decided here.
 
 > **On hold.** This todo cannot start until the Chrome and command line step has delivered a route that captures a real page and the egress tests of plan section 5.6. The todos are written (plan section 9.4): [C11b](C11b-cli-binary-and-output.md) delivers the `packmein` command that this runner starts, and [C8c](C8c-egress-tests.md) delivers the egress tests, which must pass before the route's own Chrome reaches the public internet from CI. Both are in `Depends on` below. This banner stays until both are in `done/`, and it overrides `Depends on` until then (see the [todos README](../README.md)).
@@ -135,8 +137,8 @@ Rules: `code` is a plan 5.4 error name or `EXIT_<n>` and nothing else. No messag
 
 ### Politeness is built in, with no switch to turn it off
 
-- **Identity.** Chrome's own user agent plus a product token, `packmein-harness/<version> (+https://github.com/permpress/packmein)`, on the live browser and the route. Robots groups are matched on the same token, `packmein-harness`. `chrome.ts` gains a user agent switch for this. The route must honour it too, which the Chrome step's todos have to settle.
-- **Robots.** One `GET /robots.txt` per origin per run, sent with that agent, read per RFC 9309: the group for `packmein-harness`, else `*`, the longest matching rule, `$` and `*`. A 4xx answer means allowed; a 5xx answer or no answer means disallowed. `/robots.txt` itself is always allowed, and its own redirects are followed up to five times. A group named `packmein` does not match. Several groups that match the token are merged; the longest rule wins and `allow` wins a tie; paths are compared after percent-encoding is normalised; at least 500 KiB of the file is read. `Crawl-delay` is honoured; a page whose host asks for more than 60 s is `robots`. `robots.ts` is our own code; no robots package is added.
+- **Identity.** Chrome's own user agent plus the product token `packmein/<version> (+https://github.com/permpress/packmein)`, on the live browser and the route (D83, D84). Robots groups are matched on `packmein`, with no `packmein-harness` token and no caller suffix. `chrome.ts` gains a user agent switch for the live browser; the route sends its own token (C3).
+- **Robots.** One `GET /robots.txt` per origin per run, sent with that agent, read per RFC 9309: the group for `packmein`, else `*`, the longest matching rule, `$` and `*`. A 4xx answer means allowed; a 5xx answer or no answer means disallowed. `/robots.txt` itself is always allowed, and its own redirects are followed up to five times. A group named `packmein-harness` does not match. Several groups that match the token are merged; the longest rule wins and `allow` wins a tie; paths are compared after percent-encoding is normalised; at least 500 KiB of the file is read. `Crawl-delay` is honoured; a page whose host asks for more than 60 s is `robots`. `robots.ts` is our own code; no robots package is added.
 - **Redirects are checked before they are followed.** Before any browser load, the runner follows the page's redirects itself, one hop at a time, through the same checked connection as the proxy (below), reads no body, and checks robots for the origin of each hop. A disallowed hop makes the page `robots` with no browser load.
 - **Rate.** One load at a time per host and at least 10 s between two loads of one host; up to two pages at once across different hosts (`--pages-at-once`, proposed default 2). Each page costs six loads (three references, three captures), plus the route's own subresource loads.
 - **No retries.** The three captures are the only attempts. A 401, 403 or 429 on the page's document, or a response that carries a challenge header such as `cf-mitigated: challenge` (status and headers only, no reading of the body), makes the page `blocked` for the run, and the runner does not try again. A `Retry-After` is honoured by skipping.
@@ -207,7 +209,7 @@ The proxy builds a `net.BlockList` from the IANA special-purpose registries. It 
 | A list entry with a password in the address, or a `?token=` parameter | The list is rejected, naming the entry |
 | Three entries for one host | The list is rejected |
 | Fewer than 100 pages have a verdict | `run.complete` is false and the run is reported as incomplete |
-| robots.txt disallows the page for `packmein-harness`, allows `*` | Outcome `robots`; no load of the page |
+| robots.txt disallows the page for `packmein`, allows `*` | Outcome `robots`; no load of the page |
 | robots.txt answers 404; answers 500; times out | Allowed; disallowed; disallowed |
 | The page redirects to a host that robots rules disallow | Outcome `robots`; at most the origin is stored |
 | The page answers 403 or 429 | Outcome `blocked`; no second attempt |
@@ -282,7 +284,7 @@ make ci
 4. May a `noisy` page leave the 60% share? Proposed: yes, listed, with a limit of 20% of the pages that were not removed for other reasons.
 5. Is a page's verdict the middle of three captures, or must all three pass?
 6. Is checking robots for the page address enough, or must subresources be checked?
-7. Is it right to add a product token to Chrome's user agent? It identifies us, and some sites then serve a different page. Decided 2026-12-05 (D83) for the route: yes, `packmein/<version>`. Whether H1's own `packmein-harness` token stays is open (see the note at the top).
+7. Is it right to add a product token to Chrome's user agent? It identifies us, and some sites then serve a different page. Decided 2026-12-05 (D83) for the route: yes, `packmein/<version>`. D84 (2026-12-06): robots are matched on `packmein` and H1 adds no token of its own.
 8. Should SingleFile ever run in CI as a separate program, given its AGPL licence? This todo keeps it local.
 9. Which time budget and page concurrency are right for CI (proposed: a budget set from the first measured run, two pages at once)?
 
