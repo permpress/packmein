@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { type CdpConnection, PackmeinError } from '@packmein/cdp'
+import { askForProduct } from './browser-version.ts'
 import { findChrome } from './find.ts'
 import {
   MAX_MESSAGE_BYTES_LIMIT,
@@ -12,7 +13,12 @@ import {
   pipeConnection,
   requireWholeNumber,
 } from './pipe.ts'
-import { type ChromeVersion, chromeVersion, MIN_CHROME_MAJOR } from './version.ts'
+import {
+  type ChromeVersion,
+  chromeVersion,
+  MIN_CHROME_MAJOR,
+  requireSupportedVersion,
+} from './version.ts'
 
 /** A first start of Chrome has taken 17 s, so the limit leaves room. */
 export const DEFAULT_LAUNCH_MS = 30_000
@@ -119,14 +125,6 @@ function requireValidOptions(options: LaunchChromeOptions): void {
   }
 }
 
-function requireSupportedVersion(path: string, version: ChromeVersion): void {
-  if (version.major >= MIN_CHROME_MAJOR) return
-  throw new PackmeinError(
-    'NO_BROWSER',
-    `${path} is ${version.name} ${version.full}; version ${MIN_CHROME_MAJOR} or newer is needed`,
-  )
-}
-
 /** Kills every process in the group; true while the group still exists. */
 function signalGroup(leader: number): boolean {
   try {
@@ -222,8 +220,7 @@ function noBrowserError(why: string, connection: PipeConnection): PackmeinError 
   )
 }
 
-// Far above the ids that a `CdpClient` counts up from, so that these replies match none of its commands.
-const GET_VERSION_ID = 2_000_000_001
+// Far above the ids that a `CdpClient` counts up from, so that this reply matches none of its commands.
 const CLOSE_ID = 2_000_000_002
 
 /** The browser that answers must be the one `--version` named, and above the floor. */
@@ -246,58 +243,6 @@ function failedCleanUp(error: unknown, cleanUpError: unknown): unknown {
   return new PackmeinError('NO_BROWSER', `${message} Then the clean up failed: ${cleanUpError}`, {
     cause: new AggregateError([error, cleanUpError]),
   })
-}
-
-/** Resolves with the product Chrome reports, or rejects as `NO_BROWSER`. */
-function askForVersion(connection: PipeConnection, launchMs: number): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(
-      () => reject(noBrowserError(`Chrome did not answer within ${launchMs} ms`, connection)),
-      launchMs,
-    )
-    let settled = false
-    const settle = (finish: () => void) => {
-      settled = true
-      clearTimeout(timer)
-      finish()
-    }
-    connection.onMessage((text) => {
-      if (settled) return
-      const answer = parseAnswer(text, GET_VERSION_ID)
-      if (answer === undefined) return
-      settle(() =>
-        typeof answer.product === 'string'
-          ? resolve(answer.product)
-          : reject(
-              noBrowserError('Chrome answered Browser.getVersion without a product', connection),
-            ),
-      )
-    })
-    connection.onClose((reason) =>
-      settle(() =>
-        reject(
-          noBrowserError(
-            `Chrome left before it answered: ${reason?.message ?? 'closed'}`,
-            connection,
-          ),
-        ),
-      ),
-    )
-    connection.send(JSON.stringify({ id: GET_VERSION_ID, method: 'Browser.getVersion' }))
-  })
-}
-
-/** The `result` of the reply with this id, if `text` is such a reply. */
-function parseAnswer(text: string, id: number): Record<string, unknown> | undefined {
-  try {
-    const message: unknown = JSON.parse(text)
-    if (typeof message !== 'object' || message === null) return undefined
-    const { id: messageId, result } = message as { id?: unknown; result?: unknown }
-    if (messageId !== id) return undefined
-    return typeof result === 'object' && result !== null ? (result as Record<string, unknown>) : {}
-  } catch {
-    return undefined
-  }
 }
 
 /** Resolves once the connection has closed, or after `waitMs`. */
@@ -355,9 +300,11 @@ export async function launchChrome(options: LaunchChromeOptions = {}): Promise<L
     endGroup = groupEnder(browser.pid)
     // A group is ended as soon as its leader is gone, before its id can be reused.
     browser.once('exit', () => void endGroup().catch(() => {}))
-    connection = pipeConnection(browser, { maxMessageBytes })
-    const product = await askForVersion(connection, launchMs)
-    requireProductMajor(product, version, connection)
+    // `connection` may be undefined to the compiler inside the closure below; `piped` is not.
+    const piped = pipeConnection(browser, { maxMessageBytes })
+    connection = piped
+    const product = await askForProduct(piped, launchMs, (why) => noBrowserError(why, piped))
+    requireProductMajor(product, version, piped)
   } catch (error) {
     connection?.close()
     try {

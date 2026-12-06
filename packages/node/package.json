@@ -14,7 +14,7 @@
   "sideEffects": false,
   "scripts": {
     "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.json",
-    "smoke": "node -e \"import('@packmein/node').then((m) => { if (typeof m.launchChrome !== 'function' || typeof m.findChrome !== 'function' || typeof m.pipeConnection !== 'function') throw new Error('missing export') })\"",
+    "smoke": "node -e \"import('@packmein/node').then((m) => { if (typeof m.launchChrome !== 'function' || typeof m.connectEndpoint !== 'function' || typeof m.findChrome !== 'function' || typeof m.pipeConnection !== 'function') throw new Error('missing export') })\"",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json"
   },
   "engines": {
