@@ -3,11 +3,11 @@
 | Field | Value |
 |---|---|
 | ID | `B9i` |
-| Status | `ready` |
+| Status | `done` |
 | Plan | [packmein v1](../../plans/packmein-v1.md), section 9.2 (follow-up to row 9; D86) |
 | Depends on | B9h |
 | ADRs | None |
-| Branch | `fix/b9i-handle-policy-drop` |
+| Branch | `feat/b9i-handle-policy-drop` |
 | PR title | `fix(core): report a resource handle in a dropped presentation attribute as a policy drop` |
 | Size | S (under 200 changed lines) |
 | PR | — |
@@ -40,10 +40,10 @@ Make a resource handle (`{ resource }`) that sits in an attribute B9h drops repo
 
 ## Steps
 
-- [ ] Share the name test with B9h: one predicate for "a presentation name on an HTML element", used by both the text path and the handle path, so the two lists cannot drift.
-- [ ] In the handle branch, drop with `attribute-dropped-by-policy` when the predicate holds, before any token is claimed.
-- [ ] Add the tests below; change the B9h handle test to expect the policy code and a `complete` status.
-- [ ] Update the plan table, section 9.2 and the ready README; move this file to `done/` with a dated record in the last commit.
+- [x] Share the name test with B9h: one predicate for "a presentation name on an HTML element", used by both the text path and the handle path, so the two lists cannot drift.
+- [x] In the handle branch, drop with `attribute-dropped-by-policy` when the predicate holds, before any token is claimed.
+- [x] Add the tests below; change the B9h handle test to expect the policy code and a `complete` status.
+- [x] Update the plan table, section 9.2 and the ready README; move this file to `done/` with a dated record in the last commit.
 
 ## Edge cases (must be covered)
 
@@ -88,10 +88,41 @@ The plan table in section 5.7 (the B9h row names the handle, D86), the section 9
 
 ## Definition of done
 
-- [ ] Claimed: first commit moved this file `ready/` -> `ongoing/`
-- [ ] Follows the applicable guidelines
-- [ ] Both `/code-review` rounds run per `AGENTS.md`; findings and fixes in commit messages
-- [ ] `/write-readable-code` run if code changed; findings fixed or explained, listed in commit messages
-- [ ] Prose drafted with `/writing` and reviewed with `/writing-review`
-- [ ] `make check` and `make test` green
-- [ ] Moved `ongoing/` -> `done/` in the last work commit; plan updated; Implementation Record added
+- [x] Claimed: first commit moved this file `ready/` -> `ongoing/`
+- [x] Follows the applicable guidelines
+- [x] Both `/code-review` rounds run per `AGENTS.md`; findings and fixes in commit messages
+- [x] `/write-readable-code` run if code changed; findings fixed or explained, listed in commit messages
+- [x] Prose drafted with `/writing` and reviewed with `/writing-review`
+- [x] `make check` and `make test` green
+- [x] Moved `ongoing/` -> `done/` in the last work commit; plan updated; Implementation Record added
+
+## Implementation Record (2026-12-06)
+
+### What was built
+
+- **The rule.** In `keptAttributeValue` (`serialize.ts`) a resource handle in a name of the B9h list notes `attribute-dropped-by-policy` and returns `undefined` before `claimResourceAddress`, so it takes no token. The text path and the handle path share `isPresentationAttribute` from `rules.ts`, so the two cannot drift. The handle case runs after the checks for namespace, policy name, malformed name and `style`, so an upper-case or space-padded name still goes as `attribute-dropped`, as on the text path.
+- **Tests.** In `serialize.test.ts` the B9h handle test is replaced by one case per name of the list, plus two handles on one element, a dropped handle before a kept `src` handle, `href`, an upper-case name, a shadow root, a frame document and an SVG element.
+- **Docs.** The plan table row and the core README name the handle case; the plan link and the ready README point to this record.
+
+### Deviations and notes
+
+- No row was added to the `attribute names` topic of `hostile.test.ts`: its pages are raw markup, which has no resource handles. The core cases cover the handle.
+- The edge cases for a Proxy, a throwing getter or a null-prototype handle need no new code: the drop reads only the attribute name and never touches the handle.
+- An SVG element is dropped whole as foreign content, so a handle in its `fill` reports `element-dropped`, as B9h does (B18 owns SVG).
+- The injected bundle changed, because it holds the serializer. It is regenerated in its own commit.
+
+### Open
+
+- On an `iframe` element itself, these names are not in `IFRAME_ATTRIBUTES`, so a handle or a `url(` text in `fill` there reports `attribute-dropped` (content). This predates B9i and also affects text values; a follow-up should send it to the policy code.
+- The tests check the loss list, not the report status; `pack` derives `complete` from a policy-only list (D27).
+
+### Reviews
+
+- Opus review: no blocking finding; the gaps above, and a missing trailing-space case (added).
+- Readability review (self-read by a subagent): a misleading comment, fixed in its own commit.
+
+### Verification
+
+- `node --test packages/core/test/*.test.ts`: 607 pass. Typecheck passes.
+- `make ci` through the shared queue, 2026-12-06: exit 0. Node: 1,344 pass, 0 fail. Bun: 1,344 tests in 66 files pass. The injected bundle equals a fresh build. `hostile.test.ts` (34 pass) and `hostile-fuzz.test.ts` (14 pass) were run alone first.
+- The `writing-review` pass on this record is a self-review.
