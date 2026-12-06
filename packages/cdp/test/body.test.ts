@@ -24,6 +24,7 @@ interface Load {
   session?: string
   status?: number
   mimeType?: string
+  charset?: string
   type?: string
   /** What `dataReceived` adds up to. */
   dataLength?: number
@@ -58,7 +59,7 @@ async function setup(options: Partial<ByteFetcherOptions> = {}, clientOptions = 
     net.emit(session, 'responseReceived', {
       requestId,
       type: spec.type ?? 'Image',
-      response: { status, mimeType },
+      response: { status, mimeType, charset: spec.charset },
     })
     if (spec.dataLength) {
       net.emit(session, 'dataReceived', { requestId, dataLength: spec.dataLength })
@@ -258,15 +259,20 @@ test('the read limit keeps one reply under the client message limit', () => {
   )
 })
 
-test('a body that would not fit in a message of the client is not asked for', async () => {
-  const { fetcher, reads, load } = await setup({}, { maxMessageChars: 1 * MIB })
-  load({ requestId: '1', url: 'http://a.test/big.png', dataLength: 2 * MIB })
-  assert.deepEqual(await fetcher.outcomeOf('http://a.test/big.png'), {
-    kind: 'miss',
-    reason: 'too-large-for-load',
-  })
-  assert.equal(reads.length, 0)
-  await fetcher.stop()
+test('a body that would not fit in a message is not asked for, whichever limit is the short one', async () => {
+  for (const [options, clientOptions] of [
+    [{}, { maxMessageChars: 1 * MIB }],
+    [{ maxMessageChars: 1 * MIB }, {}],
+  ] as const) {
+    const { fetcher, reads, load } = await setup(options, clientOptions)
+    load({ requestId: '1', url: 'http://a.test/big.png', dataLength: 2 * MIB })
+    assert.deepEqual(await fetcher.outcomeOf('http://a.test/big.png'), {
+      kind: 'miss',
+      reason: 'too-large-for-load',
+    })
+    assert.equal(reads.length, 0)
+    await fetcher.stop()
+  }
 })
 
 test('a request without a size is a miss, because its body could be of any size', async () => {
@@ -575,30 +581,18 @@ test('a body that names a charset, or a stylesheet, is limited as text whatever 
   assert.ok(loadReadLimit({ mimeType: 'image/png', charset: '' }, limits) > asText)
 })
 
-test('a transport limit shorter than the client limit shortens what is read', async () => {
-  const { fetcher, reads, load } = await setup({ maxMessageChars: 1 * MIB })
-  load({ requestId: '1', url: 'http://a.test/big.png', dataLength: 2 * MIB })
-  assert.deepEqual(await fetcher.outcomeOf('http://a.test/big.png'), {
-    kind: 'miss',
-    reason: 'too-large-for-load',
-  })
-  assert.equal(reads.length, 0)
-  await fetcher.stop()
-})
-
 test('text of a declared charset other than UTF-8 is a miss even when it is as long as the bytes', async () => {
-  const { fetcher, bodies, emit, send, finish } = await setup()
-  // Four CJK characters are 4 bytes in some encodings and 12 in UTF-8; the text below is ASCII, so
-  // the lengths agree and only the declared charset can tell.
+  const { fetcher, bodies, load } = await setup()
+  // The text is ASCII, so its UTF-8 length agrees with the bytes and only the declared charset can tell.
   bodies.set('1', { result: { body: 'abcd', base64Encoded: false } })
-  send('page', '1', 'http://a.test/wide.css', { type: 'Stylesheet' })
-  emit('page', 'responseReceived', {
+  load({
     requestId: '1',
+    url: 'http://a.test/wide.css',
     type: 'Stylesheet',
-    response: { status: 200, mimeType: 'text/css', charset: 'ISO-2022-JP' },
+    mimeType: 'text/css',
+    charset: 'ISO-2022-JP',
+    dataLength: 4,
   })
-  emit('page', 'dataReceived', { requestId: '1', dataLength: 4 })
-  finish('page', '1')
   assert.deepEqual(await fetcher.outcomeOf('http://a.test/wide.css'), {
     kind: 'miss',
     reason: 'text-recoded',
