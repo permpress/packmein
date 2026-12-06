@@ -13,10 +13,25 @@ export {
 export type { CdpConnection } from './connection.ts'
 export { type CaptureContext, createContext, type OpenedPage, openPage } from './context.ts'
 export {
+  type CaptureTab,
+  denyDownloads,
+  type NavigateOptions,
+  type NavigationResult,
+  navigate,
+} from './navigate.ts'
+export {
   MAX_RESOURCE_BUFFER_BYTES,
   MAX_TOTAL_BUFFER_BYTES,
   NETWORK_BUFFER_LIMITS,
 } from './network-settings.ts'
+export {
+  applyPageSettings,
+  DEFAULT_VIEWPORT,
+  type PageSettings,
+  type PageSettingsOptions,
+  resolvePageSettings,
+  type Viewport,
+} from './page-settings.ts'
 export * from './reexports.ts'
 export {
   DEFAULT_MAX_RECORDS,
@@ -35,3 +50,18 @@ export {
   TargetTree,
   type TargetTreeOptions,
 } from './targets.ts'
+export {
+  type Clock,
+  COPY_RESERVE,
+  DEFAULT_LOAD_MS,
+  DEFAULT_SETTLE_MS,
+  DEFAULT_TOTAL_MS,
+  type PageWaits,
+  QUIET_MS,
+  resolveTimeouts,
+  type StopReason,
+  type Timeouts,
+  type WaitLimits,
+  waitDeadline,
+  waitForPage,
+} from './wait.ts'

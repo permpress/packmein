@@ -29,6 +29,19 @@ test('getters-replaced and shadow-root-dropped are loss codes that drop content'
   }
 })
 
+test('wait-timed-out is a loss code that drops content, so a timed-out capture is partial', async () => {
+  assert.ok(LOSS_CODES.includes('wait-timed-out'))
+  assert.equal(LOSS_DROPS_CONTENT['wait-timed-out'], true)
+  assert.equal(dropsContent({ code: 'wait-timed-out', detail: '' }), true)
+  const report = await pack(
+    pageItems(pageOf()),
+    setupFor(collectingSink().sink, {
+      losses: [{ code: 'wait-timed-out', detail: 'the load event did not fire' }],
+    }),
+  )
+  assert.equal(report.status, 'partial')
+})
+
 test('a report may leave getters and flags out, and the types refuse other values', () => {
   const getters: GettersSource = 'late-unflagged'
   const flags: readonly ReportFlag[] = ['frame-unavailable']

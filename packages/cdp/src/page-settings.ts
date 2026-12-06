@@ -1,0 +1,113 @@
+import { PackmeinError } from '@packmein/core'
+import type { CdpClient, CdpSession } from './client.ts'
+
+/** Plan 5.3: the viewport when the caller names none. */
+export const DEFAULT_VIEWPORT = { width: 1280, height: 800, scale: 1 } as const
+
+/** Chrome refuses sizes this large anyway; a smaller bound keeps a wrong number from filling memory. */
+const MAX_VIEWPORT_SIDE = 16_384
+const MAX_VIEWPORT_SCALE = 8
+
+/** The project's address in the user agent, so that a site owner can see who asked. */
+const PROJECT_URL = 'https://github.com/permpress/packmein'
+
+export interface Viewport {
+  width: number
+  height: number
+  scale?: number | undefined
+}
+
+export interface PageSettingsOptions {
+  /** `false` runs the capture with page scripts off. Default `true`. */
+  javascript?: boolean | undefined
+  viewport?: Viewport | undefined
+  /** The version of packmein that runs the capture, for the user-agent token. */
+  version: string
+}
+
+/** The settings of one capture, checked and complete, ready to apply to each target. */
+export interface PageSettings {
+  readonly javascript: boolean
+  readonly viewport: Readonly<Required<Viewport>>
+  readonly userAgent: string
+}
+
+/** What a target is to the capture, as `TargetTree` names it. */
+type SettingsTarget = { kind: string; session: CdpSession }
+
+function isWholeNumberIn(value: unknown, max: number): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= max
+}
+
+function checkedViewport(viewport: Viewport | undefined): Required<Viewport> {
+  if (viewport === undefined) return { ...DEFAULT_VIEWPORT }
+  const { width, height, scale = DEFAULT_VIEWPORT.scale } = viewport
+  if (!isWholeNumberIn(width, MAX_VIEWPORT_SIDE) || !isWholeNumberIn(height, MAX_VIEWPORT_SIDE)) {
+    throw new PackmeinError(
+      'INVALID_INPUT',
+      `the viewport width and height must be whole numbers from 1 to ${MAX_VIEWPORT_SIDE}`,
+    )
+  }
+  if (typeof scale !== 'number' || !(scale > 0 && scale <= MAX_VIEWPORT_SCALE)) {
+    throw new PackmeinError(
+      'INVALID_INPUT',
+      `the viewport scale must be above 0 and at most ${MAX_VIEWPORT_SCALE}`,
+    )
+  }
+  return { width, height, scale }
+}
+
+/**
+ * Chrome's own user agent, which keeps `HeadlessChrome` in it, followed by the token that says
+ * packmein is asking. Capture does not pretend to be a person's browser (plan 5.6).
+ */
+async function identify(client: CdpClient, version: string): Promise<string> {
+  if (typeof version !== 'string' || !/^[0-9A-Za-z][0-9A-Za-z.+-]{0,63}$/.test(version)) {
+    throw new PackmeinError('INVALID_INPUT', 'the packmein version is not a plain version string')
+  }
+  const answer = await client.send<{ userAgent?: unknown }>('Browser.getVersion')
+  const chrome = answer?.userAgent
+  if (typeof chrome !== 'string' || chrome === '') {
+    throw new PackmeinError('NAVIGATION', 'Chrome did not say what its user agent is')
+  }
+  return `${chrome} packmein/${version} (+${PROJECT_URL})`
+}
+
+/** Checks the options and reads Chrome's user agent once for the whole capture. */
+export async function resolvePageSettings(
+  client: CdpClient,
+  options: PageSettingsOptions,
+): Promise<PageSettings> {
+  return {
+    javascript: options.javascript !== false,
+    viewport: checkedViewport(options.viewport),
+    userAgent: await identify(client, options.version),
+  }
+}
+
+/**
+ * Applies the settings to one target before Chrome lets it run: call it from the setup of the page
+ * and of each frame. Scripts off and the user agent go to the page and every frame, whatever its
+ * process, so that a cross-origin frame obeys too. The viewport goes to the page only, because a
+ * frame's size is its element's. A worker or any other target gets nothing here.
+ */
+export async function applyPageSettings(
+  target: SettingsTarget,
+  settings: PageSettings,
+): Promise<void> {
+  if (target.kind !== 'page' && target.kind !== 'frame') return
+  const { session } = target
+  if (!settings.javascript) {
+    await session.send('Emulation.setScriptExecutionDisabled', { value: true })
+  }
+  await session.send('Emulation.setUserAgentOverride', { userAgent: settings.userAgent })
+  if (target.kind === 'page') {
+    const { width, height, scale } = settings.viewport
+    await session.send('Emulation.setDeviceMetricsOverride', {
+      width,
+      height,
+      deviceScaleFactor: scale,
+      mobile: false,
+    })
+  }
+}

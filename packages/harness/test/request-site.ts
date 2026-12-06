@@ -10,8 +10,12 @@ export interface SiteFile {
   type?: string
   body?: string | Buffer
   headers?: Record<string, string>
-  /** Never answer; the connection stays open until the site closes. */
+  /** Answer with the headers and a part of the body, then never end; the connection stays open until the site closes. */
   hang?: boolean
+  /** Never answer at all, not even with headers. */
+  silent?: boolean
+  /** Wait this long before answering. */
+  delayMs?: number
 }
 
 export interface Site {
@@ -19,6 +23,8 @@ export interface Site {
   origins: [string, string]
   /** How many times each path was asked for. */
   hits(path: string): number
+  /** The `User-Agent` of each request for `path`, in order. */
+  userAgents(path: string): string[]
   close(): Promise<void>
 }
 
@@ -32,25 +38,39 @@ export const PIXEL = Buffer.from(
 export async function startSite(files: (origins: [string, string]) => Record<string, SiteFile>) {
   const origins: [string, string] = ['', '']
   const served = new Map<string, number>()
+  const agents = new Map<string, string[]>()
+  const timers = new Set<NodeJS.Timeout>()
   const open = new Set<Duplex>()
   let table: Record<string, SiteFile> = {}
   const server = createServer((request, response) => {
     const path = (request.url ?? '').split('?')[0] as string
     served.set(path, (served.get(path) ?? 0) + 1)
+    agents.set(path, [...(agents.get(path) ?? []), request.headers['user-agent'] ?? ''])
     const file = table[path]
-    if (file === undefined) {
-      response.writeHead(404, { 'content-type': 'text/plain' }).end('not found')
-    } else if (file.hang) {
-      response.writeHead(200, { 'content-type': 'text/plain' }).write('a part')
-    } else {
-      response
-        .writeHead(file.status ?? 200, {
-          'content-type': file.type ?? 'text/html; charset=utf-8',
-          'cache-control': 'no-store',
-          ...file.headers,
-        })
-        .end(file.body ?? '')
+    const answer = () => {
+      if (file === undefined) {
+        response.writeHead(404, { 'content-type': 'text/plain' }).end('not found')
+      } else if (file.hang) {
+        response
+          .writeHead(200, { 'content-type': file.type ?? 'text/plain' })
+          .write(file.body ?? 'a part')
+      } else {
+        response
+          .writeHead(file.status ?? 200, {
+            'content-type': file.type ?? 'text/html; charset=utf-8',
+            'cache-control': 'no-store',
+            ...file.headers,
+          })
+          .end(file.body ?? '')
+      }
     }
+    if (file?.silent) return
+    if (file?.delayMs === undefined) return answer()
+    const timer = setTimeout(() => {
+      timers.delete(timer)
+      answer()
+    }, file.delayMs)
+    timers.add(timer)
   })
   // A WebSocket that gets no answer to its upgrade stays connecting for as long as the site lives.
   server.on('upgrade', (_, socket) => open.add(socket))
@@ -62,7 +82,9 @@ export async function startSite(files: (origins: [string, string]) => Record<str
   return {
     origins,
     hits: (path: string) => served.get(path) ?? 0,
+    userAgents: (path: string) => agents.get(path) ?? [],
     async close() {
+      for (const timer of timers) clearTimeout(timer)
       for (const socket of open) socket.destroy()
       server.closeAllConnections()
       await new Promise<void>((done) => server.close(() => done()))

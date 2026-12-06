@@ -78,4 +78,5 @@ export const LOSS_CODES = [
   'shadow-root-dropped',
   'getters-replaced',
   'getters-unverified',
+  'wait-timed-out',
 ] as const
