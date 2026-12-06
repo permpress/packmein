@@ -9,7 +9,7 @@ const LOG = process.env.SINKHOLE_LOG
 const FIX = process.env.SINKHOLE_VARIANT === 'fix'
 const GRACE_MS = Number(process.env.SINKHOLE_GRACE_MS ?? 1000)
 const log = (entry: object) => {
-  if (LOG) appendFileSync(LOG, `${JSON.stringify({ at: Date.now(), ...entry })}\n`)
+  if (LOG) appendFileSync(LOG, `${JSON.stringify({ at: Date.now(), pid: process.pid, ...entry })}\n`)
 }
 
 const VERSION = 5

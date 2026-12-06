@@ -1,10 +1,12 @@
 // Opens a clean local page through the harness's isolated Chrome N times and counts runs that throw.
-// usage: node chrome.ts <label> <runs>
+// usage: node chrome.ts <label> <runs> [session|live]
+// session = openChromeSession (in-chrome.ts); live = openLivePage (watchIsolated, checks after the browser is killed)
 import { createServer, type AddressInfo } from 'node:http'
 import { loadavg } from 'node:os'
+import { openLivePage } from '../../packages/harness/src/open-live.ts'
 import { openChromeSession } from '../../packages/harness/src/in-chrome.ts'
 
-const [label = 'run', runsArg = '10'] = process.argv.slice(2)
+const [label = 'run', runsArg = '10', mode = 'session'] = process.argv.slice(2)
 const runs = Number(runsArg)
 const page = `<!doctype html><meta charset=utf-8><title>clean</title><link rel=stylesheet href=/a.css>
 <img src=/i.svg width=20 height=20><script src=/a.js></script><body><h1>Clean</h1><p>Text.</p>
@@ -24,14 +26,17 @@ for (let i = 1; i <= runs; i++) {
   const started = Date.now()
   let outcome = 'ok'
   try {
-    const session = await openChromeSession({ url: `${origin}/`, localOrigins: [origin] })
-    await session.evaluate('document.title')
-    await session.close()
+    if (mode === 'live') await openLivePage(`${origin}/`, [origin])
+    else {
+      const session = await openChromeSession({ url: `${origin}/`, localOrigins: [origin] })
+      await session.evaluate('document.title')
+      await session.close()
+    }
   } catch (error) {
     outcome = String((error as Error).message).slice(0, 200)
     failures++
   }
-  console.log(JSON.stringify({ label, run: i, load, ms: Date.now() - started, outcome }))
+  console.log(JSON.stringify({ label, mode, run: i, load, ms: Date.now() - started, outcome }))
 }
 console.log(JSON.stringify({ label, summary: true, runs, failures, load: loadavg()[0]?.toFixed(1) }))
 server.close()
