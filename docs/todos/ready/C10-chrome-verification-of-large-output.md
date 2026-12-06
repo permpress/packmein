@@ -1,5 +1,7 @@
 # C10: Verify large output in Chrome without sending one huge message
 
+> **Decided 2026-12-06 (D128, D131).** The owner chose 'C10/C13 measure it (Recommended)' for the memory of C6a's 24 MiB image, and 'Keep until C10/C13 (Recommended)' for C5a's limits of 128 Mi characters per read and 32 MiB per message. This todo measures both.
+
 > **Decided 2026-12-05 (D78).** The owner chose 'No, design A only (Recommended)': no whole-bytes check of the final output is added. Chrome verifies the skeleton in pieces, as D20 decided, and nothing more.
 
 | Field | Value |

@@ -1,5 +1,7 @@
 # C9b: `capture(url, options)`: the whole Node and Bun route, end to end
 
+> **Decided 2026-12-06 (D127, D130, D133, D134).** D127, 'Internal, carried by losses (Recommended)': C6a's miss reasons stay internal, and this todo's losses carry them to the report. D130, 'Yes, share it in C9b (Recommended)': `pack` and the Chrome verifier run under the capture's deadline. D133, 'Fold into C9b/C2c review (Recommended)': review the 10 s registration timeout that can leave an early script on the caller's tab. D134, 'Add to C9b's tests (Recommended)': add a test that aborts inside the verifier, which C5a's abort test does not reach.
+
 > **Owner decision first.** `scripts/check-package-direction.mjs` lets `@packmein/node` import only `@packmein/cdp`. These todos assume the proposal in [C1a](../done/C1a-cdp-client.md): `cdp` re-exports the core names that `node` and `cli` need. If the owner prefers a core line in the `node` row of plan section 6, change this todo before claiming it.
 
 | Field | Value |
