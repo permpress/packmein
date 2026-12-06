@@ -33,6 +33,11 @@ export interface ByteFetcherOptions {
   eagerBudgetBytes?: number | undefined
   /** Default `DEFAULT_PARALLEL_READS`. */
   parallelReads?: number | undefined
+  /**
+   * The longest reply, in characters, that the connection carries, when it is shorter than the
+   * client's limit: the transport has a byte limit of its own (D49). Default: the client's.
+   */
+  maxMessageChars?: number | undefined
 }
 
 /**
@@ -60,17 +65,30 @@ class Limiter {
   }
 
   async run<T>(task: () => Promise<T>): Promise<T> {
+    // A finished task hands its place to the next waiting one, so a new caller cannot slip in between.
     if (this.#running >= this.#limit) {
       await new Promise<void>((resolve) => this.#waiting.push(resolve))
+    } else {
+      this.#running += 1
     }
-    this.#running += 1
     try {
       return await task()
     } finally {
-      this.#running -= 1
-      this.#waiting.shift()?.()
+      const next = this.#waiting.shift()
+      if (next === undefined) this.#running -= 1
+      else next()
     }
   }
+}
+
+/** Settles as `work` does, or rejects with `ABORTED` as soon as `signal` aborts. */
+function untilAborted<T>(work: Promise<T>, signal: AbortSignalLike | undefined): Promise<T> {
+  if (signal === undefined) return work
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(new PackmeinError('ABORTED', 'the capture was aborted'))
+    signal.addEventListener('abort', onAbort, { once: true })
+    work.then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort))
+  })
 }
 
 /** The address of a request from the packer, which may be a getter or a Proxy: read once, and refused unless it is text. */
@@ -109,6 +127,7 @@ export class ByteFetcher {
   readonly #spool: Spool
   readonly #eagerBudgetBytes: number
   readonly #limiter: Limiter
+  readonly #messageChars: number
   readonly #outcomes = new Map<RequestRecord, Promise<ByteOutcome>>()
   readonly #stopping = new AbortController()
   readonly #stopListening: () => void
@@ -127,6 +146,11 @@ export class ByteFetcher {
     const parallelReads = options.parallelReads ?? DEFAULT_PARALLEL_READS
     requireWholeNumber('parallelReads', parallelReads, 1)
     this.#limiter = new Limiter(parallelReads)
+    this.#messageChars = Math.min(
+      options.maxMessageChars ?? Number.MAX_SAFE_INTEGER,
+      this.#client.maxMessageChars,
+    )
+    requireWholeNumber('maxMessageChars', this.#messageChars, 1)
     this.#stopListening = this.#table.onEnded((record) => this.#start(record))
   }
 
@@ -176,7 +200,7 @@ export class ByteFetcher {
   async #decide(record: RequestRecord): Promise<ByteOutcome> {
     const limits = {
       resourceBytes: this.#resourceBytes,
-      messageChars: this.#client.maxMessageChars,
+      messageChars: this.#messageChars,
     }
     const early = decideBeforeReading(record, limits)
     if (early?.kind === 'bytes') return this.#store(record, early.bytes)
@@ -187,9 +211,11 @@ export class ByteFetcher {
     }
     this.#heldBytes += reserved
     let kept = 0
+    // The session that ended the request, taken now: later events may name another.
+    const session = this.#client.session(record.lastSessionId)
     try {
       const body = await this.#limiter.run(() =>
-        readBody(this.#client.session(record.lastSessionId), record, limits, this.#stopping.signal),
+        readBody(session, record, limits, this.#stopping.signal),
       )
       if (body.kind !== 'bytes') return body
       const stored = await this.#store(record, body.bytes)
@@ -204,9 +230,15 @@ export class ByteFetcher {
     this.#lastKey += 1
     const key = String(this.#lastKey)
     let index = 0
-    for (const piece of splitIntoPieces(bytes)) {
-      await this.#spool.write(key, index, piece)
-      index += 1
+    try {
+      for (const piece of splitIntoPieces(bytes)) {
+        await this.#spool.write(key, index, piece)
+        index += 1
+      }
+    } catch (error) {
+      // Pieces already written would stay unaccounted for.
+      await this.#spool.discard(key).catch(() => {})
+      throw error
     }
     return { kind: 'loaded', key, bytes: bytes.length, mediaType: record.mimeType }
   }
@@ -220,7 +252,7 @@ export class ByteFetcher {
     if (this.#stopping.signal.aborted) {
       throw new PackmeinError('ABORTED', 'the byte fetcher was stopped')
     }
-    const outcome = await this.outcomeOf(url)
+    const outcome = await untilAborted(this.outcomeOf(url), signal)
     checkAborted()
     const header = { kind: 'resource', handle: url, url } as const
     switch (outcome.kind) {

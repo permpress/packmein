@@ -31,6 +31,8 @@ export interface RequestRecord {
   /** The status of the last response. 304 means that the body was revalidated, not sent. */
   readonly status: number | undefined
   readonly mimeType: string | undefined
+  /** The charset of the last response, as Chrome reports it; empty or undefined when the response names none. */
+  readonly charset: string | undefined
   /** Bytes on the wire, from `loadingFinished`. */
   readonly encodedBytes: number
   /** The sum of `Network.dataReceived.dataLength` of the last response. */
@@ -119,6 +121,7 @@ class TrackedRequest implements RequestRecord {
   resourceType: string | undefined
   status: number | undefined = undefined
   mimeType: string | undefined = undefined
+  charset: string | undefined = undefined
   encodedBytes = 0
   decodedBytes = 0
   fromCache = false
@@ -395,6 +398,7 @@ export class RequestTable {
     record.url = url
     record.status = undefined
     record.mimeType = undefined
+    record.charset = undefined
     record.decodedBytes = 0
     record.fromCache = false
     record.activeSince = performance.now()
@@ -458,6 +462,7 @@ export class RequestTable {
         const status = positiveOrZero(response.status)
         record.status = status > 0 ? status : undefined
         record.mimeType = label(response.mimeType)
+        record.charset = label(response.charset)
         record.resourceType = label(event.type) ?? record.resourceType
         record.frameId ??= label(event.frameId)
         if (response.fromDiskCache === true || response.fromPrefetchCache === true) {
@@ -522,8 +527,8 @@ export class RequestTable {
     let ended = 0
     for (const record of [...this.#pending]) {
       if (record.lastSessionId !== sessionId) continue
-      this.#end(record, 'failed')
       record.failure = { errorText: 'the session ended', blockedReason: undefined }
+      this.#end(record, 'failed')
       ended += 1
     }
     // A target that leaves with nothing pending is not network activity.

@@ -1,4 +1,9 @@
-import { RECORD_LIMITS, type ResourceChunk, type ResourceHandle } from '@packmein/core'
+import {
+  PackmeinError,
+  RECORD_LIMITS,
+  type ResourceChunk,
+  type ResourceHandle,
+} from '@packmein/core'
 
 /**
  * The pieces a body is stored in, each at most `RECORD_LIMITS.chunkBytes` long. An empty body is
@@ -33,8 +38,10 @@ export async function* toChunks(
     }
     held = piece
   }
-  if (held !== undefined) {
-    beforeEach()
-    yield { kind: 'chunk', handle, index, data: held, last: true }
+  // A stored body always has a piece, so none means that the spool lost it.
+  if (held === undefined) {
+    throw new PackmeinError('INVALID_INPUT', 'the spool holds no bytes for this resource')
   }
+  beforeEach()
+  yield { kind: 'chunk', handle, index, data: held, last: true }
 }

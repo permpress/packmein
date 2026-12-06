@@ -58,12 +58,24 @@ const TEXT_LIKE = /text|json|xml|script|svg|html|css|csv|yaml|urlencoded/i
  * over the client's limit closes the client, so the limit depends on how the body will be written:
  * base64 takes 4 characters for 3 bytes and text may take 6 characters for 1 byte.
  */
-export function loadReadLimit(mimeType: string | undefined, limits: ReadLimits): number {
+export function loadReadLimit(
+  response: {
+    mimeType: string | undefined
+    charset?: string | undefined
+    resourceType?: string | undefined
+  },
+  limits: ReadLimits,
+): number {
   const room = Math.max(0, limits.messageChars - SLACK_CHARS)
-  const bytesInMessage =
-    mimeType === undefined || TEXT_LIKE.test(mimeType)
-      ? Math.floor(room / JSON_ESCAPE_FACTOR)
-      : Math.floor((room * 3) / 4)
+  // Chrome decodes a body that names a charset, and a stylesheet, whatever its type says.
+  const mayBeText =
+    response.mimeType === undefined ||
+    TEXT_LIKE.test(response.mimeType) ||
+    (response.charset !== undefined && response.charset !== '') ||
+    response.resourceType === 'Stylesheet'
+  const bytesInMessage = mayBeText
+    ? Math.floor(room / JSON_ESCAPE_FACTOR)
+    : Math.floor((room * 3) / 4)
   return Math.min(limits.resourceBytes, MAX_LOAD_READ_BYTES, bytesInMessage)
 }
 
@@ -97,17 +109,19 @@ export function decideBeforeReading(
   if (record.resourceType === undefined || !READ_TYPES.has(record.resourceType)) {
     return { kind: 'miss', reason: 'not-read-type' }
   }
-  // An error page is not the resource: an image that answered 404 is a broken image.
-  if (record.status !== undefined && record.status >= 400) return { kind: 'failed' }
   // Chrome gave an empty body for a revalidated answer at load, and a 206 gives a slice.
   if (record.status === 206) return { kind: 'miss', reason: 'partial-206' }
   if (record.status === 304) return { kind: 'miss', reason: 'empty-304' }
   if (record.status === 204) return { kind: 'bytes', bytes: EMPTY_BODY }
+  // An error page or an unfollowed redirect is not the resource: an image that answered 404 is a broken image.
+  if (record.status !== undefined && (record.status < 200 || record.status >= 300)) {
+    return { kind: 'failed' }
+  }
   // Without a size, a body could be larger than a message may be, and one that big ends the client.
   if (record.decodedBytes === 0) return { kind: 'miss', reason: 'size-unknown' }
   // The sum of `dataLength` is the decoded size. A compressed bomb is long after decoding.
   if (record.decodedBytes > limits.resourceBytes) return { kind: 'oversized' }
-  if (record.decodedBytes > loadReadLimit(record.mimeType, limits)) {
+  if (record.decodedBytes > loadReadLimit(record, limits)) {
     return { kind: 'miss', reason: 'too-large-for-load' }
   }
   return undefined
@@ -125,6 +139,10 @@ const encoder = new TextEncoder()
  * longer or shorter once decoded and encoded again.
  */
 function bytesOfText(text: string, record: RequestRecord): Uint8Array | undefined {
+  const charset = record.charset?.toLowerCase()
+  if (charset !== undefined && charset !== '' && charset !== 'utf-8' && charset !== 'utf8') {
+    return undefined
+  }
   const bytes = encoder.encode(text)
   return bytes.length === record.decodedBytes ? bytes : undefined
 }

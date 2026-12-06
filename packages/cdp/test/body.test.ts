@@ -248,12 +248,12 @@ test('a body over resourceBytes is oversized and not asked for; one over the loa
 test('the read limit keeps one reply under the client message limit', () => {
   const limits = { resourceBytes: 100 * MIB, messageChars: 31 * MIB }
   // Base64 takes four characters for three bytes; text may take six characters for one.
-  assert.ok(loadReadLimit('image/png', limits) <= Math.floor((31 * MIB * 3) / 4))
-  assert.ok(loadReadLimit('image/png', limits) > 23 * MIB)
-  assert.ok(loadReadLimit('text/css', limits) <= Math.floor((31 * MIB) / 6))
-  assert.ok(loadReadLimit(undefined, limits) <= Math.floor((31 * MIB) / 6))
+  assert.ok(loadReadLimit({ mimeType: 'image/png' }, limits) <= Math.floor((31 * MIB * 3) / 4))
+  assert.ok(loadReadLimit({ mimeType: 'image/png' }, limits) > 23 * MIB)
+  assert.ok(loadReadLimit({ mimeType: 'text/css' }, limits) <= Math.floor((31 * MIB) / 6))
+  assert.ok(loadReadLimit({ mimeType: undefined }, limits) <= Math.floor((31 * MIB) / 6))
   assert.equal(
-    loadReadLimit('image/png', { resourceBytes: 100 * MIB, messageChars: 500 * MIB }),
+    loadReadLimit({ mimeType: 'image/png' }, { resourceBytes: 100 * MIB, messageChars: 500 * MIB }),
     MAX_LOAD_READ_BYTES,
   )
 })
@@ -565,4 +565,102 @@ test('a hook call after stop is refused, not answered from a spool that was rele
     ask(fetcher, 'http://a.test/1.png'),
     (error) => error instanceof PackmeinError && error.code === 'ABORTED',
   )
+})
+
+test('a body that names a charset, or a stylesheet, is limited as text whatever its type says', () => {
+  const limits = { resourceBytes: 100 * MIB, messageChars: 96 * MIB }
+  const asText = Math.floor((96 * MIB - 4096) / 6)
+  assert.equal(loadReadLimit({ mimeType: 'image/png', charset: 'utf-8' }, limits), asText)
+  assert.equal(loadReadLimit({ mimeType: 'image/png', resourceType: 'Stylesheet' }, limits), asText)
+  assert.ok(loadReadLimit({ mimeType: 'image/png', charset: '' }, limits) > asText)
+})
+
+test('a transport limit shorter than the client limit shortens what is read', async () => {
+  const { fetcher, reads, load } = await setup({ maxMessageChars: 1 * MIB })
+  load({ requestId: '1', url: 'http://a.test/big.png', dataLength: 2 * MIB })
+  assert.deepEqual(await fetcher.outcomeOf('http://a.test/big.png'), {
+    kind: 'miss',
+    reason: 'too-large-for-load',
+  })
+  assert.equal(reads.length, 0)
+  await fetcher.stop()
+})
+
+test('text of a declared charset other than UTF-8 is a miss even when it is as long as the bytes', async () => {
+  const { fetcher, bodies, emit, send, finish } = await setup()
+  // Four CJK characters are 4 bytes in some encodings and 12 in UTF-8; the text below is ASCII, so
+  // the lengths agree and only the declared charset can tell.
+  bodies.set('1', { result: { body: 'abcd', base64Encoded: false } })
+  send('page', '1', 'http://a.test/wide.css', { type: 'Stylesheet' })
+  emit('page', 'responseReceived', {
+    requestId: '1',
+    type: 'Stylesheet',
+    response: { status: 200, mimeType: 'text/css', charset: 'ISO-2022-JP' },
+  })
+  emit('page', 'dataReceived', { requestId: '1', dataLength: 4 })
+  finish('page', '1')
+  assert.deepEqual(await fetcher.outcomeOf('http://a.test/wide.css'), {
+    kind: 'miss',
+    reason: 'text-recoded',
+  })
+  await fetcher.stop()
+})
+
+test('a redirect that was not followed is failed, not served', async () => {
+  const { fetcher, bodies, load } = await setup()
+  bodies.set('1', { result: { body: 'moved', base64Encoded: false } })
+  load({ requestId: '1', url: 'http://a.test/moved.png', status: 301, dataLength: 5 })
+  assert.deepEqual(await fetcher.outcomeOf('http://a.test/moved.png'), { kind: 'failed' })
+  await fetcher.stop()
+})
+
+test('an abort while a read is under way rejects the stream at once', async () => {
+  const release: Array<() => void> = []
+  const net = await startTable({}, ['page'], async (method) => {
+    if (method === 'Network.getResponseBody') await new Promise<void>((done) => release.push(done))
+    return { result: { body: base64Of(bytesOf(3)), base64Encoded: true } }
+  })
+  const fetcher = createByteFetcher({ client: net.client, table: net.table })
+  net.send('page', '1', 'http://a.test/1.png')
+  net.emit('page', 'responseReceived', {
+    requestId: '1',
+    type: 'Image',
+    response: { status: 200, mimeType: 'image/png' },
+  })
+  net.emit('page', 'dataReceived', { requestId: '1', dataLength: 3 })
+  net.finish('page', '1')
+  const abort = new AbortController()
+  const stream = collect(
+    fetcher.fetchResource({ url: 'http://a.test/1.png', frame: 0, kind: 'image' }, abort.signal),
+  )
+  abort.abort()
+  await assert.rejects(
+    stream,
+    (error) => error instanceof PackmeinError && error.code === 'ABORTED',
+  )
+  for (const done of release) done()
+  await fetcher.stop()
+})
+
+test('pieces of a body whose write failed are discarded', async () => {
+  const discarded: string[] = []
+  const inner = memorySpool()
+  const { fetcher, bodies, load } = await setup({
+    spool: {
+      ...inner,
+      write: async (handle, index, data) => {
+        if (index === 1) throw new Error('disk full')
+        await inner.write(handle, index, data)
+      },
+      discard: async (handle) => {
+        discarded.push(handle)
+      },
+    },
+  })
+  const size = RECORD_LIMITS.chunkBytes + 1
+  bodies.set('1', { result: { body: base64Of(bytesOf(size)), base64Encoded: true } })
+  load({ requestId: '1', url: 'http://a.test/1.png', dataLength: size })
+  await assert.rejects(fetcher.outcomeOf('http://a.test/1.png'), /disk full/)
+  assert.deepEqual(discarded, ['1'])
+  await fetcher.stop()
 })
