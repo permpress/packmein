@@ -22,7 +22,7 @@ Do not run two `make ci` at once; the harness suites start many Chrome processes
 
 ## Browser tests need an installed Google Chrome
 
-The offline and live-page tests start the Google Chrome found at its usual macOS or Linux path, headless, with a temporary profile that is removed afterwards. They never download a browser and never use your profile. Without Chrome they fail instead of skipping.
+The offline and live-page tests start the Google Chrome found at its usual macOS or Linux path, headless, with a temporary profile that is removed afterwards. They never download a browser and never use your profile. Without Chrome they fail instead of skipping. `cdp-navigate.test.ts` also needs the `openssl` command, which it uses to make a throwaway self-signed certificate for its TLS case.
 
 `test/offline-engines.test.ts` also opens files in Firefox and WebKit, the test builds of the pinned `playwright-core`. Install them once with `pnpm --filter @packmein/harness exec playwright-core install firefox webkit` (CI does this); they land in Playwright's cache, not in the repository. Pass `engine: 'firefox'` or `'webkit'` to `checkOffline`; `UNOBSERVED` in `open-offline-engines.ts` lists what each engine's run cannot see.
 
