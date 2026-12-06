@@ -94,8 +94,8 @@ interface Evaluated {
   exceptionDetails?: { text: string; exception?: { description?: string } }
 }
 
-function refusedConnections(sinkhole: Sinkhole): Error | undefined {
-  const refused = sinkhole.notPassedOn()
+function refusedConnections(sinkhole: Sinkhole, strict = false): Error | undefined {
+  const refused = sinkhole.notPassedOn({ strict })
   if (refused.length === 0) return undefined
   return new Error(`the page asked for more than the local origins: ${refused.join(', ')}`)
 }
@@ -284,7 +284,7 @@ export async function openChromeSession(options: InChromeOptions = {}): Promise<
       },
     })
     await unlessAborted(lost, closing.promise)
-    const refusedLater = refusedConnections(sinkhole)
+    const refusedLater = refusedConnections(sinkhole, true)
     if (refusedLater) throw refusedLater
   }).finally(() => sinkhole.close())
   // Nothing else waits on `ended` until the caller closes, and a failure then must not go unhandled.

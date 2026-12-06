@@ -1,7 +1,16 @@
 // A SOCKS5 proxy on a loopback address that notes where each connection wants to go, then refuses it,
 // unless it goes to a local server that the caller named. A browser asks for the destination before it
 // sends anything there, so a bare TCP connection and the start of a TLS one are both seen.
+import { appendFileSync } from 'node:fs'
 import { type AddressInfo, connect, createServer, type Socket } from 'node:net'
+
+// SPIKE E14: timing log and fix variant, switched by environment variables.
+const LOG = process.env.SINKHOLE_LOG
+const FIX = process.env.SINKHOLE_VARIANT === 'fix'
+const GRACE_MS = Number(process.env.SINKHOLE_GRACE_MS ?? 1000)
+const log = (entry: object) => {
+  if (LOG) appendFileSync(LOG, `${JSON.stringify({ at: Date.now(), ...entry })}\n`)
+}
 
 const VERSION = 5
 const CONNECT = 1
@@ -18,7 +27,7 @@ export interface Sinkhole {
    * One entry for each connection so far that has not been passed on: "name:port", or a note that
    * none was named. A connection leaves the list when it is passed on.
    */
-  notPassedOn(): string[]
+  notPassedOn(options?: { strict?: boolean }): string[]
   /** How many connections have arrived so far, those passed on included; it never falls. */
   arrivals(): number
   close(): Promise<void>
@@ -107,17 +116,23 @@ export async function startSinkhole(localOrigins: readonly string[] = []): Promi
   // The connections not passed on, by the order of their arrival.
   const notPassedOn = new Map<number, string>()
   let arrived = 0
+  const arrivedAt = new Map<number, number>()
+  const named = new Set<number>()
   const openSockets = new Set<Socket>()
   const server = createServer((socket) => {
     arrived += 1
     const connection = arrived
     // Counted on arrival, so a connection that never names a destination is not lost.
     notPassedOn.set(connection, 'a connection that named no destination')
+    arrivedAt.set(connection, Date.now())
+    log({ event: 'arrive', connection })
     openSockets.add(socket)
     socket.on('close', () => openSockets.delete(socket))
     // A browser that is killed resets its connections; the connection is already listed.
     socket.on('error', () => socket.destroy())
     readRequest(socket, ({ command, destination, early }) => {
+      named.add(connection)
+      log({ event: 'request', connection, destination, waitedMs: Date.now() - (arrivedAt.get(connection) ?? 0) })
       const port = command === CONNECT ? passedPorts.get(destination) : undefined
       if (port === undefined) {
         notPassedOn.set(connection, destination)
@@ -136,7 +151,15 @@ export async function startSinkhole(localOrigins: readonly string[] = []): Promi
   })
   return {
     port: (server.address() as AddressInfo).port,
-    notPassedOn: () => [...notPassedOn.values()],
+    notPassedOn: ({ strict = false } = {}) => {
+      const now = Date.now()
+      const listed = [...notPassedOn].filter(
+        ([connection]) => !FIX || strict || named.has(connection) || now - (arrivedAt.get(connection) ?? now) >= GRACE_MS,
+      )
+      if (listed.length > 0)
+        log({ event: 'listed', strict, entries: listed.map(([c, t]) => ({ connection: c, text: t, ageMs: now - (arrivedAt.get(c) ?? now) })) })
+      return listed.map(([, text]) => text)
+    },
     arrivals: () => arrived,
     close: () =>
       new Promise((resolve) => {
