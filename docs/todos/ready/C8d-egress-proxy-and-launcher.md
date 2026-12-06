@@ -12,9 +12,11 @@
 | Size | M (planned 300 lines with tests) |
 | PR | — |
 
-> The design below is **proposed** and is written before C8a has a result. C8a may change it. When C8a is done, update this todo's design section first, then build. If C8a recommends a different mechanism, change the title and the Target files in the claiming commit.
+> C8a is done and the owner chose design P, so the design below stands (D35, 2026-12-05). If the build finds it must change, record that in the Implementation Record.
 
-> **C8a result (2026-12-05), recommended, awaiting owner:** build design P as proposed. [C8a result](../../research/capture-engine/egress-policy.md): with the launcher flags and the WebRTC preference (`disable_non_proxied_udp`) none of 42 network cases reached a private stand-in. Do not use `Fetch` interception as the enforcing line. a refused tunnel gives `net::ERR_SOCKS_CONNECTION_FAILED` (reply codes 2 and 4 alike; a document load may also report `ERR_ABORTED`), up to six refusals were logged for one case, and raises no event for WebSocket, TURN over TCP or `Network.loadNetworkResource`, so `blockedFrom` must map `BLOCKED_ADDRESS` from the navigation error plus the proxy's refusal log, not from `loadingFailed` text, and must match the proxy's own refusal log (name, port, time). The driver must also refuse non-http(s) start addresses: `Page.navigate` loaded `chrome://` and `file:` in every design. Chrome rejects SOCKS5 credentials (`ERR_NO_SUPPORTED_PROXIES`); an HTTP proxy with Basic auth works if a CDP session answers the 407 once, and, of the options tested, only that closes the proxy to other local processes. A supplied endpoint: a per-context proxy (`Target.createBrowserContext` with `proxyServer`) covered everything but WebRTC UDP; whether to allow it, and with what WebRTC fix, is the owner's decision.
+> **Decided 2026-12-05 (D35, D36, D47, D48):** build design P (D35). A supplied Chrome is captured only through a per-context proxy that it can reach, with a WebRTC fix that the caller controls; otherwise `allowPrivateNetwork: false` is `UNSUPPORTED_OPTION` (D36, built in C2b). Metadata addresses stay refused with `allowPrivateNetwork` on, so the proxy runs in both modes (D47). The port policy is Chrome's own list (D48).
+>
+> **C8a result (2026-12-05), accepted by the owner (D35):** build design P as proposed. [C8a result](../../research/capture-engine/egress-policy.md): with the launcher flags and the WebRTC preference (`disable_non_proxied_udp`) none of 42 network cases reached a private stand-in. Do not use `Fetch` interception as the enforcing line. a refused tunnel gives `net::ERR_SOCKS_CONNECTION_FAILED` (reply codes 2 and 4 alike; a document load may also report `ERR_ABORTED`), up to six refusals were logged for one case, and raises no event for WebSocket, TURN over TCP or `Network.loadNetworkResource`, so `blockedFrom` must map `BLOCKED_ADDRESS` from the navigation error plus the proxy's refusal log, not from `loadingFailed` text, and must match the proxy's own refusal log (name, port, time). The driver must also refuse non-http(s) start addresses: `Page.navigate` loaded `chrome://` and `file:` in every design. Chrome rejects SOCKS5 credentials (`ERR_NO_SUPPORTED_PROXIES`); an HTTP proxy with Basic auth works if a CDP session answers the 407 once, and, of the options tested, only that closes the proxy to other local processes. A supplied endpoint: a per-context proxy (`Target.createBrowserContext` with `proxyServer`) covered everything but WebRTC UDP; the owner allowed it with a WebRTC fix that the caller controls (D36).
 
 ## Goal
 
@@ -49,9 +51,9 @@ Make the plan's network rule true for a Chrome that packmein starts. Every reque
 ## Steps
 
 - [ ] `startEgressProxy`: listen on `127.0.0.1` port 0; accept SOCKS5 with no authentication; only the CONNECT command; only destinations given as names (Chrome sends literals as names too); resolve, judge, connect to the first checked address that connects (in order), then pipe. A refusal answers "not allowed by ruleset" or "host unreachable" and records `{ name, port, reason, at }`. Bind, UDP associate and every other command are refused.
-- [ ] Ports: proposal, no port policy of ours; Chrome's own restricted-port list applies (`ERR_UNSAFE_PORT`). Needs the owner (risks).
+- [ ] Ports (D48): no port policy of ours; Chrome's own restricted-port list applies (`ERR_UNSAFE_PORT`). The proxy adds no port allowlist.
 - [ ] Launch flags: `--proxy-server=socks5://127.0.0.1:<port>`, `--proxy-bypass-list=<-loopback>`, `--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1`, `--disable-quic`, and the WebRTC preference of C2a. Whether more are needed (DNS-over-HTTPS off, prefetch off) comes from C8a.
-- [ ] The proxy has no credentials, so any local process can use it while a capture runs. With the policy on it refuses private addresses like any client, so it cannot lead into the private network; it can fetch public pages for a local process (documented, not fixed; C8a records whether Chrome supports an authenticated proxy). With `allowPrivateNetwork: true` the proposal is that no proxy is started, so there is no open relay into the private network. Risk 1 says what changes if the owner wants the metadata addresses refused even then.
+- [ ] The proxy has no credentials, so any local process can use it while a capture runs. With the policy on it refuses private addresses like any client, so it cannot lead into the private network; it can fetch public pages for a local process (documented, not fixed; C8a records whether Chrome supports an authenticated proxy). With `allowPrivateNetwork: true` the proxy still runs, because the owner decided that metadata addresses stay refused (D47). It then allows private and loopback ranges and refuses only the metadata list, so it is an open relay into the private network for any local process while a capture runs; the todo documents this, binds the proxy to `127.0.0.1` and closes it with the browser.
 - [ ] `blockedFrom`: given the refused list and a navigation or request failure, say whether the failure is a policy refusal: same host and port, within the request's time window. A top-level navigation that fails this way throws `PackmeinError('BLOCKED_ADDRESS', ...)`; the message names the host and the range class (`private`, `loopback`, `link-local`, `metadata`), not the full URL.
 - [ ] `allowPrivateNetwork: true`: the classifier accepts private and loopback ranges (not the always-refused ones in C8b), and the report adds the loss `private-network-allowed` (informational, classified `false`), so a saved file's report shows the policy was off.
 - [ ] Tests with an injected resolver and connector; no real DNS. The classifier, resolver and connector are parameters of an internal function, never read from the environment, and `packages/node` reads no environment variable that changes policy. C8d decides the test hook design, not C8c.
@@ -65,8 +67,9 @@ Make the plan's network rule true for a Chrome that packmein starts. Every reque
 | A SOCKS5 BIND, UDP ASSOCIATE, or an IPv4 or IPv6 address type (Chrome sends literals as names) | Refused; the proxy keeps serving |
 | 1,000 connections at once | Proxy stays up; each decision is independent |
 | The proxy is asked for port 0 | Refused |
-| `allowPrivateNetwork: true` and a loopback fixture | No proxy is started; the loss `private-network-allowed` is in the report |
-| `allowPrivateNetwork: true` and `169.254.169.254` | Proposed to stay refused, which needs the proxy; so with the option on, the proxy runs with only the always-refused list. Owner decision (risk 1); the "no proxy" row above holds if the owner drops this rule |
+| `allowPrivateNetwork: true` and a loopback fixture | The proxy runs with only the metadata list refused; the fixture loads; the loss `private-network-allowed` is in the report |
+| `allowPrivateNetwork: true` and `169.254.169.254`, `fd00:ec2::254` or `168.63.129.16` | Refused (D47); a navigation to it is `BLOCKED_ADDRESS` with range class `metadata` |
+| A port that Chrome restricts, such as 25 | Chrome's `ERR_UNSAFE_PORT`; the proxy sees no request (D48) |
 
 ## Acceptance criteria
 
@@ -90,9 +93,9 @@ make ci
 
 ## Risks and open questions
 
-1. **Metadata addresses with the option on.** Whether `allowPrivateNetwork: true` should still refuse the metadata addresses. Proposed: yes. Needs the owner.
-2. **Ports.** Proposed: no port policy beyond Chrome's. H1 proposes 80, 443, 8080 and 8443 for its harness. A web page on another port is normal on a developer's own network. Needs the owner.
-5. **A supplied endpoint.** If C8a finds no way to apply the policy there, an endpoint capture with `allowPrivateNetwork: false` is `UNSUPPORTED_OPTION`. That limits Browser Run on this route to the Workers step's own answer.
+1. **Metadata addresses with the option on.** Decided (D47, 2026-12-05): they stay refused, so the proxy runs in both modes.
+2. **Ports.** Decided (D48, 2026-12-05): no port policy beyond Chrome's. H1 proposes 80, 443, 8080 and 8443 for its own harness proxy; that is H1's question, not this todo's.
+5. **A supplied endpoint.** Decided (D36, 2026-12-05): only through a per-context proxy that the supplied Chrome can reach, with a WebRTC fix the caller controls; otherwise an endpoint capture with `allowPrivateNetwork: false` is `UNSUPPORTED_OPTION` ([C2b](C2b-node-connect-to-endpoint.md)). That limits Browser Run on this route to the Workers step's own answer.
 3. **The proxy is security code.** It needs the second review pass done as security review, not only readability.
 4. **Chrome's own traffic.** The harness needed five features switched off to silence Chrome's connections to Google. If one of them reaches the proxy as a refused destination, the capture should not fail for it; C8c lists what it saw.
 

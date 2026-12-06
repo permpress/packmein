@@ -14,7 +14,9 @@
 | Size | L (about 600 changed lines with tests, the page list excluded; see the risks) |
 | PR | — |
 
-> **C8a result (2026-12-05), recommended, awaiting owner:** the live reference browser's proxy shape is confirmed by the [C8a result](../../research/capture-engine/egress-policy.md): Chrome sends every destination as a name, a single lookup with connect-to-the-checked-address was not rebound in the spike's stub setup, and the block list must judge mapped, NAT64 and 6to4 forms. The research did not test the port allow-list or real public pages. Import the address table from C8b once it exists.
+> **Decided 2026-12-05 (D35, D47, D48):** the owner chose design P for a Chrome that packmein starts, refused the metadata addresses whatever the option, and set the route's port policy to Chrome's own list. This todo's own proxy for the live reference browser keeps the port allow-list below as a harness proposal; D48 does not cover it, so say so in review.
+>
+> **C8a result (2026-12-05), accepted by the owner (D35):** the live reference browser's proxy shape is confirmed by the [C8a result](../../research/capture-engine/egress-policy.md): Chrome sends every destination as a name, a single lookup with connect-to-the-checked-address was not rebound in the spike's stub setup, and the block list must judge mapped, NAT64 and 6to4 forms. The research did not test the port allow-list or real public pages. Import the address table from C8b once it exists.
 
 ## Goal
 
