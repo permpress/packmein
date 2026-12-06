@@ -56,14 +56,14 @@ test('one million "a" has the known digest, given in one piece and in 1000 piece
   assert.equal(hash.digestHex(), expected)
 })
 
-test('lengths around the padding boundaries match node:crypto', () => {
+test('every length from 0 to 200 matches node:crypto', () => {
   for (let length = 0; length <= 200; length += 1) {
     const data = patterned(length)
     assert.equal(hashOf(data), nodeDigest(data), `length ${length}`)
   }
 })
 
-test('one split at every offset of a 64-byte block gives the same digest', () => {
+test('one split at every offset of 150 bytes gives the same digest', () => {
   const data = patterned(150)
   const expected = nodeDigest(data)
   for (let at = 0; at <= data.length; at += 1) {
@@ -112,6 +112,6 @@ test('a finished hash refuses more input and a second digest', () => {
   const hash = createSha256()
   hash.update(encode('abc'))
   hash.digestHex()
-  assert.throws(() => hash.update(encode('d')))
-  assert.throws(() => hash.digestHex())
+  assert.throws(() => hash.update(encode('d')), /already finished/)
+  assert.throws(() => hash.digestHex(), /already finished/)
 })

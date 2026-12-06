@@ -1,6 +1,6 @@
 import type { AbortGuard } from './abort.ts'
 import { PackmeinError } from './errors.ts'
-import { createFingerprintReader, type FingerprintReader } from './fingerprint.ts'
+import { createFingerprintReader, type Fingerprint, type FingerprintReader } from './fingerprint.ts'
 import { copyItem } from './items.ts'
 import {
   DEFAULT_RESOURCE_BYTES,
@@ -146,29 +146,28 @@ function heldUnits(item: CaptureItem): number {
   }
 }
 
-/**
- * The bytes decide what a loaded resource is: its `mediaType` becomes the sniffed type, and its
- * `bytes` and `sha256` the computed values. Returns true when the header claimed other values for
- * the same bytes, which makes the resource as unusable as one that failed.
- */
-function adoptFingerprint(entry: ResourceEntry): boolean {
-  const { record, fingerprint } = entry
-  if (record.status !== 'loaded') {
-    // A hash from the header was never checked. An oversized resource's size was counted from every chunk.
-    delete record.sha256
-    if (record.status === 'oversized' && entry.expectsChunks) record.bytes = entry.bytes
-    else delete record.bytes
-    return false
-  }
-  const found = fingerprint.finish()
-  const headerDiffers =
-    (record.bytes !== undefined && record.bytes !== found.bytes) ||
-    (record.sha256 !== undefined && record.sha256.toLowerCase() !== found.sha256)
+/** A resource that was not loaded has no bytes of ours to vouch for what its header says. */
+function dropUnverifiedHeaderValues(entry: ResourceEntry): void {
+  const { record } = entry
+  delete record.sha256
+  // An oversized resource's size was counted from every chunk, though the bytes after the limit were not kept.
+  if (record.status === 'oversized' && entry.expectsChunks) record.bytes = entry.bytes
+  else delete record.bytes
+}
+
+/** True when the header claims a size or a hash that the bytes do not have. */
+function headerContradicts(record: ResourceRecord, found: Fingerprint): boolean {
+  const wrongSize = record.bytes !== undefined && record.bytes !== found.bytes
+  const wrongHash = record.sha256 !== undefined && record.sha256.toLowerCase() !== found.sha256
+  return wrongSize || wrongHash
+}
+
+/** The bytes decide what a loaded resource is: the record takes the sniffed type and the computed size and hash. */
+function applyFingerprint(record: ResourceRecord, found: Fingerprint): void {
   record.bytes = found.bytes
   record.sha256 = found.sha256
   if (found.mediaType === undefined) delete record.mediaType
   else record.mediaType = found.mediaType
-  return headerDiffers
 }
 
 const TOP_FRAME: FrameId = 0
@@ -291,10 +290,19 @@ function createReader(environment: ReaderEnvironment) {
     }
   }
 
-  async function settleLoaded(entry: ResourceEntry): Promise<void> {
-    if (!adoptFingerprint(entry)) return
-    entry.record.status = 'failed'
-    await abort.race(spool.discard(entry.record.handle))
+  /** A header that contradicts the bytes makes a loaded resource as unusable as one that failed. */
+  async function settleResource(entry: ResourceEntry): Promise<void> {
+    const { record } = entry
+    if (record.status !== 'loaded') {
+      dropUnverifiedHeaderValues(entry)
+      return
+    }
+    const found = entry.fingerprint.finish()
+    const contradicted = headerContradicts(record, found)
+    applyFingerprint(record, found)
+    if (!contradicted) return
+    record.status = 'failed'
+    await abort.race(spool.discard(record.handle))
   }
 
   async function finish(): Promise<Capture> {
@@ -302,7 +310,7 @@ function createReader(environment: ReaderEnvironment) {
       refuse('the stream has no frame record for the top frame, 0')
     for (const entry of capture.resources.values()) {
       if (!entry.sealed) refuse(`the stream ends inside resource "${entry.record.handle}"`)
-      await settleLoaded(entry)
+      await settleResource(entry)
     }
     return capture
   }

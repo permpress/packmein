@@ -2,7 +2,7 @@ import { createSha256 } from './sha256.ts'
 import { SNIFF_BYTES, sniffMediaType } from './sniff.ts'
 
 /** What the packer finds out about a resource from its bytes alone. */
-interface Fingerprint {
+export interface Fingerprint {
   bytes: number
   sha256: string
   /** `undefined` when the first bytes match no known signature, or there are none. */
@@ -12,7 +12,7 @@ interface Fingerprint {
 /** Reads the chunks of one resource in order, keeping a hash, a count and at most `SNIFF_BYTES` bytes. */
 export interface FingerprintReader {
   add(data: Uint8Array): void
-  /** Ends the reading: call it once, and call `add` no more. */
+  /** Ends the reading; call it once, after the last `add`. */
   finish(): Fingerprint
 }
 

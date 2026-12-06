@@ -23,6 +23,8 @@ const ROUND_CONSTANTS = new Uint32Array([
 ])
 
 const BLOCK_BYTES = 64
+/** The message length, in bits, that ends the last block. */
+const LENGTH_FIELD_BYTES = 8
 const ROUNDS = 64
 
 function rotateRight(value: number, count: number): number {
@@ -51,10 +53,13 @@ export function createSha256(): Sha256 {
     for (let index = 16; index < ROUNDS; index += 1) {
       const older = schedule[index - 15] as number
       const recent = schedule[index - 2] as number
-      const slow = rotateRight(older, 7) ^ rotateRight(older, 18) ^ (older >>> 3)
-      const fast = rotateRight(recent, 17) ^ rotateRight(recent, 19) ^ (recent >>> 10)
+      const smallSigma0 = rotateRight(older, 7) ^ rotateRight(older, 18) ^ (older >>> 3)
+      const smallSigma1 = rotateRight(recent, 17) ^ rotateRight(recent, 19) ^ (recent >>> 10)
       schedule[index] =
-        (schedule[index - 16] as number) + slow + (schedule[index - 7] as number) + fast
+        (schedule[index - 16] as number) +
+        smallSigma0 +
+        (schedule[index - 7] as number) +
+        smallSigma1
     }
     let a = state[0] as number
     let b = state[1] as number
@@ -67,20 +72,21 @@ export function createSha256(): Sha256 {
     for (let index = 0; index < ROUNDS; index += 1) {
       const sumE = rotateRight(e, 6) ^ rotateRight(e, 11) ^ rotateRight(e, 25)
       const choose = (e & f) ^ (~e & g)
-      const first =
+      const temp1 =
         (h + sumE + choose + (ROUND_CONSTANTS[index] as number) + (schedule[index] as number)) | 0
       const sumA = rotateRight(a, 2) ^ rotateRight(a, 13) ^ rotateRight(a, 22)
       const majority = (a & b) ^ (a & c) ^ (b & c)
-      const second = (sumA + majority) | 0
+      const temp2 = (sumA + majority) | 0
       h = g
       g = f
       f = e
-      e = (d + first) | 0
+      e = (d + temp1) | 0
       d = c
       c = b
       b = a
-      a = (first + second) | 0
+      a = (temp1 + temp2) | 0
     }
+    // Each store keeps the sum modulo 2^32, as the Uint32Array wraps it.
     state[0] = (state[0] as number) + a
     state[1] = (state[1] as number) + b
     state[2] = (state[2] as number) + c
@@ -110,14 +116,16 @@ export function createSha256(): Sha256 {
   }
 
   function digestHex(): string {
-    // Padding: a 1 bit, zeros up to 8 bytes short of a block end, then the length in bits.
+    // Padding: a 1 bit (the byte 0x80), zeros up to the length field, then the length in bits.
+    // The length is read first, because `update` adds the padding to `totalBytes`.
     const lengthInBits = totalBytes * 8
-    const zeros = (BLOCK_BYTES * 2 - 9 - pendingCount) % BLOCK_BYTES
-    const padding = new Uint8Array(1 + zeros + 8)
+    const zeros =
+      (BLOCK_BYTES - ((pendingCount + 1 + LENGTH_FIELD_BYTES) % BLOCK_BYTES)) % BLOCK_BYTES
+    const padding = new Uint8Array(1 + zeros + LENGTH_FIELD_BYTES)
     padding[0] = 0x80
     const view = new DataView(padding.buffer)
-    view.setUint32(padding.length - 8, Math.floor(lengthInBits / 2 ** 32))
-    view.setUint32(padding.length - 4, lengthInBits >>> 0)
+    view.setUint32(padding.length - LENGTH_FIELD_BYTES, Math.floor(lengthInBits / 2 ** 32))
+    view.setUint32(padding.length - LENGTH_FIELD_BYTES / 2, lengthInBits >>> 0)
     update(padding)
     finished = true
     return Array.from(state, (word) => word.toString(16).padStart(8, '0')).join('')

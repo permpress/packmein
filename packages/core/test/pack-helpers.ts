@@ -72,7 +72,10 @@ export function resourceItems(
 
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
 
-/** Deterministic bytes that are not all alike. From 8 bytes on they start like a PNG file, which the packer takes for an image. */
+/**
+ * Deterministic bytes that are not all alike. They start with as much of a PNG signature (8 bytes)
+ * as fit, so the packer takes any resource of 8 bytes or more for an image.
+ */
 export function sampleBytes(length: number): Uint8Array {
   const bytes = Uint8Array.from({ length }, (_, index) => (index * 31 + 7) % 256)
   bytes.set(PNG_SIGNATURE.slice(0, length))

@@ -151,6 +151,7 @@ function copyResource(raw: Record<string, unknown>): ResourceRecord {
   return copy
 }
 
+/** The built-in `length` getter of typed arrays, so that a chunk cannot answer with a `length` of its own. */
 const typedArrayLength = Object.getOwnPropertyDescriptor(
   Object.getPrototypeOf(Uint8Array.prototype),
   'length',

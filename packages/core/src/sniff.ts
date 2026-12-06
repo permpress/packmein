@@ -1,4 +1,4 @@
-/** The bytes `sniffMediaType` needs: the longest signature is 12 bytes (`RIFF`, a size, `WEBP`). */
+/** The bytes `sniffMediaType` reads: more than the longest signature, 12 bytes (`RIFF`, a size, `WEBP`), to leave room for new ones. */
 export const SNIFF_BYTES = 16
 
 /** Bytes to match, with `undefined` for a byte that may be anything. */
