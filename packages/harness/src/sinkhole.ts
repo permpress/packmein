@@ -130,6 +130,9 @@ export async function startSinkhole(localOrigins: readonly string[] = []): Promi
     socket.on('close', () => openSockets.delete(socket))
     // A browser that is killed resets its connections; the connection is already listed.
     socket.on('error', () => socket.destroy())
+    // SPIKE E14: hold the connection's bytes back to model a slow handshake.
+    const DELAY = Number(process.env.SINKHOLE_DELAY_MS ?? 0)
+    if (DELAY > 0) { socket.pause(); setTimeout(() => socket.resume(), DELAY) }
     readRequest(socket, ({ command, destination, early }) => {
       named.add(connection)
       log({ event: 'request', connection, destination, waitedMs: Date.now() - (arrivedAt.get(connection) ?? 0) })
