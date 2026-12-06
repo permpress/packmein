@@ -112,13 +112,14 @@ for (const [mediaType, name, major, compatible] of BRAND_CASES) {
 }
 
 test('a brand that ends exactly at the end of the head is read, and one past it is not', () => {
-  const lastBrand = ['miaf', 'miaf', 'miaf', 'miaf', 'miaf', 'miaf', 'miaf', 'miaf', 'miaf']
-  const atEnd = ftypBox(SNIFF_BYTES, 'mif1', [...lastBrand, 'miaf', 'miaf', 'avif'])
+  // 16 bytes of fields and twelve brands fill the head.
+  const fillerBrands = Array.from({ length: 11 }, () => 'miaf')
+  const atEnd = ftypBox(SNIFF_BYTES, 'mif1', [...fillerBrands, 'avif'])
   assert.equal(String.fromCharCode(...atEnd.subarray(SNIFF_BYTES - 4)), 'avif')
   assert.equal(sniffMediaType(atEnd), 'image/avif')
 
   const pastEnd = new Uint8Array(SNIFF_BYTES + 4)
-  pastEnd.set(ftypBox(SNIFF_BYTES + 4, 'mif1', [...lastBrand, 'miaf', 'miaf', 'miaf']))
+  pastEnd.set(ftypBox(SNIFF_BYTES + 4, 'mif1', [...fillerBrands, 'miaf']))
   pastEnd.set(ascii('avif'), SNIFF_BYTES)
   assert.equal(sniffMediaType(pastEnd), 'video/mp4')
 })
@@ -143,9 +144,12 @@ test('a box of 16 bytes has no compatible brands', () => {
 
 test('a head that ends inside an ftyp box is read as far as it goes, at every length', () => {
   const full = boxOf('mif1', ['miaf', 'avif', 'mp42'])
+  const FTYP_PREFIX_LENGTH = 8
+  const AVIF_BRAND_END = 24
   for (let length = 0; length <= full.length; length += 1) {
     const result = sniffMediaType(full.subarray(0, length))
-    const expected = length < 8 ? undefined : length < 24 ? 'video/mp4' : 'image/avif'
+    const expected =
+      length < FTYP_PREFIX_LENGTH ? undefined : length < AVIF_BRAND_END ? 'video/mp4' : 'image/avif'
     assert.equal(result, expected, `length ${length}`)
   }
 })

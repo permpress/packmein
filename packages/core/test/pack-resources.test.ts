@@ -280,7 +280,7 @@ test('the type of an ISO media file is the same for every chunk size, brands spl
   }
 })
 
-test('a brand listed only after the first 64 bytes is not seen', async () => {
+test('a brand listed only after the head is not seen', async () => {
   const brands = Array.from({ length: 14 }, () => 'miaf').concat('avif')
   const file = isoFile('mif1', brands, 200)
   const record = await readRecord([...pageItems(IMAGE_PAGE), ...resourceItems('a', file, 9)])

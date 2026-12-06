@@ -1,4 +1,4 @@
-/** An `ftyp` box starts with its size (4 bytes) and `ftyp`, then holds the major brand, the minor version and the compatible brands. */
+/** Box layout. An `ftyp` box starts with its size (4 bytes) and `ftyp`, then holds the major brand, the minor version and the compatible brands. */
 const MAJOR_BRAND_OFFSET = 8
 const FIRST_COMPATIBLE_BRAND_OFFSET = 16
 const BRAND_LENGTH = 4
@@ -8,18 +8,13 @@ const HEIC_BRANDS: ReadonlySet<string> = new Set(['heic', 'heix', 'hevc'])
 /** Generic image-file brands: they say "an image", and the compatible brands say which kind. */
 const GENERIC_IMAGE_BRANDS: ReadonlySet<string> = new Set(['mif1', 'msf1'])
 
-function startsWithFtyp(head: Uint8Array): boolean {
-  return (
-    head.length >= MAJOR_BRAND_OFFSET &&
-    head[4] === 0x66 &&
-    head[5] === 0x74 &&
-    head[6] === 0x79 &&
-    head[7] === 0x70
-  )
-}
-
 function brandAt(head: Uint8Array, offset: number): string {
   return String.fromCharCode(...head.subarray(offset, offset + BRAND_LENGTH))
+}
+
+function startsWithFtyp(head: Uint8Array): boolean {
+  const sizeAndTypeLength = MAJOR_BRAND_OFFSET
+  return head.length >= sizeAndTypeLength && brandAt(head, 4) === 'ftyp'
 }
 
 /**
@@ -28,9 +23,9 @@ function brandAt(head: Uint8Array, offset: number): string {
  * the head cannot be trusted, so the head decides. Nothing is read past the head.
  */
 function brandListEnd(head: Uint8Array): number {
-  const size = new DataView(head.buffer, head.byteOffset, head.byteLength).getUint32(0)
-  const fixedFieldsEnd = FIRST_COMPATIBLE_BRAND_OFFSET
-  return size >= fixedFieldsEnd && size <= head.length ? size : head.length
+  const statedSize = new DataView(head.buffer, head.byteOffset, head.byteLength).getUint32(0)
+  const isTrusted = statedSize >= FIRST_COMPATIBLE_BRAND_OFFSET && statedSize <= head.length
+  return isTrusted ? statedSize : head.length
 }
 
 function compatibleBrands(head: Uint8Array): string[] {
@@ -53,14 +48,14 @@ function compatibleBrands(head: Uint8Array): string[] {
  */
 export function sniffIsoMediaType(head: Uint8Array): string | undefined {
   if (!startsWithFtyp(head)) return undefined
+  // No major brand to read yet: no sign of an image, so the default.
   if (head.length < MAJOR_BRAND_OFFSET + BRAND_LENGTH) return 'video/mp4'
   const majorBrand = brandAt(head, MAJOR_BRAND_OFFSET)
   if (AVIF_BRANDS.has(majorBrand)) return 'image/avif'
-  if (!GENERIC_IMAGE_BRANDS.has(majorBrand) && !HEIC_BRANDS.has(majorBrand)) return 'video/mp4'
-  const compatible = compatibleBrands(head)
-  if (compatible.some((brand) => AVIF_BRANDS.has(brand))) return 'image/avif'
-  if (HEIC_BRANDS.has(majorBrand) || compatible.some((brand) => HEIC_BRANDS.has(brand))) {
-    return 'image/heic'
-  }
+  const majorBrandSaysImage = GENERIC_IMAGE_BRANDS.has(majorBrand) || HEIC_BRANDS.has(majorBrand)
+  if (!majorBrandSaysImage) return 'video/mp4'
+  const brands = [majorBrand, ...compatibleBrands(head)]
+  if (brands.some((brand) => AVIF_BRANDS.has(brand))) return 'image/avif'
+  if (brands.some((brand) => HEIC_BRANDS.has(brand))) return 'image/heic'
   return 'video/mp4'
 }

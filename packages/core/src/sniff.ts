@@ -61,8 +61,9 @@ function isMpegFrameHeader(head: Uint8Array): boolean {
  * not an image, a playable file or a font that packmein knows. Only the first `SNIFF_BYTES`
  * bytes are read. A signature says how a file starts, not that a decoder can read it safely.
  */
-export function sniffMediaType(longHead: Uint8Array): string | undefined {
-  const head = longHead.subarray(0, SNIFF_BYTES)
+export function sniffMediaType(givenHead: Uint8Array): string | undefined {
+  // A caller may pass more than `SNIFF_BYTES`; later bytes must never change the answer.
+  const head = givenHead.subarray(0, SNIFF_BYTES)
   const known = SIGNATURES.find(({ signature }) => startsWith(head, signature))
   if (known) return known.mediaType
   return sniffIsoMediaType(head) ?? (isMpegFrameHeader(head) ? 'audio/mpeg' : undefined)
