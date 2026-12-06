@@ -1,5 +1,5 @@
 import { type Loss, PackmeinError } from '@packmein/core'
-import type { CdpClient, CdpSession } from './client.ts'
+import { type CdpClient, CdpError, type CdpSendOptions, type CdpSession } from './client.ts'
 import type { CaptureContext, OpenedPage } from './context.ts'
 import type { RequestRecord, RequestTable } from './requests.ts'
 import {
@@ -60,9 +60,12 @@ function chromeText(value: unknown): string {
 
 /** Only `http:` and `https:` are navigated to: a `file:`, `data:`, `javascript:` or `chrome:` address never reaches Chrome. */
 function webAddress(url: unknown): string {
+  if (typeof url !== 'string') {
+    throw new PackmeinError('INVALID_INPUT', 'the address must be a string')
+  }
   let parsed: URL
   try {
-    parsed = new URL(url as string)
+    parsed = new URL(url)
   } catch {
     throw new PackmeinError('INVALID_INPUT', 'the address is not a valid URL')
   }
@@ -73,30 +76,48 @@ function webAddress(url: unknown): string {
 }
 
 /** No page or frame of the capture may write a file: a download is refused, not saved. */
-export async function denyDownloads(client: CdpClient, context: CaptureContext): Promise<void> {
-  await client.send('Browser.setDownloadBehavior', {
-    behavior: 'deny',
-    browserContextId: context.browserContextId,
-  })
+export async function denyDownloads(
+  client: CdpClient,
+  context: CaptureContext,
+  options?: CdpSendOptions,
+): Promise<void> {
+  await client.send(
+    'Browser.setDownloadBehavior',
+    { behavior: 'deny', browserContextId: context.browserContextId },
+    options,
+  )
 }
 
-/** The page's load events and main-frame commits, kept from before the navigation starts. */
+/**
+ * The page's load events and main-frame commits, kept from before the navigation starts. A load
+ * counts only for a document that this navigation committed, so the load of an earlier document
+ * (the empty page that was open first) never ends the wait.
+ */
 function watchPage(session: CdpSession) {
   const loaders: string[] = []
+  const loadedLoaders = new Set<string>()
   const listeners = new Set<() => void>()
   let initialLoader: string | undefined
   let markLoaded = () => {}
   const loaded = new Promise<void>((resolve) => {
     markLoaded = resolve
   })
+  const isLoaded = () =>
+    initialLoader !== undefined &&
+    [initialLoader, ...loaders].some((loader) => loadedLoaders.has(loader))
   const stop = session.on(({ method, params }) => {
-    if (method === 'Page.loadEventFired') {
-      markLoaded()
+    if (method === 'Page.lifecycleEvent') {
+      const { name, loaderId } = (params ?? {}) as { name?: unknown; loaderId?: unknown }
+      if (name === 'load' && typeof loaderId === 'string') {
+        loadedLoaders.add(loaderId)
+        if (isLoaded()) markLoaded()
+      }
     } else if (method === 'Page.frameNavigated') {
       const frame = (params as { frame?: { parentId?: unknown; loaderId?: unknown } } | null)?.frame
       if (typeof frame?.loaderId !== 'string' || frame.parentId !== undefined) return
       if (loaders.includes(frame.loaderId)) return
       loaders.push(frame.loaderId)
+      if (isLoaded()) markLoaded()
       for (const listener of [...listeners]) listener()
     }
   })
@@ -111,26 +132,32 @@ function watchPage(session: CdpSession) {
   return {
     ...waits,
     /** The document that `Page.navigate` committed; later ones are navigations inside the wait. */
-    setInitialLoader(loaderId: unknown) {
-      if (typeof loaderId === 'string') initialLoader = loaderId
+    setInitialLoader(loaderId: string) {
+      initialLoader = loaderId
+      if (isLoaded()) markLoaded()
     },
+    /** The newest main-frame document: the one on show. */
+    currentLoader: () => loaders.at(-1) ?? initialLoader,
     stop,
   }
 }
 
-/** The newest document request of the main frame: after a client redirect, the page that is shown. */
-function latestDocument(table: RequestTable, frameId: string): RequestRecord | undefined {
+/**
+ * The request of one document. Chrome gives a navigation request the id of its loader, so this
+ * finds the document that is on show and not a navigation that never committed.
+ */
+function documentOf(table: RequestTable, loaderId: string | undefined): RequestRecord | undefined {
   return table
-    .forFrame(frameId)
-    .filter((record) => record.resourceType === 'Document')
-    .at(-1)
+    .all()
+    .find((record) => record.requestId === loaderId && record.resourceType === 'Document')
 }
 
 function requirePage(record: RequestRecord | undefined): RequestRecord {
   if (record === undefined) {
     throw new PackmeinError('NAVIGATION', 'Chrome made no request for the document')
   }
-  if (record.state === 'failed') {
+  // A document that answered and then broke off (`window.stop()`, a cut stream) is still on show.
+  if (record.state === 'failed' && record.status === undefined) {
     throw new PackmeinError(
       'NAVIGATION',
       `the document failed to load: ${chromeText(record.failure?.errorText)}`,
@@ -146,9 +173,11 @@ function requirePage(record: RequestRecord | undefined): RequestRecord {
   return record
 }
 
-async function currentUrl(session: CdpSession): Promise<string> {
+async function currentUrl(session: CdpSession, signal: AbortSignal | undefined): Promise<string> {
   const history = await session.send<{ currentIndex?: unknown; entries?: unknown }>(
     'Page.getNavigationHistory',
+    undefined,
+    { signal },
   )
   const entry = Array.isArray(history?.entries)
     ? history.entries[Number(history.currentIndex)]
@@ -161,8 +190,8 @@ function requireDocument(url: string): void {
   if (url.startsWith(CHROME_ERROR_SCHEME)) {
     throw new PackmeinError('NAVIGATION', 'Chrome ended on its error page')
   }
-  if (url === '' || url === 'about:blank') {
-    throw new PackmeinError('NAVIGATION', 'no document was shown')
+  if (!url.startsWith('http:') && !url.startsWith('https:')) {
+    throw new PackmeinError('NAVIGATION', 'the page ended on an address that is not a web page')
   }
 }
 
@@ -172,7 +201,7 @@ async function commit(
   address: string,
   budgetMs: number,
   signal: AbortSignal | undefined,
-): Promise<{ frameId: string; loaderId: unknown }> {
+): Promise<{ loaderId: string }> {
   // Both the timeout and the command's limit take whole milliseconds, and at least one.
   const wholeMs = Math.max(1, Math.ceil(budgetMs))
   const limit = AbortSignal.timeout(wholeMs)
@@ -187,8 +216,18 @@ async function commit(
       },
     )
   } catch (error) {
-    if (signal?.aborted || !limit.aborted) throw error
-    throw new PackmeinError('TIMEOUT_NO_SNAPSHOT', 'no document arrived before the time limit')
+    if (signal?.aborted) throw error
+    if (limit.aborted) {
+      throw new PackmeinError('TIMEOUT_NO_SNAPSHOT', 'no document arrived before the time limit')
+    }
+    // Chrome refuses some addresses with an error reply instead of an `errorText`.
+    if (error instanceof CdpError && error.kind === 'command') {
+      throw new PackmeinError(
+        'NAVIGATION',
+        `the navigation was refused: ${chromeText(error.message)}`,
+      )
+    }
+    throw error
   }
   // A download also reports `net::ERR_ABORTED`, so it is told first.
   if (answer?.isDownload === true) {
@@ -197,10 +236,10 @@ async function commit(
   if (typeof answer?.errorText === 'string' && answer.errorText !== '') {
     throw new PackmeinError('NAVIGATION', `the navigation failed: ${chromeText(answer.errorText)}`)
   }
-  if (typeof answer?.frameId !== 'string') {
-    throw new PackmeinError('NAVIGATION', 'Chrome answered the navigation without a frame')
+  if (typeof answer?.loaderId !== 'string') {
+    throw new PackmeinError('NAVIGATION', 'Chrome answered the navigation without a document')
   }
-  return { frameId: answer.frameId, loaderId: answer.loaderId }
+  return { loaderId: answer.loaderId }
 }
 
 /**
@@ -219,33 +258,41 @@ export async function navigate(
   const address = webAddress(url)
   const { totalMs, loadMs, settleMs } = resolveTimeouts(options.timeouts)
   const clock = realClock
-  const startedAt = options.startedAt ?? clock.now()
+  const navigationStart = clock.now()
+  const startedAt = options.startedAt ?? navigationStart
+  if (!Number.isFinite(startedAt) || startedAt > navigationStart) {
+    throw new PackmeinError(
+      'INVALID_INPUT',
+      'startedAt must be an earlier performance.now() reading',
+    )
+  }
   const deadlineAt = waitDeadline(startedAt, totalMs)
-  const loadUntil = Math.min(startedAt + loadMs, deadlineAt)
+  const loadUntil = Math.min(navigationStart + loadMs, deadlineAt)
   const { client, context, page, table } = capture
+  // Commands before the navigation obey the abort signal and the capture's deadline too.
+  const early = {
+    signal: options.signal,
+    timeoutMs: Math.max(1, Math.ceil(deadlineAt - navigationStart)) + COMMAND_SLACK_MS,
+  }
 
-  await denyDownloads(client, context)
-  await page.session.send('Page.enable')
+  await denyDownloads(client, context, early)
+  await page.session.send('Page.enable', undefined, early)
+  await page.session.send('Page.setLifecycleEventsEnabled', { enabled: true }, early)
   const watching = watchPage(page.session)
   try {
-    const { frameId, loaderId } = await commit(
-      capture,
-      address,
-      loadUntil - clock.now(),
-      options.signal,
-    )
+    const { loaderId } = await commit(capture, address, loadUntil - clock.now(), options.signal)
     watching.setInitialLoader(loaderId)
     // The document's request is in the table now, which `whenQuiet` needs: asked before the first
     // request, it reads a silent table as a quiet page.
-    requirePage(latestDocument(table, frameId))
+    requirePage(documentOf(table, loaderId))
     const stopReason = await waitForPage(
       { ...watching, quiet: (signal) => table.whenQuiet(QUIET_MS, signal) },
       { loadUntil, settleMs, deadlineAt },
       { signal: options.signal },
     )
-    const finalUrl = await currentUrl(page.session)
+    const document = requirePage(documentOf(table, watching.currentLoader()))
+    const finalUrl = await currentUrl(page.session, options.signal)
     requireDocument(finalUrl)
-    const document = requirePage(latestDocument(table, frameId))
     return {
       finalUrl,
       status: document.status ?? 0,

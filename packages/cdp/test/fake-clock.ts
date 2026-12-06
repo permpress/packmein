@@ -20,6 +20,8 @@ export class FakeClock implements Clock {
   }
 
   sleep(ms: number, signal: AbortSignal): Promise<void> {
+    // A timer that can never fire would hang a test; fail it loudly instead.
+    if (!Number.isFinite(ms)) throw new Error(`a timer of ${ms} ms`)
     return new Promise((resolve) => {
       const sleeper: Sleeper = { at: this.#time + ms, wake: () => resolve() }
       const cancel = () => {
@@ -54,7 +56,7 @@ export class FakeClock implements Clock {
   }
 }
 
-/** Lets every promise reaction that is ready run. */
+/** Lets every promise reaction that is ready run. One turn of the event loop is enough while every wait runs on promises only. */
 export async function settle(): Promise<void> {
   await new Promise((resolve) => setImmediate(resolve))
 }

@@ -100,9 +100,11 @@ export interface WaitLimits {
 
 /** A timer that can be cancelled; `fired` settles when it runs out and not when it is cancelled. */
 function timer(clock: Clock, ms: number) {
+  // A limit that is not a number ends the wait at once instead of never.
+  const wait = Number.isFinite(ms) ? Math.max(0, ms) : 0
   const stopper = new AbortController()
   const fired = new Promise<'timeout'>((resolve) => {
-    void clock.sleep(Math.max(0, ms), stopper.signal).then(() => {
+    void clock.sleep(wait, stopper.signal).then(() => {
       if (!stopper.signal.aborted) resolve('timeout')
     })
   })

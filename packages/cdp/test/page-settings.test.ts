@@ -119,11 +119,32 @@ test('scripts stay on unless javascript is false', async () => {
   )
 })
 
-test('a worker, a popup and any other target get nothing', async () => {
+test('a worker gets the user agent through Network and nothing else', async () => {
   const settings = await resolvePageSettings(browser(), { version: '1', javascript: false })
-  for (const kind of ['worker', 'popup', 'other']) {
+  const worker = recordingSession()
+  await applyPageSettings({ kind: 'worker', session: worker.session }, settings)
+  assert.deepEqual(worker.sent, [
+    { method: 'Network.setUserAgentOverride', params: { userAgent: settings.userAgent } },
+  ])
+})
+
+test('a popup and any other target get nothing', async () => {
+  const settings = await resolvePageSettings(browser(), { version: '1', javascript: false })
+  for (const kind of ['popup', 'other']) {
     const target = recordingSession()
     await applyPageSettings({ kind, session: target.session }, settings)
     assert.deepEqual(target.sent, [], kind)
   }
+})
+
+test('javascript must be a boolean, so that scripts never come on by a wrong value', async () => {
+  for (const javascript of ['false', 0, null]) {
+    await assert.rejects(
+      resolvePageSettings(browser(), { version: '1', javascript: javascript as never }),
+      { code: 'INVALID_INPUT' },
+    )
+  }
+  await assert.rejects(resolvePageSettings(browser(), { version: '1', viewport: null as never }), {
+    code: 'INVALID_INPUT',
+  })
 })

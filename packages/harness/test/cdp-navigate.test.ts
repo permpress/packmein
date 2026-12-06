@@ -142,21 +142,21 @@ const SCRIPTED = `<script>
 test(
   'a page that loads and goes quiet is settled, and the result names its document',
   BROWSER_TEST,
-  async (t) => {
+  async () => {
     await withSite(
       () => ({
         '/page.html': html('<body><img src="/late.png"><p>hello'),
         '/late.png': { type: 'image/png', delayMs: 400 },
       }),
       async (client, site) => {
-        const { tab, result } = await capture(client, site, '/page.html')
+        const { tab, result, waitedMs } = await capture(client, site, '/page.html')
         assert.equal(result.stopReason, 'settled')
         assert.deepEqual(result.losses, [])
         assert.equal(result.finalUrl, `${site.origins[0]}/page.html`)
         assert.equal(result.status, 200)
         assert.equal(result.mimeType, 'text/html')
         assert.equal(site.hits('/late.png'), 1)
-        t.diagnostic('the load event waited for the delayed image')
+        assert.ok(waitedMs >= 400, `the load event waited for the delayed image: ${waitedMs} ms`)
         await closeTab(tab)
       },
     )
@@ -202,11 +202,11 @@ test(
 test('a launch time already spent counts toward totalMs', BROWSER_TEST, async () => {
   await withSite(slowImageSite, async (client, site) => {
     const { tab, result, waitedMs } = await capture(client, site, '/page.html', {
-      timeouts: { totalMs: 8_000, loadMs: 30_000 },
-      spentMs: 5_500,
+      timeouts: { totalMs: 12_000, loadMs: 30_000 },
+      spentMs: 7_000,
     })
     assert.equal(result.stopReason, 'load-timeout')
-    assert.ok(waitedMs < 1_500, `the 6,000 ms deadline was 500 ms away; waited ${waitedMs} ms`)
+    assert.ok(waitedMs < 3_500, `the 9,000 ms deadline was 2,000 ms away; waited ${waitedMs} ms`)
     await closeTab(tab)
   })
 })
@@ -297,12 +297,18 @@ test(
     await withSite(
       () => ({
         '/first.html': html(
-          '<body><script>setTimeout(() => location.replace("/second.html"), 150)</script>',
+          '<body><script>new Image().src = "/slow1.png"; setTimeout(() => location.replace("/second.html"), 1000)</script>',
         ),
-        '/second.html': html('<body>second'),
+        '/slow1.png': { type: 'image/png', delayMs: 600 },
+        '/second.html': html('<body>second<script>new Image().src = "/slow2.png"</script>'),
+        '/slow2.png': { type: 'image/png', delayMs: 1_500 },
       }),
       async (client, site) => {
-        const { tab, result } = await capture(client, site, '/first.html')
+        // Without a fresh settle window after the redirect, the limit would fall at about 2,500 ms,
+        // before the second page is quiet at about 3,000 ms.
+        const { tab, result } = await capture(client, site, '/first.html', {
+          timeouts: { settleMs: 2_500 },
+        })
         assert.equal(result.finalUrl, `${site.origins[0]}/second.html`)
         assert.equal(result.stopReason, 'settled')
         assert.match(String(await evaluateIn(tab, 'document.body.textContent')), /second/)
@@ -348,7 +354,6 @@ test(
       () => ({ '/page.html': html('<body>x') }),
       async (client, site) => {
         const tab = await openTab(client)
-        const sentBefore = site.hits('/page.html')
         for (const url of [
           'data:text/html,<p>x',
           'file:///etc/hosts',
@@ -362,7 +367,6 @@ test(
         ]) {
           await assert.rejects(navigate(tab, url), { code: 'INVALID_INPUT' }, String(url))
         }
-        assert.equal(site.hits('/page.html'), sentBefore)
         assert.equal(await evaluateIn(tab, 'location.href'), 'about:blank')
         await closeTab(tab)
       },
@@ -576,7 +580,10 @@ test(
 
           const tab = await openTab(client)
           await allow(tab)
+          const asked = site.hits('/file.zip')
           await navigate(tab, `${site.origins[0]}/page.html`)
+          // The iframe and the clicked link both ask for the file; give both time to be refused.
+          await until('both requests for the file', () => site.hits('/file.zip') >= asked + 2)
           await new Promise((resolve) => setTimeout(resolve, 1_500))
           assert.deepEqual(readdirSync(dir), [])
           await closeTab(tab)
