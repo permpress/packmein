@@ -1,6 +1,6 @@
 # B12d: Embed, keep local or omit web fonts, and move `@font-face` out of shadow trees
 
-> **Decided 2026-12-05 (D67, D79).** D67: the owner chose 'Accept (Recommended)', so `fixture.json` gains an optional `options` object (first user: `fonts`), which [B12b](B12b-page-fetch-and-images.md) adds to the harness. D79: the owner chose 'Close in B12d (Recommended)', so this todo closes an open sheet before it appends hoisted fonts. [B11a](../done/B11a-css-reference-rewriter.md) leaves a sheet that ends inside an at-rule or selector prelude (`@media x`) open there, and hoisted text would then become that rule's block.
+> **Decided 2026-12-05 (D67, D79).** D67: the owner chose 'Accept (Recommended)', so `fixture.json` gains an optional `options` object (first user: `fonts`), which [B12b](../done/B12b-page-fetch-and-images.md) adds to the harness. D79: the owner chose 'Close in B12d (Recommended)', so this todo closes an open sheet before it appends hoisted fonts. [B11a](../done/B11a-css-reference-rewriter.md) leaves a sheet that ends inside an at-rule or selector prelude (`@media x`) open there, and hoisted text would then become that rule's block.
 
 | Field | Value |
 |---|---|
