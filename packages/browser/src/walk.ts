@@ -10,7 +10,6 @@ import {
   type GettersSource,
   type Loss,
   MAX_FRAME_DEPTH,
-  type NodeOp,
   PackmeinError,
   RECORD_LIMITS,
   type ReportFlag,
@@ -34,7 +33,8 @@ import {
   type PageResourceRequest,
   type ResourceRequests,
 } from './resource-requests.ts'
-import { createSheetReader } from './walk-styles.ts'
+import { recordsOf } from './walk-records.ts'
+import { createSheetReader, type SheetReading, withSheetText } from './walk-styles.ts'
 
 export interface WalkOptions {
   limits?: Pick<NonNullable<CaptureOptions['limits']>, 'nodes' | 'frameDepth'>
@@ -78,7 +78,7 @@ export interface Tree {
   url: string
   compatMode: FrameRecord['compatMode']
   /** The document's `baseURI` when it differs from `url`; `style` attributes resolve against it. */
-  base?: string
+  base: string | undefined
   /** Elements, shadow roots and text in document order; parents come first. A root comes before its host's light children. */
   ops: (ElementOp | TextOp | ShadowOp)[]
   /** The stylesheets of the frame in cascade order, with their text as the page shows it. */
@@ -428,6 +428,8 @@ interface Reading {
   nodesRead: number
   /** How many child frames are being read now; inside one, the node limit waits until the frame is kept. */
   guardedReads: number
+  /** Code units of sheet rules read from every frame kept so far, against `MAX_TOTAL_TEXT`. A frame left out gives its share back. */
+  sheetText: number
   /** Every node read, left-out frames included and never given back, so that a page cannot make the walk do unbounded work. */
   nodesVisited: number
   /** The id the next frame found will take, so also the first id that no frame has used. The top frame is 0. */
@@ -557,6 +559,7 @@ interface IframePlace {
 /** The shared state as it stood before one child frame was read, so that a failed read can be rolled back to it. */
 interface ReadingMark {
   nodesRead: number
+  sheetText: number
   requests: number
   losses: number
   readsFrames: boolean
@@ -568,6 +571,7 @@ interface ReadingMark {
  */
 function rollBack(reading: Reading, frame: FrameId, mark: ReadingMark): void {
   reading.nodesRead = mark.nodesRead
+  reading.sheetText = mark.sheetText
   reading.requests.length = mark.requests
   reading.losses.length = mark.losses
   reading.readsFrames = mark.readsFrames
@@ -612,6 +616,7 @@ function claimChildFrame(
   }
   const mark: ReadingMark = {
     nodesRead: reading.nodesRead,
+    sheetText: reading.sheetText,
     requests: reading.requests.length,
     losses: reading.losses.length,
     readsFrames: reading.readsFrames,
@@ -658,6 +663,26 @@ function countNodeOf(reading: Reading): void {
   }
 }
 
+/** What the sheet reader counts against: the node budget and the text budget of the capture. */
+function sheetHooks(
+  reading: Reading,
+  frame: FrameId,
+  sheets: StylesheetRecord[],
+  losses: Loss[],
+): SheetReading {
+  return {
+    saved: reading.saved,
+    frame,
+    sheets,
+    losses,
+    countSheet: () => countNodeOf(reading),
+    countSheetText: (length) => {
+      reading.sheetText = withSheetText(reading.sheetText, length, refuseOverLimit)
+    },
+    refuseOver: refuseOverLimit,
+  }
+}
+
 /** Fails the capture past `limits.nodes`; only the nodes of frames that are kept count. */
 function checkNodeLimit(reading: Reading): void {
   if (reading.nodesRead > reading.limits.nodes) {
@@ -698,9 +723,8 @@ function treeOf(
   const base = saved.baseURI === undefined ? url : saved.call(saved.baseURI, document)
   const compatMode =
     saved.call(saved.compatMode, document) === 'BackCompat' ? 'quirks' : 'standards'
-  return base === url
-    ? { frame, url, compatMode, ops, sheets, losses }
-    : { frame, url, base, compatMode, ops, sheets, losses }
+  // The key is always there, so that a getter a page put on Object.prototype never answers for it.
+  return { frame, url, base: base === url ? undefined : base, compatMode, ops, sheets, losses }
 }
 
 /**
@@ -753,10 +777,7 @@ function readDocument(
     idsUsed += 1
     return idsUsed
   }
-  const sheetReader = createSheetReader(
-    { saved, frame, sheets, losses, countSheet: countNode, refuseOver: refuseOverLimit },
-    document,
-  )
+  const sheetReader = createSheetReader(sheetHooks(reading, frame, sheets, losses), document)
   const currentScope = (): number => (openDepth < 0 ? 0 : (scopes[openDepth] as number))
   const openChildrenOf = (node: Node, id: number, resume: Resume | undefined): void => {
     // A shadow root is its own scope; the host's light children stay in the host's.
@@ -868,6 +889,7 @@ export function readCapture(
     closedRoots,
     nodesRead: 0,
     nodesVisited: 0,
+    sheetText: 0,
     guardedReads: 0,
     firstFreeFrame: 1,
     trees: saved.plain() as Record<number, Tree | undefined>,
@@ -893,42 +915,6 @@ export function readCapture(
     firstFreeFrame: reading.firstFreeFrame,
     readsFrames: reading.readsFrames,
   }
-}
-
-/**
- * Cuts the trees of a capture into records: for each frame, in id order, its `frame` record and then
- * its `nodes` records. The records are the same for the same trees, so two reads of one page can be
- * compared record by record.
- */
-function recordsOf(saved: SavedGetters, trees: readonly Tree[]): CaptureRecord[] {
-  const records: CaptureRecord[] = []
-  for (let at = 0; at < trees.length; at++) {
-    const tree = trees[at] as Tree
-    saved.append(
-      records,
-      tree.base === undefined
-        ? { kind: 'frame', frame: tree.frame, url: tree.url, compatMode: tree.compatMode }
-        : {
-            kind: 'frame',
-            frame: tree.frame,
-            url: tree.url,
-            base: tree.base,
-            compatMode: tree.compatMode,
-          },
-    )
-    for (let start = 0; start < tree.ops.length; start += RECORD_LIMITS.opsPerBatch) {
-      const batch: NodeOp[] = []
-      const batchEnd = start + RECORD_LIMITS.opsPerBatch
-      // biome-ignore lint/complexity/useMathMinMax: the page may have replaced `Math`
-      const end = batchEnd < tree.ops.length ? batchEnd : tree.ops.length
-      for (let index = start; index < end; index++) saved.append(batch, tree.ops[index])
-      saved.append(records, { kind: 'nodes', frame: tree.frame, ops: batch })
-    }
-    for (let sheet = 0; sheet < tree.sheets.length; sheet++) {
-      saved.append(records, tree.sheets[sheet])
-    }
-  }
-  return records
 }
 
 function appendAll<Item>(saved: SavedGetters, target: Item[], items: readonly Item[]): void {

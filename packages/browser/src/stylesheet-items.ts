@@ -39,9 +39,29 @@ function isUnresolved(record: CaptureRecord): record is StylesheetRecord & { bas
   )
 }
 
-function withoutBase(record: StylesheetRecord): StylesheetRecord {
-  const { base: _base, ...rest } = record
-  return rest
+/** The options of one rewrite, with every key its own: a key a page put on Object.prototype is never read. */
+function rewriteOptions(
+  baseUrl: string | undefined,
+  handleFor: (reference: CssReference) => string | undefined,
+  isDeclarationList: boolean,
+): Parameters<typeof rewriteCss>[1] {
+  return { baseUrl, handleFor, isDeclarationList } as Parameters<typeof rewriteCss>[1]
+}
+
+/** `record` with new segments and no base, built on an object without a prototype and with every key its own. */
+function resolvedCopy(
+  record: StylesheetRecord,
+  segments: CssSegment[],
+  tools: ListTools,
+): StylesheetRecord {
+  const copy = tools.plain() as Record<string, unknown>
+  copy.kind = 'stylesheet'
+  copy.frame = record.frame
+  copy.scope = record.scope
+  copy.owner = record.owner
+  copy.media = record.media
+  copy.segments = segments
+  return copy as unknown as StylesheetRecord
 }
 
 /**
@@ -57,17 +77,17 @@ function resolvedRecord(
 ): StylesheetRecord {
   const text = record.segments[0] as string
   // A base that is not http or https (`about:blank`, `data:`) resolves nothing: references are neutralized.
-  const baseUrl = isHttp(record.base) ? { baseUrl: record.base } : {}
+  const baseUrl = isHttp(record.base) ? record.base : undefined
   let rewritten: ReturnType<typeof rewriteCss>
   try {
-    rewritten = rewriteCss(text, { ...baseUrl, handleFor })
+    rewritten = rewriteCss(text, rewriteOptions(baseUrl, handleFor, false))
   } catch (error) {
     if (!isInvalidInput(error)) throw error
     tools.append(notes, { code: 'style-dropped', detail: 'sheet too long once rewritten' })
-    return { ...withoutBase(record), segments: [] }
+    return resolvedCopy(record, [], tools)
   }
   noteNeutralized(rewritten.neutralized, notes, tools, 'stylesheet url()')
-  return { ...withoutBase(record), segments: rewritten.segments }
+  return resolvedCopy(record, rewritten.segments, tools)
 }
 
 /** The text of a `style` attribute with its fetchable `url()` references as handles, or `undefined` when it has none. */
@@ -78,10 +98,10 @@ function resolvedStyleText(
   notes: Loss[],
   tools: ListTools,
 ): { css: CssSegment[] } | undefined {
-  const baseUrl = isHttp(base) ? { baseUrl: base } : {}
+  const baseUrl = isHttp(base) ? base : undefined
   let rewritten: ReturnType<typeof rewriteCss>
   try {
-    rewritten = rewriteCss(text, { ...baseUrl, handleFor, isDeclarationList: true })
+    rewritten = rewriteCss(text, rewriteOptions(baseUrl, handleFor, true))
   } catch (error) {
     // Too long once escaped: the serializer drops this one attribute, and says so.
     if (isInvalidInput(error)) return undefined
@@ -94,6 +114,15 @@ function resolvedStyleText(
   if (!hasHandle) return undefined
   noteNeutralized(rewritten.neutralized, notes, tools, 'style attribute url()')
   return { css: rewritten.segments }
+}
+
+/** A `style` attribute whose value is CSS, on an object without a prototype so that no key is read from the page's. */
+function styleAttribute(tools: ListTools, css: { css: CssSegment[] }): Attribute {
+  const attribute = tools.plain() as Record<string, unknown>
+  attribute.name = 'style'
+  attribute.namespace = undefined
+  attribute.value = css
+  return attribute as unknown as Attribute
 }
 
 /** Whether `address` starts with `prefix`, in any case; read by index as the page may have replaced the string methods. */
@@ -123,6 +152,11 @@ function isInvalidInput(error: unknown): boolean {
     error !== null &&
     (error as { code?: unknown }).code === 'INVALID_INPUT'
   )
+}
+
+/** Whether the attribute has a namespace of its own; an inherited one is the page's, not the document's. */
+function hasNamespace(attribute: Attribute): boolean {
+  return Object.hasOwn(attribute, 'namespace') && attribute.namespace !== undefined
 }
 
 function hasParenthesis(value: string): boolean {
@@ -177,7 +211,7 @@ function resolvedElement(
   for (let at = 0; at < op.attributes.length; at++) {
     const attribute = op.attributes[at] as Attribute
     const { value } = attribute
-    if (attribute.name !== 'style' || attribute.namespace !== undefined) continue
+    if (attribute.name !== 'style' || hasNamespace(attribute)) continue
     if (typeof value !== 'string' || !hasParenthesis(value)) continue
     const css = resolvedStyleText(value, base, handleFor, notes, tools)
     if (css === undefined) continue
@@ -187,7 +221,7 @@ function resolvedElement(
         tools.append(attributes, op.attributes[copy] as Attribute)
       }
     }
-    attributes[at] = { name: 'style', value: css }
+    attributes[at] = styleAttribute(tools, css)
   }
   return attributes === undefined ? op : { ...op, attributes }
 }

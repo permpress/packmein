@@ -13,7 +13,7 @@ import type { SavedGetters } from './getters.ts'
 /** `CSSRule.type` of an `@import` rule. The property is legacy, but every engine still has it. */
 const IMPORT_RULE = 3
 const NAMESPACE_RULE = 10
-/** The most rule text that one document's sheets may add up to, as a page can read one sheet many times. */
+/** The most rule text that the sheets of one capture may add up to, as a page can read one sheet many times. */
 const MAX_TOTAL_TEXT = 16 * RECORD_LIMITS.textLength
 /** How many `@import` levels one sheet may hold; deeper imports are left out with a loss. */
 const MAX_IMPORT_DEPTH = 16
@@ -56,14 +56,39 @@ export interface SheetReading {
   readonly losses: Loss[]
   /** Counts one sheet against the node budget of the capture. */
   countSheet(): void
+  /** Counts code units of rule text against what all the sheets of the capture may hold. */
+  countSheetText(length: number): void
   /** Fails the capture or the frame, as every record limit does. */
   refuseOver(message: string, detail: string): never
+}
+
+/** The text total after `length` more code units, which fails the capture past `MAX_TOTAL_TEXT`. */
+export function withSheetText(
+  total: number,
+  length: number,
+  refuseOver: SheetReading['refuseOver'],
+): number {
+  if (total + length > MAX_TOTAL_TEXT) {
+    refuseOver(
+      `the stylesheets of the page hold more than ${MAX_TOTAL_TEXT} code units of rules together`,
+      `stylesheets of over ${MAX_TOTAL_TEXT} code units together`,
+    )
+  }
+  return total + length
+}
+
+/** A place on an object without a prototype: a getter a page put on Object.prototype cannot answer for a field. */
+function placeOf(saved: SavedGetters, scope: NodeId, owner: NodeId | undefined): Place {
+  const place = saved.plain() as unknown as Place
+  place.scope = scope
+  place.owner = owner
+  return place
 }
 
 /** Where a sheet stands: the root it belongs to and, unless it is adopted, the element that owns it. */
 interface Place {
   scope: NodeId
-  owner?: NodeId
+  owner: NodeId | undefined
 }
 
 /** How the walk reads the sheets of one document. */
@@ -74,38 +99,41 @@ export interface SheetReader {
   readAdopted(root: Document | ShadowRoot, scope: NodeId): void
 }
 
-/** Whether a `rel` value lists `alternate`, as an alternate sheet applies only when the user picks it. */
+/** Whether `rel` has the token `alternate` in any case, as an alternate sheet applies only when the user picks it. */
 function listsAlternate(rel: string): boolean {
   const word = 'alternate'
   let start = 0
   while (start <= rel.length) {
     let end = start
-    while (
-      end < rel.length &&
-      rel[end] !== ' ' &&
-      rel[end] !== '\t' &&
-      rel[end] !== '\n' &&
-      rel[end] !== '\f' &&
-      rel[end] !== '\r'
-    )
-      end++
-    if (end - start === word.length) {
-      let same = true
-      for (let at = 0; at < word.length; at++) {
-        const letter = rel[start + at] as string
-        if (letter !== word[at] && letter !== (word[at] as string).toUpperCase()) same = false
-      }
-      if (same) return true
-    }
+    while (end < rel.length && !isSpace(rel.charCodeAt(end))) end++
+    if (end - start === word.length && matchesLowerCase(rel, start, word)) return true
     start = end + 1
   }
   return false
 }
 
-function plainValue(attributes: readonly Attribute[], name: string): string | undefined {
+/** ASCII whitespace, which separates the tokens of `rel`. */
+function isSpace(code: number): boolean {
+  return code === 32 || code === 9 || code === 10 || code === 12 || code === 13
+}
+
+/** Whether `text` holds `word` at `start`, ignoring the case of ASCII letters; read by code, as the page may have replaced the string methods. */
+function matchesLowerCase(text: string, start: number, word: string): boolean {
+  const CASE_BIT = 32
+  for (let at = 0; at < word.length; at++) {
+    if ((text.charCodeAt(start + at) | CASE_BIT) !== word.charCodeAt(at)) return false
+  }
+  return true
+}
+
+function plainValue(
+  saved: SavedGetters,
+  attributes: readonly Attribute[],
+  name: string,
+): string | undefined {
   for (let at = 0; at < attributes.length; at++) {
     const attribute = attributes[at] as Attribute
-    if (attribute.name === name && attribute.namespace === undefined) {
+    if (attribute.name === name && saved.ownValue(attribute, 'namespace') === undefined) {
       return typeof attribute.value === 'string' ? attribute.value : undefined
     }
   }
@@ -129,8 +157,6 @@ interface Context {
   readonly tools: Tools
   /** The address that relative references in `style` elements and adopted sheets resolve against. */
   documentBase(): string
-  /** The code units of rule text read so far from this document's sheets. */
-  textRead: number
 }
 
 /** `value` when it fits an address or a media condition; else the capture or the frame is refused. */
@@ -168,7 +194,7 @@ function readRules(context: Context, sheet: CSSStyleSheet): CSSRuleList | undefi
     const href = call(context.tools.sheetHref, sheet)
     saved.append(context.reading.losses, {
       code: 'resource-unreadable',
-      detail: `stylesheet ${href === null ? '(inline)' : shownAddress(href)} could not be read by the page`,
+      detail: `stylesheet ${href === null ? '(inline)' : shownAddress(bounded(context, href, 'a sheet address'))} could not be read by the page`,
     })
     return undefined
   }
@@ -181,9 +207,13 @@ function conditionsOf(context: Context, rule: CSSRule): string[] {
   const found: string[] = []
   const supports = importSupportsText === undefined ? null : call(importSupportsText, rule)
   // The text comes without its parentheses; a second pair does no harm around a full condition.
-  if (typeof supports === 'string' && supports !== '') append(found, `@supports (${supports})`)
+  if (typeof supports === 'string' && supports !== '') {
+    append(found, `@supports (${bounded(context, supports, 'an import condition')})`)
+  }
   const layer = importLayerName === undefined ? null : call(importLayerName, rule)
-  if (typeof layer === 'string') append(found, layer === '' ? '@layer' : `@layer ${layer}`)
+  if (typeof layer === 'string') {
+    append(found, layer === '' ? '@layer' : `@layer ${bounded(context, layer, 'a layer name')}`)
+  }
   return found
 }
 
@@ -252,24 +282,17 @@ function readSheet(
   if (rules === undefined) return
   reading.countSheet()
   const { head, text, imports } = splitRules(context, rules)
-  context.textRead += head.length + text.length
-  if (context.textRead > MAX_TOTAL_TEXT) {
-    reading.refuseOver(
-      `the stylesheets of a document hold more than ${MAX_TOTAL_TEXT} code units of rules together`,
-      `stylesheets of over ${MAX_TOTAL_TEXT} code units together`,
-    )
-  }
   // What this sheet's own media means for the sheets it imports.
   const own = media === undefined ? inherited : added(context, inherited, [`@media ${media}`])
-  for (let at = 0; at < imports.length; at++) {
+  const tooDeep = depth + 1 > MAX_IMPORT_DEPTH
+  if (tooDeep && imports.length > 0) {
+    append(reading.losses, {
+      code: 'style-dropped',
+      detail: `@import nested deeper than ${MAX_IMPORT_DEPTH} levels`,
+    })
+  }
+  for (let at = 0; !tooDeep && at < imports.length; at++) {
     const entry = imports[at] as Import
-    if (depth + 1 > MAX_IMPORT_DEPTH) {
-      append(reading.losses, {
-        code: 'style-dropped',
-        detail: `@import nested deeper than ${MAX_IMPORT_DEPTH} levels`,
-      })
-      continue
-    }
     const href = bounded(context, call(tools.sheetHref, entry.sheet), 'a sheet address')
     // The record's own `media` is the import's; the importer's media and the import's layer and supports wrap the text.
     const wrappers = added(context, own, entry.wrappers)
@@ -277,13 +300,23 @@ function readSheet(
   }
   // An import that failed to load still has a sheet, with no rules; it adds nothing to write.
   if (depth > 0 && head === '' && text === '') return
+  // The wrappers of the imports above add to the text, so the size is checked on what is written.
+  const segment = head + wrapped(text, inherited)
+  if (segment.length > RECORD_LIMITS.textLength) {
+    append(reading.losses, {
+      code: 'style-dropped',
+      detail: 'sheet too long once wrapped in its imports',
+    })
+    return
+  }
+  reading.countSheetText(segment.length)
   // Fields are assigned to a prototype-less object, so that a setter a page put on Object.prototype never catches one.
   const record = reading.saved.plain() as unknown as StylesheetRecord
   record.kind = 'stylesheet'
   record.frame = reading.frame
   record.scope = place.scope
   record.base = base
-  record.segments = [head + wrapped(text, inherited)]
+  record.segments = [segment]
   if (place.owner !== undefined) record.owner = place.owner
   if (media !== undefined) record.media = media
   append(reading.sheets, record)
@@ -326,7 +359,6 @@ export function createSheetReader(
   const context: Context = {
     reading,
     tools,
-    textRead: 0,
     documentBase: () => {
       base ??= bounded(context, call(tools.baseURI, document), 'the document address')
       return base
@@ -343,9 +375,9 @@ export function createSheetReader(
       const sheet = call(getter, element)
       if (sheet === null) return
       // An alternate sheet reports itself enabled, but the page does not apply it.
-      const rel = plainValue(op.attributes, 'rel')
+      const rel = plainValue(saved, op.attributes, 'rel')
       if (op.name === 'link' && rel !== undefined && listsAlternate(rel)) return
-      readWhole(context, sheet, { scope, owner: op.id })
+      readWhole(context, sheet, placeOf(saved, scope, op.id))
     },
     readAdopted(root, scope) {
       const getter = scope === 0 ? saved.documentAdopted : saved.rootAdopted
@@ -354,7 +386,7 @@ export function createSheetReader(
       const length = adopted.length
       for (let at = 0; at < length; at++) {
         const sheet = adopted[at]
-        if (sheet !== undefined) readWhole(context, sheet, { scope })
+        if (sheet !== undefined) readWhole(context, sheet, placeOf(saved, scope, undefined))
       }
     },
   }

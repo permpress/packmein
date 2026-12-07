@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { CaptureRecord, CssSegment, StylesheetRecord } from '@packmein/core'
+import {
+  type CaptureRecord,
+  type CssSegment,
+  RECORD_LIMITS,
+  type StylesheetRecord,
+} from '@packmein/core'
 import type { PageResourceRequest } from '../src/resource-requests.ts'
 import { type ListTools, resolveStylesheets } from '../src/stylesheet-items.ts'
 
@@ -125,18 +130,16 @@ test('a removed @import is a style loss, once however many sheets lose one', () 
 })
 
 test('a sheet that grows past the limit once escaped is emptied alone, with a loss', () => {
-  const dense = 'a{content:"<"}'.repeat(80_000)
+  const dense = 'a{content:"<"}'.repeat(70_000)
+  assert.ok(dense.length < RECORD_LIMITS.textLength)
   const result = resolve([
     sheet(dense, 'https://x.test/'),
     sheet('b{color:red}', 'https://x.test/'),
   ])
   assert.deepEqual(first(result).segments, [])
-  assert.deepEqual(result.records[1], {
-    kind: 'stylesheet',
-    frame: 0,
-    scope: 0,
-    segments: [(result.records[1] as StylesheetRecord).segments[0]],
-  })
+  const second = result.records[1] as StylesheetRecord
+  assert.equal(second.kind, 'stylesheet')
+  assert.deepEqual(second.segments, ['b{color:red}'])
   assert.ok(result.losses.some(({ detail }) => detail === 'sheet too long once rewritten'))
 })
 
