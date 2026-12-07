@@ -7,7 +7,7 @@
 | Field | Value |
 |---|---|
 | ID | `C9a` |
-| Status | `ready` |
+| Status | `ongoing` |
 | Plan | [packmein v1](../../plans/packmein-v1.md), sections 5.2, 5.1, 9.1 (E4, D18, D26) and 9.4 (row C9a) |
 | Depends on | C2a |
 | ADRs | None |
