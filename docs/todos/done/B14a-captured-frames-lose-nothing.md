@@ -251,11 +251,11 @@ Run the Chrome file alone.
 
 - **`FrameIdentity` beside `FrameRequest`.** The todo has one `FrameRequest` type that the browser reuses. The walker's entries lack `firstFreeFrame`, so core has the two types above and the browser reuses `FrameIdentity`.
 - **The limit refusal is found by identity, not by a class.** The todo proposed a private `LimitRefusal extends PackmeinError`. Round one showed that a page can hook `Error[Symbol.hasInstance]` and make `instanceof` answer true for any error. The walker keeps the last limit refusal in a module variable and a catch accepts only that same object (`lastRecordLimit`, reset at each `readCapture`).
-- **A bound on total work (not in the todo).** Rolling back node counts lets many left-out frames each read up to `limits.nodes` nodes. `nodesVisited` is never rolled back and the walk fails with `INVALID_INPUT` past twice `limits.nodes` (`VISIT_FACTOR`). The factor of two is a guess (open question 2).
+- **A bound on total work (not in the todo).** Rolling back node counts lets many left-out frames each read up to `limits.nodes` nodes. `nodesVisited` is never rolled back and the walk fails with `INVALID_INPUT` past twice `limits.nodes` (`VISIT_FACTOR`). The factor of two is accepted by the owner.
 - **Rollback also removes the losses of the left-out subtree**, so a nested over-limit frame gives one loss, for the outermost frame.
-- **`limits.nodes` peak.** A child that breaks a limit has already claimed node ids, so a tight `limits.nodes` can fail the capture before the child's own refusal. The todo's tight-limit test for the rollback therefore sets `limits.nodes` to the kept nodes plus one and checks that the capture passes.
+- **Only kept nodes count against `limits.nodes` (owner answer 3).** While a child frame is read, the node limit waits. When the outermost child is kept, the walker checks the limit against the kept nodes, and a left-out frame gives its nodes back. The visit bound (twice `limits.nodes`) still limits the work. The rollback test is therefore tight at exactly the kept nodes.
 - **Two todo tests are not observable.** The index of an `iframe` stopped by `frameDepth` cannot shift another's index, because the depth limit depends only on the document's level, so every `iframe` of one document is stopped or none is. The counter rises before the check, but no test could fail if it rose after. A hook's extra `parent` and `index` fields on its items are never read by any code, and the file writes no item field it does not know; the test checks the request instead.
-- **Planted faults** (every `reference-dropped` again; index after skipping stopped frames; no rollback) were not run, because of the load on the machine. By construction, the rollback and nested-loss tests fail if the rollback is removed.
+- **Planted faults.** Run once each and removed: noting `reference-dropped` for every frame again fails 4 pack tests; skipping the rollback fails the grandchild and nested-loss Chrome tests. The index fault (index after skipping stopped frames) cannot be seen by any test, as described above.
 - **Order of losses.** Chosen approach: resolve first in `writeFrame`, with no change to `resolveChildFrame`.
 - **Late frame check** also compares the frame losses' detail, and the request's `parent` and `index`.
 
@@ -272,11 +272,15 @@ Run the Chrome file alone.
 
 ### Verification
 
-- `pnpm run check-code` passes. Whole core suite: 752 pass. Whole browser suite: 46 pass. `snapshot-frames.test.ts`, alone under `perl -e 'alarm N; exec @ARGV'`: 51 pass.
+- `pnpm run check-code` passes. Whole core suite: 752 pass. Whole browser suite: 46 pass. `snapshot-frames.test.ts`, alone under `perl -e 'alarm N; exec @ARGV'`: 51 pass, after the last source change.
 - Not run locally, by the coordinator's order (load above 500): the other harness files and `make ci`. GitHub's `code` job, with Bun, is the gate: its result is in the PR. The local `ci-queue.sh` was not used.
 
-### Open questions for the owner
+### Owner answers (2026-12-07)
 
-1. Is `frame-over-limit` the right name? It is ours.
-2. Is a total-work bound of twice `limits.nodes` for left-out frames acceptable? It is not in the todo.
-3. `limits.nodes` still fails the whole capture when a left-out frame's peak pushes the count over. Should it count the kept nodes only?
+1. The name `frame-over-limit` stays.
+2. The work bound of twice `limits.nodes` is accepted.
+3. Only kept nodes count against `limits.nodes`. Built (see Deviations).
+
+### Open
+
+- The planted-fault runs are listed under Deviations.
