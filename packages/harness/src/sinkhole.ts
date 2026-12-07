@@ -29,6 +29,12 @@ export interface Sinkhole {
    * bytes cannot become a request is not silent: it is listed as "an unreadable request" at once.
    */
   settled(): Promise<void>
+  /**
+   * For each silent entry of `notPassedOn()`, how that connection stands: closed or still open, how
+   * long after its arrival it closed, and how many bytes it had sent. Says which of the ways to be
+   * silent a failure was; it changes nothing in the list.
+   */
+  silentConnections(): string[]
   close(): Promise<void>
 }
 
@@ -42,6 +48,7 @@ export interface SinkholeOptions {
 }
 
 const DEFAULT_SETTLE_MS = 5000
+const SILENT_CONNECTION = 'a connection that named no destination'
 const UNREADABLE_REQUEST = 'an unreadable request'
 // The largest delay that Node's timers honour.
 const MAX_SETTLE_MS = 2 ** 31 - 1
@@ -175,6 +182,8 @@ export async function startSinkhole(
   const notPassedOn = new Map<number, string>()
   let arrived = 0
   const openSockets = new Set<Socket>()
+  // How each connection stands, to say how a silent one ended.
+  const stands = new Map<number, { socket: Socket; arrivedAt: number; closedAt?: number }>()
   // The open connections that have not named a destination yet.
   const silent = new Set<number>()
   // Each ends one call of `settled()`, and takes itself off this set when it does.
@@ -187,10 +196,16 @@ export async function startSinkhole(
     arrived += 1
     const connection = arrived
     // Counted on arrival, so a connection that never names a destination is not lost.
-    notPassedOn.set(connection, 'a connection that named no destination')
+    notPassedOn.set(connection, SILENT_CONNECTION)
     silent.add(connection)
     openSockets.add(socket)
+    const stand: { socket: Socket; arrivedAt: number; closedAt?: number } = {
+      socket,
+      arrivedAt: Date.now(),
+    }
+    stands.set(connection, stand)
     socket.on('close', () => {
+      stand.closedAt = Date.now()
       openSockets.delete(socket)
       silent.delete(connection)
       endWaitsIfSettled()
@@ -229,6 +244,20 @@ export async function startSinkhole(
   return {
     port: (server.address() as AddressInfo).port,
     notPassedOn: () => [...notPassedOn.values()],
+    silentConnections: () =>
+      [...notPassedOn]
+        .filter(([, entry]) => entry === SILENT_CONNECTION)
+        .map(([connection]) => {
+          const { socket, arrivedAt, closedAt } = stands.get(connection) ?? {
+            socket: undefined,
+            arrivedAt: 0,
+          }
+          const state =
+            closedAt === undefined
+              ? 'still open'
+              : `closed ${closedAt - arrivedAt} ms after it arrived`
+          return `connection ${connection}: ${state}, ${socket?.bytesRead ?? 0} bytes read`
+        }),
     arrivals: () => arrived,
     settled: () =>
       new Promise((resolve) => {
