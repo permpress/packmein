@@ -577,7 +577,8 @@ function writeFrame(writer: Writer, source: SourceElement, parent: TreeElement):
   for (const attribute of source.op.attributes) {
     if (IFRAME_ATTRIBUTES.has(attribute.name)) {
       allowed.push(attribute)
-    } else if (!(isCaptured && isFrameAddress(attribute))) {
+    } else if (isCaptured && isFrameAddress(attribute)) {
+    } else {
       writer.log.note(lossCodeForDroppedFrameAttribute(attribute), attribute.name)
     }
   }

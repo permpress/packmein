@@ -517,7 +517,7 @@ test(
 // A same-origin frame that breaks a record limit is left out with a loss; the page survives.
 
 const sameFrameUrl = () => JSON.stringify(sameOrigin('frame-a.html'))
-const OVER_LIMIT_FRAME = (inside: string) =>
+const overLimitFrameSetup = (inside: string) =>
   `const bad = await loadFrame(${sameFrameUrl()}); const inner = bad.contentDocument; ${inside}`
 
 const overLimitLosses = (result: WalkResult) =>
@@ -551,7 +551,7 @@ for (const [name, inside, detail] of [
     async () => {
       const result = await walked(
         sessions.pageWorld,
-        `${OVER_LIMIT_FRAME(inside)}; await loadFrame(${sameFrameUrl()})`,
+        `${overLimitFrameSetup(inside)}; await loadFrame(${sameFrameUrl()})`,
       )
       assert.deepEqual(overLimitLosses(result), [detail])
       assert.deepEqual(frameIds(result), [0, 2])
@@ -566,7 +566,7 @@ for (const [name, inside, detail] of [
 test('a same-origin frame exactly at the limits is read', BROWSER_TEST, async () => {
   const result = await walked(
     sessions.pageWorld,
-    OVER_LIMIT_FRAME(
+    overLimitFrameSetup(
       `inner.body.append(inner.createTextNode('x'.repeat(1048576)))
        for (let at = 0; at < 1000; at++) inner.body.setAttribute('a' + at, '')`,
     ),
@@ -580,7 +580,7 @@ test(
   BROWSER_TEST,
   async () => {
     const other = JSON.stringify(otherOrigin('frame-a.html'))
-    const setup = `${OVER_LIMIT_FRAME(
+    const setup = `${overLimitFrameSetup(
       `const grandchild = inner.createElement('iframe')
      grandchild.src = ${other}
      inner.body.append(grandchild)
@@ -591,8 +591,8 @@ test(
     assert.deepEqual(frameIds(result), [0, 3])
     assert.deepEqual(result.frameRequests, [])
     assert.equal(result.firstFreeFrame, 4)
-    // The left-out frames' nodes are given back. The child's peak before it broke the limit is the
-    // only extra the walk may count, so without the rollback it would pass the node limit twice over.
+    // With the limit at the kept nodes plus one, the walk passes only if the left-out frames' nodes
+    // were given back. The extra one covers the child's own peak: the nodes it had read when it broke.
     const kept = result.records.flatMap((record) => (record.kind === 'nodes' ? record.ops : []))
     const withinPeak = await attemptWalk(
       sessions.pageWorld,
@@ -609,7 +609,7 @@ test(
   async () => {
     const result = await walked(
       sessions.pageWorld,
-      OVER_LIMIT_FRAME(
+      overLimitFrameSetup(
         `const grandchild = inner.createElement('iframe')
        inner.body.append(grandchild)
        grandchild.contentDocument.body.append(grandchild.contentDocument.createTextNode('x'.repeat(1048577)))
@@ -650,7 +650,7 @@ test(
   BROWSER_TEST,
   async () => {
     const breaker = `inner.body.append(inner.createTextNode('x'.repeat(1048577)))`
-    const frames = Array.from({ length: 5 }, () => `{ ${OVER_LIMIT_FRAME(breaker)} }`).join('\n')
+    const frames = Array.from({ length: 5 }, () => `{ ${overLimitFrameSetup(breaker)} }`).join('\n')
     const walk = hookWalkExpression(HOOK, '{ limits: { nodes: 20 } }')
     const result = await attemptWalk(sessions.pageWorld, frames, walk)
     assert.ok(!result.ok && result.code === 'INVALID_INPUT')
@@ -672,7 +672,7 @@ test(
   async () => {
     const captured = await capture(
       sessions.pageWorld,
-      `${OVER_LIMIT_FRAME(`inner.body.append(inner.createTextNode('x'.repeat(1048577)))`)}
+      `${overLimitFrameSetup(`inner.body.append(inner.createTextNode('x'.repeat(1048577)))`)}
      await loadFrame(${sameFrameUrl()})`,
       '{}',
     )

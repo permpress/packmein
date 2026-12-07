@@ -68,7 +68,7 @@ const TEXT_NODE = 3
 const MAX_NAMES_LISTED = 20
 const MAX_NAME_LENGTH = 40
 /** Nodes read in all, left-out frames included, as a multiple of `limits.nodes`. */
-const VISIT_FACTOR = 2
+const MAX_VISITS_PER_NODE_LIMIT = 2
 
 function refuse(message: string): never {
   throw new PackmeinError('INVALID_INPUT', message)
@@ -78,9 +78,13 @@ function refuse(message: string): never {
 let lastRecordLimit: { error: PackmeinError; detail: string } | undefined
 
 /**
- * A record limit that one document broke. It fails the capture for the top frame, but a frame
- * inside the page loses only itself. A catch tells it from any other error by identity (`===`),
- * because `instanceof` can be hooked by the page through `Symbol.hasInstance`.
+ * A record limit that one document broke; the namespace rule counts as one, not only the sizes. It
+ * fails the capture for the top frame, but a frame inside the page loses only itself. A catch tells
+ * it from any other error by identity (`===`), because `instanceof` can be hooked by the page
+ * through `Symbol.hasInstance`.
+ *
+ * `detail` is the loss detail for a left-out frame: numbers and fixed limit names only, never page
+ * text such as an attribute name.
  */
 function refuseOverLimit(message: string, detail: string): never {
   const error = new PackmeinError('INVALID_INPUT', message)
@@ -429,7 +433,7 @@ interface IframePlace {
   index: number
 }
 
-/** What a read of one child frame added to the shared state, so that a failed read can be undone. */
+/** The shared state as it stood before one child frame was read, so that a failed read can be rolled back to it. */
 interface ReadingMark {
   nodesRead: number
   requests: number
@@ -488,6 +492,7 @@ function claimChildFrame(
   try {
     readDocument(reading, document, frame, frameLevel + 1)
   } catch (error) {
+    // `refuseOverLimit` stored this error just before throwing it; any other error, and a stale slot, is rethrown.
     const refusal = lastRecordLimit
     if (refusal === undefined || error !== refusal.error) throw error
     lastRecordLimit = undefined
@@ -556,9 +561,9 @@ function readDocument(
     if (reading.nodesRead > reading.limits.nodes) {
       refuse(`the page holds more than ${reading.limits.nodes} nodes (limits.nodes)`)
     }
-    if (reading.nodesVisited > reading.limits.nodes * VISIT_FACTOR) {
+    if (reading.nodesVisited > reading.limits.nodes * MAX_VISITS_PER_NODE_LIMIT) {
       refuse(
-        `the frames left out over a record limit made the walk read more than ${VISIT_FACTOR} times limits.nodes (${reading.limits.nodes}) nodes`,
+        `the frames left out over a record limit made the walk read more than ${MAX_VISITS_PER_NODE_LIMIT} times limits.nodes (${reading.limits.nodes}) nodes`,
       )
     }
     idsUsed += 1

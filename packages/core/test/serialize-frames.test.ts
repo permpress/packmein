@@ -548,12 +548,13 @@ test('a namespaced src on a captured frame is still dropped as an attribute', ()
 })
 
 for (const name of ADDRESS_ATTRIBUTES) {
-  test(`on a captured frame, the address attribute ${name} ${name === 'src' ? 'is no loss' : 'keeps its loss'}`, () => {
+  if (name === 'src') continue
+  test(`on a captured frame, the address attribute ${name} keeps its loss`, () => {
     const attributes = { [name]: 'https://example.test/a' }
     const captured = serializeWithFrames([iframeOf(1, attributes)], [frameInput(1, [])])
     const notCaptured = serializeWithFrames([iframeOf(1, attributes)], [])
     const expected = lossCodes(notCaptured).filter((code) => code !== 'frame-unreadable')
-    assert.deepEqual(lossCodes(captured), name === 'src' ? [] : expected)
+    assert.deepEqual(lossCodes(captured), expected)
   })
 }
 

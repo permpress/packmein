@@ -133,8 +133,8 @@ export async function* itemsWithHostFrames(
     const captured = await captureHostFrame(saved, captureFrame, request, signal)
     if (captured === undefined) continue
     firstFreeFrame = captured.firstFreeFrame
-    for (let index = 0; index < captured.items.length; index++) {
-      yield captured.items[index] as CaptureItem
+    for (let item = 0; item < captured.items.length; item++) {
+      yield captured.items[item] as CaptureItem
     }
   }
 }
