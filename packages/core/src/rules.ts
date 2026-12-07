@@ -2,6 +2,8 @@
 // table (docs/research/capture-engine/hostile-round-trip.md) it comes from; a list marked "ours"
 // goes beyond E2.
 
+import type { CssContext } from './records.ts'
+
 /** E2: "Drop script, noscript, noembed, noframes". Policy drops: the file runs no script, so a fallback for one is not shown. */
 export const SCRIPTING_ELEMENTS: ReadonlySet<string> = new Set([
   'script',
@@ -106,6 +108,13 @@ export function canHostShadowRoot(name: string): boolean {
 /** Elements whose content is text only, so no tree can hold an element inside them. */
 export const TEXT_ONLY_ELEMENTS: ReadonlySet<string> = new Set(['title', 'textarea'])
 
+/**
+ * Elements whose text a parser reads as it stands, with no character references, so it is written
+ * without escapes. Only a `style` element of a stylesheet record holds text, and the serializer
+ * refuses a `<` in it.
+ */
+export const UNESCAPED_TEXT_ELEMENTS: ReadonlySet<string> = new Set(['style'])
+
 /** E2: "extra newline in pre, textarea, listing"; a parser drops one newline right after the start tag. */
 export const LEADING_NEWLINE_ELEMENTS: ReadonlySet<string> = new Set(['pre', 'textarea', 'listing'])
 
@@ -197,6 +206,14 @@ export const PLAYABLE_MEDIA_TYPES: ReadonlySet<string> = new Set([
   'video/webm',
 ])
 
+/** Ours: the font types a stylesheet's `@font-face` may load, as `sniffMediaType` names them. */
+export const FONT_MEDIA_TYPES: ReadonlySet<string> = new Set([
+  'font/woff2',
+  'font/woff',
+  'font/ttf',
+  'font/otf',
+])
+
 /**
  * The only places a resource may stand, as "element attribute", with the types each takes. E8 saw
  * a `video/webm` label accepted on `video poster`, so a slot takes one family of types.
@@ -209,6 +226,15 @@ export const RESOURCE_SLOTS: ReadonlyMap<string, ReadonlySet<string>> = new Map(
   ['audio src', PLAYABLE_MEDIA_TYPES],
   ['source src', PLAYABLE_MEDIA_TYPES],
 ])
+
+/**
+ * Where a `url()` of a stylesheet may stand, by the context of its handle, with the types it
+ * takes. Like `RESOURCE_SLOTS`, one slot takes one family of types.
+ */
+export const CSS_RESOURCE_SLOTS: Readonly<Record<CssContext, ReadonlySet<string>>> = {
+  image: IMAGE_MEDIA_TYPES,
+  font: FONT_MEDIA_TYPES,
+}
 
 /** E2: "Element names" are lowercase letters, digits and hyphens. */
 export const ELEMENT_NAME = /^[a-z][a-z0-9-]*$/

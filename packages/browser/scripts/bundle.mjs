@@ -25,7 +25,26 @@ async function bundleOf(entry, extra = {}) {
     legalComments: 'none',
     ...extra,
   })
-  return outputFiles[0].text
+  return withSafeNamespaces(outputFiles[0].text)
+}
+
+// esbuild writes a namespace object (css-tree's token types are one) with a helper that loops with
+// `for...in` and passes a plain descriptor to `Object.defineProperty`. Both read what a page put on
+// `Object.prototype`: the loop meets its keys, and a descriptor takes `set` or `value` from it. The
+// helper is replaced with one that reads own keys and a descriptor with no prototype.
+const EXPORT_HELPER_LOOP = 'for (var name in all)'
+const EXPORT_HELPER_LOOP_SAFE = 'for (var name of Object.keys(all))'
+const EXPORT_DESCRIPTOR = '{ get: all[name], enumerable: true }'
+const EXPORT_DESCRIPTOR_SAFE = '{ __proto__: null, get: all[name], enumerable: true }'
+
+function withSafeNamespaces(module) {
+  if (!module.includes('__export')) return module
+  if (!module.includes(EXPORT_HELPER_LOOP) || !module.includes(EXPORT_DESCRIPTOR)) {
+    throw new Error("esbuild's namespace helper has an unexpected shape")
+  }
+  return module
+    .replace(EXPORT_HELPER_LOOP, EXPORT_HELPER_LOOP_SAFE)
+    .replace(EXPORT_DESCRIPTOR, EXPORT_DESCRIPTOR_SAFE)
 }
 
 // The run script is an expression, so that `Runtime.evaluate` returns its value. It is built as a

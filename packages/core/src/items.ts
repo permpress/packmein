@@ -3,6 +3,7 @@ import { boundsViolation, RECORD_LIMITS } from './limits.ts'
 import type {
   CaptureItem,
   CssContext,
+  CssSegment,
   ElementState,
   FrameRecord,
   NodesRecord,
@@ -12,6 +13,7 @@ import type {
   StylesheetRecord,
 } from './records.ts'
 import { CSS_CONTEXTS } from './records.ts'
+import { HANDLE_WRITTEN_LENGTH } from './sheets.ts'
 import { copyOperationOrRefuse, isRecordObject } from './source.ts'
 
 function refuse(message: string): never {
@@ -67,10 +69,22 @@ function copyNodes(raw: Record<string, unknown>): NodesRecord {
   return { kind: 'nodes', frame, ops: copies }
 }
 
-/**
- * Only the kind of a stylesheet is used later, because styles are dropped. Its text is judged
- * here and then let go, so that many large sheets cannot add up in memory.
- */
+const isCssContext = (value: unknown): value is CssContext =>
+  CSS_CONTEXTS.includes(value as CssContext)
+
+/** One segment of a stylesheet: text, or a handle with its context. Only its shape is judged here. */
+function copySegment(segment: unknown, index: number): CssSegment {
+  if (typeof segment === 'string') {
+    return segment
+  }
+  const { resource, context } = isRecordObject(segment) ? segment : ({} as Record<string, unknown>)
+  if (typeof resource !== 'string' || !isCssContext(context)) {
+    return refuse(`segment ${index} of a stylesheet has a shape no record has`)
+  }
+  return { resource: shortText(resource, 'a segment handle'), context }
+}
+
+/** The packer keeps the segments until the serializer writes them, so their text is bounded here. */
 function copyStylesheet(raw: Record<string, unknown>): StylesheetRecord {
   const { segments, media, owner } = raw
   if (!Array.isArray(segments)) return refuse('segments is not a list')
@@ -82,27 +96,22 @@ function copyStylesheet(raw: Record<string, unknown>): StylesheetRecord {
   }
   if (owner !== undefined) copy.owner = idOf(owner, 'owner')
   if (media !== undefined) copy.media = textOf(media, 'media')
+  // Read once: a Proxy may report a new length on every read.
   const length = segments.length
   if (length > RECORD_LIMITS.nodes) {
     refuse(`a stylesheet holds ${length} segments, over ${RECORD_LIMITS.nodes}`)
   }
   let textLength = 0
   for (let index = 0; index < length; index += 1) {
-    const segment: unknown = segments[index]
-    if (typeof segment === 'string') {
-      textLength += segment.length
-      if (textLength > RECORD_LIMITS.textLength) {
-        refuse(`a stylesheet holds more than ${RECORD_LIMITS.textLength} code units`)
-      }
-    } else if (
-      !isRecordObject(segment) ||
-      typeof segment.resource !== 'string' ||
-      !CSS_CONTEXTS.includes(segment.context as CssContext)
-    ) {
-      refuse(`segment ${index} of a stylesheet has a shape no record has`)
+    const segment = copySegment(segments[index], index)
+    textLength += typeof segment === 'string' ? segment.length : HANDLE_WRITTEN_LENGTH
+    if (textLength > RECORD_LIMITS.textLength) {
+      refuse(
+        `a stylesheet would hold more than ${RECORD_LIMITS.textLength} code units once written`,
+      )
     }
+    copy.segments.push(segment)
   }
-  // `copyItem` checks `media` next; the segments were judged above, and the copy holds none.
   return copy
 }
 
@@ -202,7 +211,7 @@ function copyByKind(raw: Record<string, unknown>): CaptureItem {
 /**
  * A plain copy of one item from a stream, with every property read once. An item may come from a
  * page, so a getter, a Proxy or a wrong type is a refusal with `INVALID_INPUT`, and only the copy
- * is judged and used afterwards. The copy of a stylesheet holds no text.
+ * is judged and used afterwards.
  */
 export function copyItem(raw: unknown): CaptureItem {
   let copy: CaptureItem

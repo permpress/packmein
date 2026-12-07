@@ -15,6 +15,8 @@ export function invalidInput(frame: FrameId, message: string): PackmeinError {
 }
 
 export interface SourceShadow {
+  /** The node id of the shadow root, which an adopted stylesheet names as its scope. */
+  id: NodeId
   children: SourceChild[]
   /** Counted like an element's depth: the root is one open level, as the `template` that is written for it. */
   depth: number
@@ -183,7 +185,7 @@ export function buildSource(
       if (host.source.shadow) {
         throw invalidInput(frame, `element ${op.host} has a second shadow root, node ${op.id}`)
       }
-      const shadow: SourceShadow = { children: [], depth: host.source.depth + 1 }
+      const shadow: SourceShadow = { id: op.id, children: [], depth: host.source.depth + 1 }
       if (shadow.depth > MAX_ELEMENT_DEPTH) throw new NestingTooDeepError(frame)
       host.source.shadow = shadow
       placed.set(op.id, { kind: 'shadow', shadow })

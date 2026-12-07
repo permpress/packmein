@@ -4,6 +4,7 @@ import {
   type CssReference,
   type CssRewrite,
   type CssRewriteOptions,
+  type CssSegment,
   type NeutralizedPart,
   PackmeinError,
   RECORD_LIMITS,
@@ -387,9 +388,10 @@ test('segments: a handle counts as a url() of its context and text around it is 
   assert.deepEqual(result.segments, ['@font-face{src:', handle, ` format("woff2"),${NEUTRAL}}`])
   assert.notEqual(result.segments[1], handle)
   assert.deepEqual(rewriteSegments([]).segments, [])
-  assert.deepEqual(rewriteSegments(['a{b:', handle, '}', '<']).segments, [
+  const image = { resource: 'h2', context: 'image' as const }
+  assert.deepEqual(rewriteSegments(['a{b:', image, '}', '<']).segments, [
     'a{b:',
-    handle,
+    image,
     '}\\3c /**/',
   ])
 })
@@ -520,4 +522,30 @@ test('an escaped space in an unquoted url address is kept in it', () => {
 test('the names of removed parts are short and bounded by the input', () => {
   const result = rewriteCss('@import;'.repeat(1000))
   assert.ok(result.neutralized.every((part) => part.name === '@import'))
+})
+
+test('segments: a handle whose context does not fit its position is neutralized (D80)', () => {
+  const font = { resource: 'f', context: 'font' as const }
+  const image = { resource: 'i', context: 'image' as const }
+  const cases: [string, CssSegment[], string][] = [
+    ['a font in a background', ['a{background:', font, '}'], 'font handle in image position'],
+    ['an image in a font src', ['@font-face{src:', image, '}'], 'image handle in font position'],
+    [
+      'a font outside the src of a font face',
+      ['@font-face{unicode-range:', font, '}'],
+      'font handle in image position',
+    ],
+    ['a font at the top level', [font, '{}'], 'font handle in image position'],
+  ]
+  for (const [name, segments, detail] of cases) {
+    const result = rewriteSegments(segments)
+    assert.ok(
+      result.segments.every((segment) => typeof segment === 'string'),
+      name,
+    )
+    assert.deepEqual(result.neutralized, [{ what: 'misplaced', name: detail }], name)
+    assert.ok(result.segments.join('').includes(NEUTRAL), name)
+  }
+  assert.deepEqual(rewriteSegments(['a{background:', image, '}']).neutralized, [])
+  assert.deepEqual(rewriteSegments(['@font-face{src:', font, '}']).neutralized, [])
 })
