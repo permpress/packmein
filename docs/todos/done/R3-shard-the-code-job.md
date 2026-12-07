@@ -230,5 +230,5 @@ The throwaway pull request #97 (branch `spike/r3-planted-failures`, closed unmer
 ### What is open
 
 - The median over five pull requests (target 8 minutes or less, longest under 10) and the month-long count of reruns that pass. The second needs a month.
-- `cost.test.ts` in shard 1 read no memory once and passed on the next run. It samples `ps` against a short Chrome run; if it recurs more than before, it needs its own todo.
+- Two shard failures passed on a rerun. `cost.test.ts` read no memory once: it samples `ps` against a short Chrome run. `cdp-capture-text.test.ts` once got "a connection that named no destination" from the sinkhole, the family that [E14](E14-sinkhole-handshake-race.md) describes. In 8 shard runs, 2 failed this way, against four failed runs of the last 25 before. If they recur more often than before, they need their own todo; the month-long count in the acceptance criteria decides.
 - Balance: the shards finished within 0.7 minutes of each other. `SLOW_TESTS` goes stale as files change; `--check` does not see that.
