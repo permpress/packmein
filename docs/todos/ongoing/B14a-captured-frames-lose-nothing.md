@@ -5,11 +5,11 @@
 | Field | Value |
 |---|---|
 | ID | `B14a` |
-| Status | `ready` |
+| Status | `ongoing` |
 | Plan | [packmein v1](../../plans/packmein-v1.md), sections 5.1, 5.7 and 9.2 (follow-up to the frames row); decisions D27, D32, D33, D160, D161, D162 |
 | Depends on | B14 |
 | ADRs | None |
-| Branch | `fix/b14a-captured-frames` |
+| Branch | `feat/b14a-captured-frames` |
 | PR title | `fix(browser): captured frames lose nothing, carry their identity and fail alone` |
 | Size | S to M (about 120 changed lines in `src` across core and browser, about 300 in tests, plus docs) |
 | PR | — |
