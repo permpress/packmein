@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | ID | `B11c` |
-| Status | `ready` |
+| Status | `ongoing` |
 | Plan | [packmein v1](../../plans/packmein-v1.md), sections 5.2, 5.7 and 9.2 (row 11 onward); decisions D24 and D28 |
 | Depends on | B9d, B9e |
 | ADRs | None |
