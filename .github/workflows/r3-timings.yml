@@ -1,0 +1,59 @@
+name: R3 timings (spike, never merged)
+
+on:
+  push:
+    branches: [spike/r3-ci-timings]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  solo:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        file: [hostile, hostile-fuzz, deletions, boxes, cdp-capture-text]
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@v6.1.1
+      - uses: actions/setup-node@v7.1.0
+        with: { node-version-file: .nvmrc, cache: pnpm }
+      - run: make install
+      - run: pnpm -r run build
+      - run: google-chrome --version
+      - name: Run one file alone
+        run: |
+          start=$(date +%s)
+          node --test "packages/harness/test/${{ matrix.file }}.test.ts" || true
+          echo "SOLO ${{ matrix.file }} seconds=$(( $(date +%s) - start ))"
+
+  serial-all:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@v6.1.1
+      - uses: actions/setup-node@v7.1.0
+        with: { node-version-file: .nvmrc, cache: pnpm }
+      - run: make install
+      - run: pnpm -r run build
+      - run: google-chrome --version
+      - run: pnpm --filter @packmein/harness exec playwright-core install --with-deps firefox webkit
+      - name: Run every file alone, one after another
+        run: |
+          total=$(date +%s)
+          for f in $(node -e "for (const f of require('fs').globSync('packages/*/test/**/*.test.ts').sort()) console.log(f)"); do
+            start=$(date +%s)
+            node --test "$f" > /tmp/one.out 2>&1
+            code=$?
+            echo "FILE $f seconds=$(( $(date +%s) - start )) exit=$code $(grep -E '^ℹ (tests|pass|fail|skipped) ' /tmp/one.out | tr '\n' ' ')"
+          done
+          echo "TOTAL seconds=$(( $(date +%s) - total ))"
