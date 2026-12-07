@@ -292,6 +292,8 @@ test('a malformed item is INVALID_INPUT: wrong types, throwing getters, Proxies 
     { kind: 'nodes', frame: 0, ops: new Proxy([], { get: boom }) },
     { kind: 'nodes', frame: 0, ops: new Array(RECORD_LIMITS.opsPerBatch + 1) },
     { kind: 'stylesheet', frame: 0, scope: 0, segments: [5] },
+    { kind: 'stylesheet', frame: 0, scope: 0, base: 5, segments: [] },
+    { kind: 'stylesheet', frame: 0, scope: 0, base: { toString: boom }, segments: [] },
     { kind: 'state', frame: 0, node: 1, state: { type: 'surprise' } },
   ]
   for (const [position, item] of hostile.entries()) {

@@ -490,7 +490,7 @@ test('the options of run refuse what a page cannot honor, and name it', BROWSER_
 })
 
 test(
-  'a style element is saved without its sheet and reports style-dropped, and a style attribute is kept',
+  'a style element is saved with its rules, and a style attribute is kept',
   BROWSER_TEST,
   async () => {
     const result = (await session.evaluate(`(() => {
@@ -499,11 +499,11 @@ test(
   })()`)) as RunResult
     const html = bytesOf(result).toString('utf8')
     assert.match(html, /styled/)
-    assert.doesNotMatch(html, /color: ?red|<style/)
+    assert.match(html, /<style>p \{ color: red; \}\s*<\/style>/)
     assert.match(html, /<p style="color: blue">styled<\/p>/)
     assert.deepEqual(
       result.report.losses.map((loss: Report['losses'][number]) => loss.code),
-      ['style-dropped'],
+      [],
     )
     assert.equal(result.report.status, 'complete')
   },

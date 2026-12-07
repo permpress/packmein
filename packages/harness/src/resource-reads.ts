@@ -112,6 +112,31 @@ interface SheetAdded {
   header: { styleSheetId: string; origin: string; sourceURL: string }
 }
 
+/**
+ * The text that the page's own engine writes for `text`: a constructed sheet is given the text and
+ * read back. The debugger gives a sheet as it was served and a saved file's sheet is written from
+ * the CSSOM, which re-spells every value (`#e33` is `rgb(238, 51, 51)`, a shorthand is its
+ * longhands). Both sides go through the same step, so that a spelling is no loss. A text that the
+ * engine cannot read back stays as it is.
+ */
+async function respelled(text: string, send: Send, sessionId: string | undefined): Promise<string> {
+  const expression = `(() => {
+    const sheet = new CSSStyleSheet()
+    sheet.replaceSync(${JSON.stringify(text)})
+    return Array.from(sheet.cssRules, (rule) => rule.cssText).join('\\n')
+  })()`
+  try {
+    const { result } = await send<{ result: { value?: unknown } }>(
+      'Runtime.evaluate',
+      { expression, returnByValue: true },
+      sessionId,
+    )
+    return typeof result.value === 'string' ? result.value : text
+  } catch {
+    return text
+  }
+}
+
 async function readStyleSheets(
   events: readonly DevToolsEvent[],
   send: Send,
@@ -128,7 +153,7 @@ async function readStyleSheets(
         { styleSheetId },
         sessionId,
       )
-      sheets.push({ text, baseUrl: sourceURL })
+      sheets.push({ text: await respelled(text, send, sessionId), baseUrl: sourceURL })
     } catch (error) {
       // A sheet that the page removed after it added it is no longer part of the page.
       if (!isTargetGoneError(error) && !isStyleSheetGoneError(error)) throw error

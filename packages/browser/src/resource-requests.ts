@@ -32,6 +32,8 @@ export interface ResourceRequests {
   readonly byAddress: Record<string, PageResourceRequest | undefined>
   /** The handles in use, so that two addresses that are shown alike still get two. */
   readonly handles: Record<string, true | undefined>
+  /** The number to try next for each shown address, so that a page of look-alike addresses costs no more than a pass. */
+  readonly nextNumber: Record<string, number | undefined>
 }
 
 export function createResourceRequests(saved: SavedGetters): ResourceRequests {
@@ -39,6 +41,7 @@ export function createResourceRequests(saved: SavedGetters): ResourceRequests {
     list: [],
     byAddress: saved.plain() as unknown as Record<string, PageResourceRequest>,
     handles: saved.plain() as unknown as Record<string, true>,
+    nextNumber: saved.plain() as unknown as Record<string, number>,
   }
 }
 
@@ -89,7 +92,12 @@ function imageAddressOf(
 function uniqueHandle(requests: ResourceRequests, url: string): ResourceHandle {
   const shown = shownAddress(url)
   let handle = shown
-  for (let number = 2; requests.handles[handle] === true; number++) handle = `${shown} (${number})`
+  let number = requests.nextNumber[shown] ?? 2
+  while (requests.handles[handle] === true) {
+    handle = `${shown} (${number})`
+    number += 1
+  }
+  requests.nextNumber[shown] = number
   requests.handles[handle] = true
   return handle
 }
@@ -194,4 +202,53 @@ export function claimChosenImage(
   if (shown.url === '' && srcset === undefined) return undefined
   const found = { url: addressOrFirstCandidate(shown, srcset), loaded: shown.loaded }
   return claimAddress(saved, requests, frame, found, false)
+}
+
+/** The requests of earlier reads, to add more to: an address that is already listed keeps its handle. */
+export function requestsFrom(
+  saved: Pick<SavedGetters, 'plain' | 'append'>,
+  list: readonly PageResourceRequest[],
+): ResourceRequests {
+  const requests: ResourceRequests = {
+    list: [],
+    byAddress: saved.plain() as unknown as Record<string, PageResourceRequest>,
+    handles: saved.plain() as unknown as Record<string, true>,
+    nextNumber: saved.plain() as unknown as Record<string, number>,
+  }
+  for (let at = 0; at < list.length; at++) {
+    const request = list[at] as PageResourceRequest
+    saved.append(requests.list, request)
+    requests.handles[request.handle] = true
+    if (requests.byAddress[request.url] === undefined) requests.byAddress[request.url] = request
+  }
+  return requests
+}
+
+/**
+ * The handle for a `url()` of a stylesheet, listed once per address like an image. The page does
+ * not say whether the address loaded, so it is asked for; a failure shows up as `resource-unreadable`.
+ */
+export function claimCssResource(
+  saved: Pick<SavedGetters, 'append'>,
+  requests: ResourceRequests,
+  frame: FrameId,
+  address: string,
+  kind: 'image' | 'font',
+): ResourceHandle {
+  const known = requests.byAddress[address]
+  if (known !== undefined) {
+    // A CSS reference is drawn whether or not an image of that address was loaded, so it is fetched.
+    known.loaded = true
+    return known.handle
+  }
+  const request: PageResourceRequest = {
+    handle: uniqueHandle(requests, address),
+    url: address,
+    frame,
+    kind,
+    loaded: true,
+  }
+  requests.byAddress[address] = request
+  saved.append(requests.list, request)
+  return request.handle
 }

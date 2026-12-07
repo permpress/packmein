@@ -1,0 +1,273 @@
+import {
+  type Attribute,
+  type CaptureRecord,
+  type CssReference,
+  type CssSegment,
+  type ElementOp,
+  type FrameId,
+  type Loss,
+  type NodeOp,
+  type NodesRecord,
+  rewriteCss,
+  type StylesheetRecord,
+} from '@packmein/core'
+import type { SavedGetters } from './getters.ts'
+import {
+  claimCssResource,
+  type PageResourceRequest,
+  type ResourceRequests,
+  requestsFrom,
+} from './resource-requests.ts'
+
+/** The two list helpers that a host without saved getters can supply too. */
+export type ListTools = Pick<SavedGetters, 'plain' | 'append'>
+
+export interface ResolvedStylesheets {
+  records: CaptureRecord[]
+  /** The requests of the walk plus one for each address that a sheet names. */
+  resourceRequests: PageResourceRequest[]
+  losses: Loss[]
+}
+
+/** Whether the walk left this record for the next step: its text in one piece, and an address to resolve against. */
+function isUnresolved(record: CaptureRecord): record is StylesheetRecord & { base: string } {
+  return (
+    record.kind === 'stylesheet' &&
+    record.base !== undefined &&
+    record.segments.length === 1 &&
+    typeof record.segments[0] === 'string'
+  )
+}
+
+/** The options of one rewrite, with every key its own: a key a page put on Object.prototype is never read. */
+function rewriteOptions(
+  baseUrl: string | undefined,
+  handleFor: (reference: CssReference) => string | undefined,
+  isDeclarationList: boolean,
+): Parameters<typeof rewriteCss>[1] {
+  return { baseUrl, handleFor, isDeclarationList } as Parameters<typeof rewriteCss>[1]
+}
+
+/** `record` with new segments and no base, built on an object without a prototype and with every key its own. */
+function resolvedCopy(
+  record: StylesheetRecord,
+  segments: CssSegment[],
+  tools: ListTools,
+): StylesheetRecord {
+  const copy = tools.plain() as Record<string, unknown>
+  copy.kind = 'stylesheet'
+  copy.frame = record.frame
+  copy.scope = record.scope
+  copy.owner = record.owner
+  copy.media = record.media
+  copy.segments = segments
+  return copy as unknown as StylesheetRecord
+}
+
+/**
+ * The sheet's text with each `url()` that a fetch can read turned into a handle, and with a note
+ * for everything the rewriter had to remove. A sheet that grows past the text limit once escaped is
+ * written empty with a loss, so that it costs its own style and not the page.
+ */
+function resolvedRecord(
+  record: StylesheetRecord & { base: string },
+  handleFor: (reference: CssReference) => string | undefined,
+  notes: Loss[],
+  tools: ListTools,
+): StylesheetRecord {
+  const text = record.segments[0] as string
+  // A base that is not http or https (`about:blank`, `data:`) resolves nothing: references are neutralized.
+  const baseUrl = isHttp(record.base) ? record.base : undefined
+  let rewritten: ReturnType<typeof rewriteCss>
+  try {
+    rewritten = rewriteCss(text, rewriteOptions(baseUrl, handleFor, false))
+  } catch (error) {
+    if (!isInvalidInput(error)) throw error
+    tools.append(notes, { code: 'style-dropped', detail: 'sheet too long once rewritten' })
+    return resolvedCopy(record, [], tools)
+  }
+  noteNeutralized(rewritten.neutralized, notes, tools, 'stylesheet url()')
+  return resolvedCopy(record, rewritten.segments, tools)
+}
+
+/** The text of a `style` attribute with its fetchable `url()` references as handles, or `undefined` when it has none. */
+function resolvedStyleText(
+  text: string,
+  base: string,
+  handleFor: (reference: CssReference) => string | undefined,
+  notes: Loss[],
+  tools: ListTools,
+): { css: CssSegment[] } | undefined {
+  const baseUrl = isHttp(base) ? base : undefined
+  let rewritten: ReturnType<typeof rewriteCss>
+  try {
+    rewritten = rewriteCss(text, rewriteOptions(baseUrl, handleFor, true))
+  } catch (error) {
+    // Too long once escaped: the serializer drops this one attribute, and says so.
+    if (isInvalidInput(error)) return undefined
+    throw error
+  }
+  let hasHandle = false
+  for (let at = 0; at < rewritten.segments.length; at++) {
+    if (typeof rewritten.segments[at] !== 'string') hasHandle = true
+  }
+  if (!hasHandle) return undefined
+  noteNeutralized(rewritten.neutralized, notes, tools, 'style attribute url()')
+  return { css: rewritten.segments }
+}
+
+/** A `style` attribute whose value is CSS, on an object without a prototype so that no key is read from the page's. */
+function styleAttribute(tools: ListTools, css: { css: CssSegment[] }): Attribute {
+  const attribute = tools.plain() as Record<string, unknown>
+  attribute.name = 'style'
+  attribute.namespace = undefined
+  attribute.value = css
+  return attribute as unknown as Attribute
+}
+
+/** Whether `address` starts with `prefix`, in any case; read by index as the page may have replaced the string methods. */
+function startsWith(address: string, prefix: string): boolean {
+  if (address.length < prefix.length) return false
+  for (let at = 0; at < prefix.length; at++) {
+    const letter = address.charCodeAt(at)
+    const lower = letter >= 65 && letter <= 90 ? letter + 32 : letter
+    if (lower !== prefix.charCodeAt(at)) return false
+  }
+  return true
+}
+
+function isHttp(address: string): boolean {
+  return startsWith(address, 'http:') || startsWith(address, 'https:')
+}
+
+/** Only addresses that a fetch can read are asked for: `blob:`, `file:` and the rest are neutralized. */
+function isFetchable(address: string): boolean {
+  return isHttp(address) || startsWith(address, 'data:')
+}
+
+/** Whether `error` is the packer's refusal of an input that is too long; compared by code, as the page may steer `instanceof`. */
+function isInvalidInput(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    (error as { code?: unknown }).code === 'INVALID_INPUT'
+  )
+}
+
+/** Whether the attribute has a namespace of its own; an inherited one is the page's, not the document's. */
+function hasNamespace(attribute: Attribute): boolean {
+  return Object.hasOwn(attribute, 'namespace') && attribute.namespace !== undefined
+}
+
+/** A cheap filter: a `style` attribute can name an address only with a `url(`. */
+function hasParenthesis(value: string): boolean {
+  for (let at = 0; at < value.length; at++) if (value[at] === '(') return true
+  return false
+}
+
+function noteNeutralized(
+  parts: ReturnType<typeof rewriteCss>['neutralized'],
+  notes: Loss[],
+  tools: ListTools,
+  detail: string,
+): void {
+  for (let at = 0; at < parts.length; at++) {
+    const part = parts[at] as (typeof parts)[number]
+    tools.append(
+      notes,
+      part.what === 'reference'
+        ? { code: 'reference-dropped', detail }
+        : { code: 'style-dropped', detail: part.name },
+    )
+  }
+}
+
+/** The ops of one `nodes` record, with each `style` attribute that names a fetchable address turned into CSS with handles. */
+function resolvedNodes(
+  record: NodesRecord,
+  base: string,
+  handleFor: (reference: CssReference) => string | undefined,
+  notes: Loss[],
+  tools: ListTools,
+): NodesRecord {
+  let changed = false
+  const ops: NodeOp[] = []
+  for (let at = 0; at < record.ops.length; at++) {
+    const op = record.ops[at] as NodeOp
+    const resolved = op.op === 'element' ? resolvedElement(op, base, handleFor, notes, tools) : op
+    if (resolved !== op) changed = true
+    tools.append(ops, resolved)
+  }
+  return changed ? { ...record, ops } : record
+}
+
+function resolvedElement(
+  op: ElementOp,
+  base: string,
+  handleFor: (reference: CssReference) => string | undefined,
+  notes: Loss[],
+  tools: ListTools,
+): ElementOp {
+  let attributes: Attribute[] | undefined
+  for (let at = 0; at < op.attributes.length; at++) {
+    const attribute = op.attributes[at] as Attribute
+    const { value } = attribute
+    if (attribute.name !== 'style' || hasNamespace(attribute)) continue
+    if (typeof value !== 'string' || !hasParenthesis(value)) continue
+    const css = resolvedStyleText(value, base, handleFor, notes, tools)
+    if (css === undefined) continue
+    if (attributes === undefined) {
+      attributes = []
+      for (let copy = 0; copy < op.attributes.length; copy++) {
+        tools.append(attributes, op.attributes[copy] as Attribute)
+      }
+    }
+    attributes[at] = styleAttribute(tools, css)
+  }
+  return attributes === undefined ? op : { ...op, attributes }
+}
+
+/**
+ * Turns the text of each stylesheet record that the walk produced into segments. A `url()` whose
+ * address a fetch can read becomes a handle, named from the absolute address and listed with the
+ * other resources; the host's `fetchResource` then supplies the bytes. Run after the synchronous
+ * copy, by the route that packs: `snapshot` in a page, the driver for Chrome.
+ */
+export function resolveStylesheets(
+  tools: ListTools,
+  records: readonly CaptureRecord[],
+  resourceRequests: readonly PageResourceRequest[],
+): ResolvedStylesheets {
+  const requests: ResourceRequests = requestsFrom(tools, resourceRequests)
+  const notes: Loss[] = []
+  const resolved: CaptureRecord[] = []
+  // What relative references in a frame's `style` attributes resolve against; its record comes first.
+  const baseOfFrame = tools.plain() as unknown as Record<FrameId, string | undefined>
+  const handlesFor =
+    (frame: FrameId) =>
+    ({ address, context }: CssReference): string | undefined =>
+      isFetchable(address) ? claimCssResource(tools, requests, frame, address, context) : undefined
+  for (let at = 0; at < records.length; at++) {
+    const record = records[at] as CaptureRecord
+    if (record.kind === 'frame') baseOfFrame[record.frame] = record.base ?? record.url
+    if (record.kind === 'nodes') {
+      const base = baseOfFrame[record.frame] ?? ''
+      tools.append(resolved, resolvedNodes(record, base, handlesFor(record.frame), notes, tools))
+    } else if (isUnresolved(record)) {
+      tools.append(resolved, resolvedRecord(record, handlesFor(record.frame), notes, tools))
+    } else {
+      tools.append(resolved, record)
+    }
+  }
+  const losses: Loss[] = []
+  const seen = tools.plain() as unknown as Record<string, true | undefined>
+  for (let at = 0; at < notes.length; at++) {
+    const note = notes[at] as Loss
+    const key = `${note.code}: ${note.detail}`
+    if (seen[key] === undefined) {
+      seen[key] = true
+      tools.append(losses, note)
+    }
+  }
+  return { records: resolved, resourceRequests: requests.list, losses }
+}

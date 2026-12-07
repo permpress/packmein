@@ -25,13 +25,13 @@ Stop dropping shadow trees. The walker emits a `shadow` operation and the root's
 - [E2](../../research/capture-engine/hostile-round-trip.md): the serializer cannot see a closed shadow root from page script; a closed root case ran its handler and made a request, so the verifier rejects closed roots.
 - [E1](../../research/capture-engine/offline-output.md): declarative shadow roots pass in three engines. The shadow-only `@font-face` failure is [B12d](../ready/B12d-fonts.md)'s.
 - Plan section 5.1: closed roots are resolved before the synchronous copy; the host supplies a hook that opens them.
-- `fixtures/shadow` carries a `style` in its root, whose capture is [B11d](../ready/B11d-walker-reads-stylesheets.md)'s. This todo uses its own fixtures without CSS.
+- `fixtures/shadow` carries a `style` in its root, whose capture is [B11d](../done/B11d-walker-reads-stylesheets.md)'s. This todo uses its own fixtures without CSS.
 
 ## Scope
 
 **In scope:** `walk` of open roots (nested, on any host the serializer accepts); the page-world closed-root tracker in the install script for `new-document` mode; the hook call; the report for a root that cannot be read; fixtures `shadow-plain` and `shadow-closed`.
 
-**Out of scope:** stylesheets of a root ([B11d](../ready/B11d-walker-reads-stylesheets.md)); font hoisting ([B12d](../ready/B12d-fonts.md)); the Chrome host's route to closed roots through the debugging interface (the Chrome step); extension worlds (the extension step); a loss for closed roots written open (open question below).
+**Out of scope:** stylesheets of a root ([B11d](../done/B11d-walker-reads-stylesheets.md)); font hoisting ([B12d](../ready/B12d-fonts.md)); the Chrome host's route to closed roots through the debugging interface (the Chrome step); extension worlds (the extension step); a loss for closed roots written open (open question below).
 
 ## Target files
 

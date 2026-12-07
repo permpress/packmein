@@ -43,7 +43,8 @@ async function scoresOf(path: string, live: LiveMeasures) {
     boxes: compareBoxes(live.boxes, boxes, FIXTURE_BOX_LIMIT_PX),
     pixels: comparePixels(live.pixels, pixels, FIXTURE_PIXEL_TOLERANCE),
     state: compareState(live.state, state),
-    size: compareSize(0, await readOutputSize(path)),
+    // The output may take a share of the bytes that the live page loaded, each of different bytes once.
+    size: compareSize(live.resources.uniqueBytes, await readOutputSize(path)),
   }
 }
 

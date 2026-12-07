@@ -4,6 +4,7 @@ import {
   DEFAULT_RESOURCE_BYTES,
   DEFAULT_TOTAL_BYTES,
   type FetchResource,
+  type Loss,
   PackmeinError,
   pack,
   type Report,
@@ -14,9 +15,10 @@ import { itemsWithHostFrames } from './frame-items.ts'
 import type { ClosedShadowRootOf, SnapshotHooks } from './hooks.ts'
 import { type Installed, install } from './install.ts'
 import { itemsWithResources } from './resource-items.ts'
+import { resolveStylesheets } from './stylesheet-items.ts'
 import { verifyBytes } from './verify.ts'
 import { VERSION } from './version.ts'
-import { walk } from './walk.ts'
+import { type WalkResult, walk } from './walk.ts'
 
 export interface SnapshotResult {
   bytes: Uint8Array
@@ -181,7 +183,22 @@ export async function snapshotWith(
       ? installed.saved.ownValue(hooks, 'captureFrame')
       : undefined
   const fetchResource = fetcherFor(installed, hooks, read.resourceBytes)
-  const walked = walk(document, installed, { ...limitOptions, ...closedRootOption })
+  const copied = walk(document, installed, { ...limitOptions, ...closedRootOption })
+  // The copy is done. Each sheet's references become handles now, which is later than the copy so that no tokenizer runs inside it.
+  const sheets = resolveStylesheets(installed.saved, copied.records, copied.resourceRequests)
+  const losses: Loss[] = []
+  for (let at = 0; at < copied.losses.length; at++) {
+    installed.saved.append(losses, copied.losses[at])
+  }
+  for (let at = 0; at < sheets.losses.length; at++) {
+    installed.saved.append(losses, sheets.losses[at])
+  }
+  const walked: WalkResult = {
+    ...copied,
+    records: sheets.records,
+    resourceRequests: sheets.resourceRequests,
+    losses,
+  }
   // A report with nothing to flag leaves `flags` out.
   const flags = walked.flags.length > 0 ? { flags: walked.flags } : {}
   const output = collectingSink()

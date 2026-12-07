@@ -146,6 +146,11 @@ function segmentViolation(segment: CssSegment): string | undefined {
 function stylesheetViolation(sheet: StylesheetRecord): string | undefined {
   const segment = firstViolation(sheet.segments, segmentViolation)
   if (segment) return segment
+  const base =
+    sheet.base === undefined
+      ? undefined
+      : overLimit('base', sheet.base.length, RECORD_LIMITS.attributeLength, 'code units')
+  if (base) return base
   if (sheet.media === undefined) return undefined
   return overLimit('media', sheet.media.length, RECORD_LIMITS.attributeLength, 'code units')
 }
@@ -164,6 +169,12 @@ export function boundsViolation(item: CaptureItem): string | undefined {
     case 'stylesheet':
       return stylesheetViolation(item)
     case 'frame':
+      return (
+        urlViolation(item.url) ??
+        (item.base === undefined
+          ? undefined
+          : overLimit('base', item.base.length, RECORD_LIMITS.attributeLength, 'code units'))
+      )
     case 'resource':
       return urlViolation(item.url)
     case 'state':

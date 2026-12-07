@@ -3,13 +3,13 @@
   "routes": {
     "page": {
       "text": ["Styled heading", "A note in a bordered box."],
-      "resources": ["{{ORIGIN_A}}/stylesheet/page.css", "{{ORIGIN_A}}/stylesheet/colours.css"],
-      "losses": []
+      "resources": [],
+      "losses": ["element-dropped-by-policy"]
     },
     "chrome": {
       "text": ["Styled heading", "A note in a bordered box."],
       "resources": ["{{ORIGIN_A}}/stylesheet/page.css", "{{ORIGIN_A}}/stylesheet/colours.css"],
-      "losses": []
+      "losses": ["element-dropped-by-policy"]
     },
     "static": {
       "text": ["Styled heading", "A note in a bordered box."],

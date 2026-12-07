@@ -41,9 +41,16 @@ function booleanOf(value: unknown, what: string): boolean {
 }
 
 function copyFrame(raw: Record<string, unknown>): FrameRecord {
-  const { frame, url, compatMode } = raw
+  const { frame, url, compatMode, base } = raw
   if (compatMode !== 'standards' && compatMode !== 'quirks') refuse('compatMode is not valid')
-  return { kind: 'frame', frame: idOf(frame, 'frame'), url: textOf(url, 'url'), compatMode }
+  const copy: FrameRecord = {
+    kind: 'frame',
+    frame: idOf(frame, 'frame'),
+    url: textOf(url, 'url'),
+    compatMode,
+  }
+  if (base !== undefined) copy.base = shortText(base, 'base')
+  return copy
 }
 
 function copyNodes(raw: Record<string, unknown>): NodesRecord {
@@ -68,7 +75,7 @@ function copyNodes(raw: Record<string, unknown>): NodesRecord {
 
 /** The packer keeps the segments until the serializer writes them, so their text is bounded here. */
 function copyStylesheet(raw: Record<string, unknown>): StylesheetRecord {
-  const { segments, media, owner } = raw
+  const { segments, media, owner, base } = raw
   const copy: StylesheetRecord = {
     kind: 'stylesheet',
     frame: idOf(raw.frame, 'frame'),
@@ -77,6 +84,7 @@ function copyStylesheet(raw: Record<string, unknown>): StylesheetRecord {
   }
   if (owner !== undefined) copy.owner = idOf(owner, 'owner')
   if (media !== undefined) copy.media = textOf(media, 'media')
+  if (base !== undefined) copy.base = shortText(base, 'base')
   return copy
 }
 
