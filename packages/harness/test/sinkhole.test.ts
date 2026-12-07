@@ -123,7 +123,7 @@ const pause = (ms: number) => new Promise((done) => setTimeout(done, ms))
 async function openSilent(sinkhole: Sinkhole): Promise<Socket> {
   const arrivedBefore = sinkhole.arrivals()
   const socket = connect(sinkhole.port, '127.0.0.1')
-  // Small writes must reach the sinkhole as they are, or a test of pieces would not split anything.
+  // Small writes should reach the sinkhole as they are, so that a test of pieces can split.
   socket.setNoDelay(true)
   // The sinkhole destroys it at the end of a test; a reset is expected then.
   socket.on('error', () => {})
@@ -414,6 +414,6 @@ test('a settleMs that a timer cannot honour is a RangeError', { timeout: 5000 },
       await sinkhole.close()
       return sinkhole
     })
-    await assert.rejects(starting, RangeError)
+    await assert.rejects(starting, { name: 'RangeError', message: new RegExp(`not ${settleMs}`) })
   }
 })

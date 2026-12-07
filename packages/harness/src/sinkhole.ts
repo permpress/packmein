@@ -16,13 +16,14 @@ export interface Sinkhole {
   port: number
   /**
    * One entry for each connection so far that has not been passed on: "name:port", or a note that
-   * none was named or that the request could not be read. A connection leaves the list when it is passed on.
+   * none was named or that the request could not be read. A connection leaves the list when it is
+   * passed on.
    */
   notPassedOn(): string[]
   /** How many connections have arrived so far, those passed on included; it never falls. */
   arrivals(): number
   /**
-   * Resolves once no open connection is silent, that is, once each has named a destination or closed.
+   * Resolves once no open connection is silent, that is, once each has named a destination, sent an unreadable request or closed.
    * Resolves after `settleMs` at the latest, and when the sinkhole closes. A connection still silent
    * then stays in `notPassedOn()`, as does one that closed without a request. A connection whose
    * bytes cannot become a request is not silent: it is listed as "an unreadable request" at once.
@@ -45,8 +46,8 @@ const UNREADABLE_REQUEST = 'an unreadable request'
 // The largest delay that Node's timers honour.
 const MAX_SETTLE_MS = 2 ** 31 - 1
 
-// What a read of the bytes so far can come to besides a message. Bytes that are only the start of a valid message are
-// `INCOMPLETE`; bytes that no further byte can make valid are `UNREADABLE`.
+// What a read of the bytes so far can come to besides a message. Bytes that are only the start of
+// a valid message are `INCOMPLETE`; bytes that no further byte can make valid are `UNREADABLE`.
 const INCOMPLETE = 'incomplete'
 const UNREADABLE = 'unreadable'
 type NoMessageYet = typeof INCOMPLETE | typeof UNREADABLE
@@ -163,10 +164,10 @@ export async function startSinkhole(
   { settleMs = DEFAULT_SETTLE_MS }: SinkholeOptions = {},
 ): Promise<Sinkhole> {
   // Node fires a timer after 1 ms for a delay above 2^31-1, below 1 or NaN, so such a `settleMs` would
-  // end each wait at once. 0 is kept on purpose: it means no wait.
+  // end each wait at once. 0 is kept on purpose: it ends a wait on the next timer tick.
   if (!Number.isFinite(settleMs) || settleMs < 0 || settleMs > MAX_SETTLE_MS) {
     throw new RangeError(
-      `settleMs must be from 0 to ${MAX_SETTLE_MS} milliseconds, not ${JSON.stringify(settleMs) ?? String(settleMs)}`,
+      `settleMs must be from 0 to ${MAX_SETTLE_MS} milliseconds, not ${typeof settleMs === 'number' ? settleMs : JSON.stringify(settleMs)}`,
     )
   }
   const passedPorts = new Map(localOrigins.map(localDestination))
