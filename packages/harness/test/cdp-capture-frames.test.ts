@@ -19,7 +19,7 @@ import type { CaptureRecord, ElementOp, Report } from '@packmein/core'
 import { loadManifest } from '../src/manifest.ts'
 import { checkOffline } from '../src/open-offline.ts'
 import { type FixtureServer, startFixtureServer } from '../src/server.ts'
-import { collect, inTab, type openTab, packPage, withCdpClient } from './cdp-helpers.ts'
+import { collectRecords, inTab, type openTab, packPage, withCdpClient } from './cdp-helpers.ts'
 import { BROWSER_TEST } from './offline-helpers.ts'
 import { type ServedPages, servePages } from './snapshot-helpers.ts'
 import { withinLimit } from './step-limit.ts'
@@ -175,7 +175,7 @@ async function capture(
     async (tab) => {
       const taken = await limited(`capturing ${url}`, captureTopFrame(tab, url, options))
       try {
-        const records = await limited('collecting', collect(taken.items))
+        const records = await limited('collecting', collectRecords(taken.items))
         const frameTargets = tab.tree.targets().filter(({ kind }) => kind === 'frame').length
         return { records, losses: taken.losses, flags: taken.flags, frameTargets }
       } finally {

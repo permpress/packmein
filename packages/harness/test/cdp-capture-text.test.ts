@@ -23,7 +23,7 @@ import { loadManifest } from '../src/manifest.ts'
 import { checkOffline } from '../src/open-offline.ts'
 import { type FixtureServer, startFixtureServer } from '../src/server.ts'
 import {
-  collect,
+  collectRecords,
   inTab,
   memorySink,
   packPage,
@@ -164,7 +164,7 @@ test(
             captureTopFrame(tab, attackPages().url(fileOf(index))),
           )
           try {
-            const records = await limited('collecting', collect(capture.items))
+            const records = await limited('collecting', collectRecords(capture.items))
             const problems: string[] = []
             try {
               assert.deepEqual(treeOfRecords(records), await trueTreeOf(tab))
@@ -202,7 +202,7 @@ test(
           captureTopFrame(tab, attackPages().url('decoy.html')),
         )
         try {
-          const records = await limited('collecting', collect(capture.items))
+          const records = await limited('collecting', collectRecords(capture.items))
           assert.deepEqual(capture.losses, [])
           // The page's own script threw if it could list any name of ours when it ran.
           assert.deepEqual(treeOfRecords(records), await trueTreeOf(tab))
@@ -351,7 +351,7 @@ test('a result of several slices arrives byte for byte', SLOW_BROWSER_TEST, asyn
         captureTopFrame(tab, attackPages().url('wide.html')),
       )
       try {
-        const records = await limited('collecting', collect(capture.items))
+        const records = await limited('collecting', collectRecords(capture.items))
         const size = JSON.stringify(records).length
         assert.ok(
           size > 2 * SLICE_CHARS,

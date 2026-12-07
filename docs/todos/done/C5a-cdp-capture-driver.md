@@ -154,4 +154,4 @@ make ci
 - D133: 'Fold into C9b/C2c review (Recommended)'. The registration timeout that leaves an early script is reviewed in C9b and [C2c](../ready/C2c-node-launcher-follow-ups.md).
 - D134: 'Add to C9b's tests (Recommended)'. The abort test inside the verifier belongs to C9b.
 - D135: 'Yes, small todo (Recommended)'. [B8b](B8b-longer-timeout-for-slow-core-spool-tests.md) lengthens the timeout of the slow core spool tests; the 3 Bun timeouts above are these tests.
-- Answered 2026-12-07 (D173): `packTopFrame` does not pass the byte fetcher to `pack`, so the Chrome route reports `resource-unreadable` for images. [C6c](../ready/C6c-wire-byte-fetcher-into-chrome-capture.md) wires it.
+- Answered 2026-12-07 (D173): `packTopFrame` does not pass the byte fetcher to `pack`, so the Chrome route reports `resource-unreadable` for images. [C6c](C6c-wire-byte-fetcher-into-chrome-capture.md) wires it.
