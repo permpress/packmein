@@ -366,11 +366,10 @@ function keptAttributes(
 ): [string, string][] {
   const kept: [string, string][] = []
   const keptNames = new Set<string>()
-  // `sizes` only tells a browser how to weigh the candidates of a `srcset`; alone it means nothing.
-  const dropsLoneSizes =
-    PICTURE_IMAGE_ELEMENTS.has(elementName) && !attributes.some(({ name }) => name === 'srcset')
+  // `sizes` only weighs the candidates of a `srcset`, and no file keeps a `srcset`.
+  const dropsSizes = PICTURE_IMAGE_ELEMENTS.has(elementName)
   for (const attribute of attributes) {
-    if (dropsLoneSizes && attribute.name === 'sizes') continue
+    if (dropsSizes && attribute.name === 'sizes') continue
     // A parser keeps the first of two attributes with one name. Checked before the value is
     // judged, because judging a resource takes a token.
     if (keptNames.has(attribute.name)) {
@@ -434,7 +433,9 @@ function writeChild(writer: Writer, child: SourceChild, parent: TreeElement): vo
     return
   }
   // The walk wrote the image the browser chose as the `img`'s `src`, so the sources lose nothing.
-  if (child.op.namespace === 'html' && child.op.name === 'source' && parent.name === 'picture') {
+  const isPictureSource =
+    child.op.namespace === 'html' && child.op.name === 'source' && parent.name === 'picture'
+  if (isPictureSource && child.children.length === 0) {
     return
   }
   const fate = judgeElement(child.op)

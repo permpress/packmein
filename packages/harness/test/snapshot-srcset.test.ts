@@ -171,15 +171,77 @@ test('a srcset beside an empty src still gives the chosen image', BROWSER_TEST, 
 })
 
 test(
-  'a srcset whose images fail is one failed request for its first candidate',
+  'a srcset whose images fail is one failed request for the candidate the browser tried',
   BROWSER_TEST,
   async () => {
     const result = await walkedWith(`<img srcset=" , absent.png 1x, absent-2.png 2x">`)
     assert.deepEqual(
       result.resourceRequests.map(({ url, loaded }) => [url, loaded]),
-      [['absent.png', false]],
+      [[address('absent.png'), false]],
     )
-    assert.deepEqual(named(attributesOf(result)[0] ?? [], 'src'), { resource: 'absent.png' })
+    assert.deepEqual(named(attributesOf(result)[0] ?? [], 'src'), {
+      resource: address('absent.png'),
+    })
+  },
+)
+
+test(
+  'a picture source whose image fails is a failed request, with or without a src on the img',
+  BROWSER_TEST,
+  async () => {
+    const bare = await walkedWith(`<picture><source srcset="absent.png"><img></picture>`)
+    assert.deepEqual(
+      bare.resourceRequests.map(({ url, loaded }) => [url, loaded]),
+      [[address('absent.png'), false]],
+    )
+    const withSrc = await walkedWith(
+      `<picture><source srcset="absent.png"><img src="narrow.png"></picture>`,
+    )
+    assert.deepEqual(urls(withSrc), [address('absent.png')])
+  },
+)
+
+test(
+  'a picture img with an empty src still gets the image that the source chose',
+  BROWSER_TEST,
+  async () => {
+    const result = await walkedWith(`<picture><source srcset="wide.png"><img src=""></picture>`)
+    assert.deepEqual(
+      result.resourceRequests.map(({ url, loaded }) => [url, loaded]),
+      [[address('wide.png'), true]],
+    )
+  },
+)
+
+test(
+  'a srcset with no address does not turn an empty src into a request',
+  BROWSER_TEST,
+  async () => {
+    const result = await walkedWith(`<img src="" srcset=" , ">`)
+    assert.deepEqual(
+      result.resourceRequests.map(({ url, loaded }) => [url, loaded]),
+      [[address('plain.html'), false]],
+    )
+  },
+)
+
+test('the srcset of a source is not copied, however long', BROWSER_TEST, async () => {
+  const long = 'a'.repeat(5000)
+  const result = await walkedWith(
+    `<picture><source srcset="${long}.png"><img src="narrow.png"></picture>`,
+  )
+  assert.deepEqual(attributeNames(attributesOf(result, 'source')[0] ?? []), [])
+})
+
+test(
+  'an img with the most attributes and no src is refused, not written over the limit',
+  BROWSER_TEST,
+  async () => {
+    const names = Array.from({ length: 1000 }, (_, at) => `data-a${at}=""`).join(' ')
+    const attempt = await sessions.pageWorld.evaluate(
+      `(async () => { document.body.innerHTML = ${JSON.stringify(`<img srcset="large.png 1x" ${names}>`)}; await ${'new Promise((done) => setTimeout(done, 300))'}; try { await ${hookWalkExpression(HOOK)}; return 'walked' } catch (error) { return error.code ?? String(error) } })()`,
+    )
+    assert.equal(attempt, 'INVALID_INPUT')
   },
 )
 
@@ -212,7 +274,7 @@ test(
     )
     assert.deepEqual(
       result.resourceRequests.map(({ url }) => url),
-      ['absent.png', address('large.png')],
+      [address('absent.png'), address('large.png')],
     )
   },
 )

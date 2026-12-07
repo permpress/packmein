@@ -76,9 +76,9 @@ function imageAddressOf(
     imageNaturalWidth !== undefined &&
     call(imageComplete, image) === true &&
     call(imageNaturalWidth, image) > 0
-  const shown =
-    hasLoaded && imageCurrentSrc !== undefined ? textOf(call(imageCurrentSrc, image)) : ''
-  if (shown !== '') return { url: shown, loaded: true }
+  // The browser names the candidate it chose even when that request failed, so the report says which one.
+  const chosen = imageCurrentSrc === undefined ? '' : textOf(call(imageCurrentSrc, image))
+  if (chosen !== '') return { url: chosen, loaded: hasLoaded }
   return { url: imageSrc === undefined ? '' : textOf(call(imageSrc, image)), loaded: false }
 }
 
@@ -110,6 +110,8 @@ export function firstCandidate(srcset: string): string {
   while (start < srcset.length && (isSpace(srcset[start]) || srcset[start] === ',')) start++
   let end = start
   while (end < srcset.length && !isSpace(srcset[end])) end++
+  // Too long to be a record address: no one is named, and no long string is built.
+  if (end - start > RECORD_LIMITS.attributeLength) return ''
   while (end > start && srcset[end - 1] === ',') end--
   // Built by index and concatenation, as a page may have replaced `String.prototype.slice`.
   let candidate = ''
@@ -173,8 +175,8 @@ export function claimImage(
 ): ResourceHandle {
   const shown = imageAddressOf(saved, element, use.isInput)
   const found = { url: unloadedAddress(shown, use.srcset), loaded: shown.loaded }
-  // A `srcset` gives the browser an address even when `src` is empty.
-  const hasEmptySrc = use.hasEmptySrc && use.srcset === undefined
+  // An empty `src` names the page itself, unless the browser showed an image that something else chose.
+  const hasEmptySrc = use.hasEmptySrc && (use.isInput || !shown.loaded)
   return claimAddress(saved, requests, frame, found, hasEmptySrc)
 }
 
@@ -190,7 +192,7 @@ export function claimChosenImage(
   srcset: string | undefined,
 ): ResourceHandle | undefined {
   const shown = imageAddressOf(saved, element, false)
-  if (!shown.loaded && srcset === undefined) return undefined
+  if (shown.url === '' && srcset === undefined) return undefined
   const found = { url: unloadedAddress(shown, srcset), loaded: shown.loaded }
   return claimAddress(saved, requests, frame, found, false)
 }

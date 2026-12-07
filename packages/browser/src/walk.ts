@@ -27,6 +27,7 @@ import {
   claimChosenImage,
   claimImage,
   createResourceRequests,
+  firstCandidate,
   type ImageUse,
   isImageType,
   type PageResourceRequest,
@@ -254,10 +255,13 @@ function readAttributes(
   const isLink = namespace === 'html' && (name === 'a' || name === 'area')
   const isInput = namespace === 'html' && name === 'input'
   const isImage = namespace === 'html' && name === 'img'
+  const isCandidateList = isImage || (namespace === 'html' && name === 'source')
   const hasImageSrc = isImage || (isInput && hasImageType(saved, map, length))
   const attributes: Attribute[] = []
   // The browser chose the image of an `img` from its `srcset`, so the walk writes that image as `src`.
-  const srcset = isImage ? plainAttributeValue(saved, map, length, 'srcset') : undefined
+  const listed = isImage ? plainAttributeValue(saved, map, length, 'srcset') : undefined
+  // A `srcset` that lists no address is none.
+  const srcset = listed === undefined || firstCandidate(listed) === '' ? undefined : listed
   let hasSrc = false
   for (let at = 0; at < length; at++) {
     const attr = call(saved.attributesItem, map, [at])
@@ -268,7 +272,8 @@ function readAttributes(
     // Typed and default text of a field is a secret until form text is read reads it by its rules.
     if (isInput && isPlain && attributeName === 'value') continue
     // The other candidates and their layout hint are no content: the chosen image is `src`.
-    if (isImage && isPlain && (attributeName === 'srcset' || attributeName === 'sizes')) continue
+    if (isCandidateList && isPlain && (attributeName === 'srcset' || attributeName === 'sizes'))
+      continue
     // The address is not copied: the handle stands for it, and the host fetches it.
     if (hasImageSrc && isPlain && attributeName === 'src') {
       hasSrc = true
@@ -297,6 +302,13 @@ function readAttributes(
     )
   }
   if (isImage && !hasSrc) {
+    // The `src` written here is one attribute more than the element had.
+    if (attributes.length >= RECORD_LIMITS.attributesPerElement) {
+      refuseOverLimit(
+        `element ${id} would hold over attributesPerElement (${RECORD_LIMITS.attributesPerElement}) attributes with the chosen image`,
+        `an element with ${length} attributes, over attributesPerElement (${RECORD_LIMITS.attributesPerElement}) once its image is named`,
+      )
+    }
     const handle = claimChosen(element, srcset)
     if (handle !== undefined) saved.append(attributes, { name: 'src', value: { resource: handle } })
   }
