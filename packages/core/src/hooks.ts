@@ -26,7 +26,8 @@ export interface FrameIdentity {
   /**
    * The place of the `iframe` among the `iframe` elements of its parent frame, in the order the
    * walk visits nodes: a host's shadow root before its light children. The first is 0. An `iframe`
-   * that the depth limit stopped still counts, and `frame` and `frameset` elements do not.
+   * that the depth limit stopped still counts, and `frame` and `frameset` elements do not. An
+   * `iframe` in a closed shadow root that the walk cannot read is never visited, so it is not counted.
    */
   index: number
 }

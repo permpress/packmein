@@ -553,11 +553,13 @@ function readDocument(
   const claimId = (): number => {
     reading.nodesRead += 1
     reading.nodesVisited += 1
-    if (
-      reading.nodesRead > reading.limits.nodes ||
-      reading.nodesVisited > reading.limits.nodes * VISIT_FACTOR
-    ) {
+    if (reading.nodesRead > reading.limits.nodes) {
       refuse(`the page holds more than ${reading.limits.nodes} nodes (limits.nodes)`)
+    }
+    if (reading.nodesVisited > reading.limits.nodes * VISIT_FACTOR) {
+      refuse(
+        `the frames left out over a record limit made the walk read more than ${VISIT_FACTOR} times limits.nodes (${reading.limits.nodes}) nodes`,
+      )
     }
     idsUsed += 1
     return idsUsed
@@ -661,6 +663,7 @@ export function readCapture(
   limits: WalkLimits,
   closedRoots: ClosedRoots | undefined,
 ): CaptureRead {
+  lastRecordLimit = undefined
   const reading: Reading = {
     saved,
     limits,

@@ -454,7 +454,9 @@ test('frame and frameset elements are not counted', BROWSER_TEST, async () => {
   const other = JSON.stringify(otherOrigin('frame-a.html'))
   const result = await walked(
     sessions.pageWorld,
-    `document.body.innerHTML = '<object></object><iframe src=' + ${other} + '></iframe>'`,
+    `document.body.innerHTML = ''
+     document.body.append(document.createElement('frame'), document.createElement('frameset'))
+     document.body.insertAdjacentHTML('beforeend', '<iframe src=' + ${other} + '></iframe>')`,
   )
   assert.deepEqual(identities(result), [{ frame: 1, parent: 0, index: 0 }])
 })
@@ -467,9 +469,14 @@ test('a hostile page changes neither number of a request', BROWSER_TEST, async (
      for (const name of ['index', 'parent', 'frame', 'url']) Object.defineProperty(Object.prototype, name, trap)
      globalThis.savedItem = HTMLCollection.prototype.item
      HTMLCollection.prototype.item = () => null
+     globalThis.savedNumber = Number
+     globalThis.Number = () => { throw new Error('Number') }
+     Object.defineProperty(Array.prototype, 0, { get() { throw new Error('0') }, set() { throw new Error('0') }, configurable: true })
      globalThis.restoreObject = () => {
        for (const name of ['index', 'parent', 'frame', 'url']) delete Object.prototype[name]
        HTMLCollection.prototype.item = globalThis.savedItem
+       globalThis.Number = globalThis.savedNumber
+       delete Array.prototype[0]
      }`,
   )
   await sessions.pageWorld.evaluate('restoreObject()')
@@ -635,6 +642,19 @@ test(
     await sessions.pageWorld.evaluate('restoreError()')
     assert.ok(!result.ok && result.code === 'INVALID_INPUT')
     assert.match(result.ok ? '' : result.message, /limits\.nodes/)
+  },
+)
+
+test(
+  'frames left out over a limit cannot make the walk do unbounded work',
+  BROWSER_TEST,
+  async () => {
+    const breaker = `inner.body.append(inner.createTextNode('x'.repeat(1048577)))`
+    const frames = Array.from({ length: 5 }, () => `{ ${OVER_LIMIT_FRAME(breaker)} }`).join('\n')
+    const walk = hookWalkExpression(HOOK, '{ limits: { nodes: 20 } }')
+    const result = await attemptWalk(sessions.pageWorld, frames, walk)
+    assert.ok(!result.ok && result.code === 'INVALID_INPUT')
+    assert.match(result.ok ? '' : result.message, /left out over a record limit/)
   },
 )
 
