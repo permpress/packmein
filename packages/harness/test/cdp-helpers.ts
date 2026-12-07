@@ -16,7 +16,7 @@ import {
   resolvePageSettings,
   TargetTree,
 } from '@packmein/cdp'
-import type { CaptureRecord, Sink } from '@packmein/core'
+import type { CaptureItem, CaptureRecord, Sink } from '@packmein/core'
 import { type DevTools, type IsolatedChromeOptions, withIsolatedChrome } from '../src/chrome.ts'
 import { startSinkhole } from '../src/sinkhole.ts'
 import { withinLimit } from './step-limit.ts'
@@ -131,9 +131,12 @@ export async function inTab<T>(
   }
 }
 
-export async function collect(items: AsyncIterable<CaptureRecord>): Promise<CaptureRecord[]> {
+/** The records of a capture's items: the chunks of resource bytes are left out. */
+export async function collectRecords(items: AsyncIterable<CaptureItem>): Promise<CaptureRecord[]> {
   const collected: CaptureRecord[] = []
-  for await (const item of items) collected.push(item)
+  for await (const item of items) {
+    if (item.kind !== 'chunk') collected.push(item)
+  }
   return collected
 }
 

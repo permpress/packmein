@@ -11,7 +11,12 @@ import {
 } from '@packmein/core'
 import { CdpError, type CdpSession } from './client.ts'
 import type { Target, TargetTree } from './targets.ts'
-import { checkedWalk, type FramePlace, type FrameWalk } from './walk-answer.ts'
+import {
+  checkedWalk,
+  type FramePlace,
+  type FrameResourceRequest,
+  type FrameWalk,
+} from './walk-answer.ts'
 import { evaluateInContext, printable, readJson } from './walk-read.ts'
 import {
   type CaptureNames,
@@ -260,6 +265,8 @@ export interface ChildFramesOptions {
 /** What the frames below the top frame add to the capture. */
 export interface ChildFrames {
   records: CaptureRecord[]
+  /** The resources that those records name, with the frame ids of the capture. */
+  resourceRequests: FrameResourceRequest[]
   losses: Loss[]
   flags: ReportFlag[]
   /** `open-only` as soon as one frame's walk could not follow closed roots. */
@@ -323,6 +330,7 @@ function reasonOf(error: unknown, frame: BrowserFrame, timer: AbortSignal, ms: n
 /** Reads the frames that the walk of the top frame could not, each in its own session, and gives them frame ids of one capture. */
 class ChildReader {
   readonly records: CaptureRecord[] = []
+  readonly resourceRequests: FrameResourceRequest[] = []
   readonly losses: Loss[] = []
   readonly flags: ReportFlag[] = []
   shadowRoots: ShadowRootsSource = 'tracked'
@@ -449,6 +457,9 @@ class ChildReader {
     this.#nextFrame += walk.firstFreeFrame - 1
     this.#nodesUsed += countNodes(walk.records)
     for (const record of walk.records) this.records.push(renumbered(record, toGlobal))
+    for (const request of walk.resourceRequests) {
+      this.resourceRequests.push({ ...request, frame: toGlobal(request.frame) })
+    }
     for (const loss of walk.losses)
       this.#addLoss({ ...loss, detail: globalDetail(loss.detail, toGlobal) })
     for (const flag of walk.flags) {
@@ -495,6 +506,7 @@ export async function readChildFrames(
   await reader.readRequestsOf(top, (local) => local)
   return {
     records: reader.records,
+    resourceRequests: reader.resourceRequests,
     losses: reader.losses,
     flags: reader.flags,
     shadowRoots: reader.shadowRoots,

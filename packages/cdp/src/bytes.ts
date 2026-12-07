@@ -18,6 +18,9 @@ export const DEFAULT_EAGER_BUDGET_BYTES = 1024 * 1024 * 1024
 /** Bodies read at the same time: each is a message that the host holds whole while it decodes it. */
 export const DEFAULT_PARALLEL_READS = 4
 
+/** Starts every key that the fetcher stores. The packer names its keys by address and no address starts with NUL, so a shared spool keeps them apart. */
+export const FETCHER_KEY_PREFIX = '\u0000bytes:'
+
 /** The `via` of a resource read when its load finished. */
 export const VIA_LOAD = 'load'
 
@@ -260,7 +263,7 @@ export class ByteFetcher {
 
   async #store(record: RequestRecord, bytes: Uint8Array): Promise<ByteOutcome> {
     this.#lastKey += 1
-    const key = String(this.#lastKey)
+    const key = `${FETCHER_KEY_PREFIX}${this.#lastKey}`
     let index = 0
     try {
       for (const piece of splitIntoPieces(bytes)) {

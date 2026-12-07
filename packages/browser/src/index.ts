@@ -1,3 +1,4 @@
+export { shownAddress } from './fetch-in-page.ts'
 export { INJECTED_SCRIPT, INSTALL_SCRIPT } from './generated/injected.ts'
 export type { ClosedShadowRootOf, ElementToImage, SnapshotHooks } from './hooks.ts'
 export { type Installed, type InstallMode, install } from './install.ts'
