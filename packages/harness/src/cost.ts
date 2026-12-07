@@ -99,12 +99,12 @@ async function residentKilobytes(
       signal: giveUp,
     }))
   } catch (error) {
-    const { name, code } = error as { name?: string; code?: unknown }
+    const { name, code, signal } = error as { name?: string; code?: unknown; signal?: unknown }
     return {
       problem:
         name === 'AbortError'
           ? `ps gave no answer ${GIVE_UP_MS} ms after the run`
-          : `ps failed (${String(code)})`,
+          : `ps failed (${String(code ?? signal)})`,
     }
   }
   const lines = stdout.split('\n')
