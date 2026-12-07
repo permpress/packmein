@@ -110,15 +110,16 @@ The todo named two tests. The owner's coordinator added three more (a sinkhole f
 
 - **Log:** `text: no memory was read` (later `frames` and `image`) at `cost.test.ts:106`, node shard 1, on six runs, three of them attempts 1 to 3 of run 47856694283. Each failing fixture ran two Chrome sessions of 3 to 5 s, about the normal length. So `ps` was read many times and never listed the browser.
 - **Cause, not confirmed:** I could not reproduce it on macOS (0 of 12 runs, `ps` takes 50 ms at load 145) and no Linux was available. Two defects in `measured` can produce it, and I fixed both. A read that took more than 2 s was killed and its answer thrown away. And the timer could end with no read at all if `ps` took its snapshot after Chrome had stopped; an Opus review reproduced this with a `ps` that starts 4 s late.
-- **Fix:** `measured` gives `work` a `readNow` hook; `watchIsolated` takes `beforeStop` and awaits it while the browser is up, so one read is certain. No read is killed while the run lasts, and the read in flight at the end is awaited. The retry in the test is gone. `Measured.reads` counts the reads and names each kind of failure, and the assertion message prints them, so a repeat names its own cause.
+- **Fix (pull request #114, merged first because it blocked other pull requests; the cost test then passed on Linux):** `measured` gives `work` a `readNow` hook; `watchIsolated` takes `beforeStop` and awaits it while the browser is up, so one read is certain. No read is killed while the run lasts, and the read in flight at the end is awaited. The retry in the test is gone. `Measured.reads` counts the reads and names each kind of failure, and the assertion message prints them, so a repeat names its own cause.
 - **Tests:** a fake `ps` that takes its snapshot 1.5 s after it starts passes only when the work waits for `readNow` (the planted fault), and a missing `ps` says `ps failed (ENOENT)`. A missing `ps` still gives `undefined`, not 0.
 
 ### 3 and 5. `a connection that named no destination` in `boxes.test.ts`
 
-- **Log:** `asked for more than the local origins: a connection that named no destination` from `openLivePage` via `readLiveBoxes`, in "font keeps every box" (run 47746701535, 3.9 s) and "a shift of frames-same-origin by 5 pixels fails" (run 47867909206, 4.5 s). The second is not a pixel score, so there is no render noise here. A third hit, after the B10f wait, was on the R3 branch (run 47740882357, `cdp-capture-text.test.ts`, `readLiveState`), so it is not only on PR #99's branch. No other failed run of the last 200 had the message.
-- **Cause, from reading the code (not reproduced; 0 of 25 loaded runs):** neither failure reached the 5 s bound of `settled()`. So a connection arrived or closed silent after the last check, while the browser stopped. A stop opens and closes connections of its own. In `beforeStop`'s old position a long read widened that window.
-- **Fix:** `Sinkhole.pageEnded()` is called after the last `settled()`. A connection that arrives after it and has named no destination when the list is read is left out. A silent connection that arrived before stays listed (D119), and so does any refusal that names its destination. The sinkhole's tests cover both.
-- **Open:** a connection that Chrome opens and closes silent *before* the last check is still listed, as D119 says. If the failures continue, that is the next suspect.
+- **Log:** `asked for more than the local origins: a connection that named no destination` from `openLivePage` via `readLiveBoxes`, in "font keeps every box" (run 47746701535, 3.9 s) and "a shift of frames-same-origin by 5 pixels fails" (run 47867909206, 4.5 s). The second is not a pixel score, so there is no render noise. A third hit after the B10f wait was on the R3 branch (run 47740882357, `cdp-capture-text.test.ts`, `readLiveState`). So it is not only on PR #99's branch, and it is not a regression from B10g. No other failed run of the last 200 had the message.
+- **Cause, probable and not shown:** neither boxes failure reached the 5 s bound of `settled()`. So a connection arrived or closed silent after the last check, while the browser stopped, or Chrome closed a silent connection before it (D119 keeps that one listed). I could not tell which. Not reproduced: 0 of 25 loaded runs.
+- **Not fixed.** A first try (`Sinkhole.pageEnded()`, leaving out a silent connection that arrives after the last check) was removed after an Opus review: it could hide a page connection whose request was still in flight, and it relaxed D119 without an owner decision. The owner keeps D119 as it is until the diagnostics show a case.
+- **Built instead:** `Sinkhole.silentConnections()` says, for each silent entry, whether the connection was still open or had closed (and after how many milliseconds) and how many bytes it had sent. `openLivePage` appends this to its error. The list itself is unchanged. The next failure will say which case it is.
+- **Moved:** `beforeStop` (item 2) runs before `settled()`, so no long read sits between the last check and the stop.
 
 ### 4. `a live page with a service worker that loads nothing but itself opens`
 
@@ -133,6 +134,7 @@ Worker test 40 of 40; service-worker test 20 of 20; `boxes.test.ts` "font" 8 of 
 
 ### Reviews
 
+- The Opus review of the removed `pageEnded` change is described under items 3 and 5.
 - Opus, first round: the service-worker wait hung to the 60 s limit for a waiting worker or a stuck install (fixed: `installed` counts, plus the 10 s bound); the cost fix missed a late `ps` snapshot (fixed: `readNow`).
 - Opus, second round: the limit test did not show the limit holding (fixed); a doubt that `Network.responseReceived` arrives for a missing worker script (kept: without it the missing-script case ran to the 60 s limit in my run, and with it 11 s).
 - Readability: a fresh agent's review is in its own commit.
@@ -140,7 +142,8 @@ Worker test 40 of 40; service-worker test 20 of 20; `boxes.test.ts` "font" 8 of 
 
 ### Deviations and what is open
 
-- The todo expected 50 runs under load per test and a `commands.md` line; both are not done (the runs found no failure to compare, and no rule was added).
+- The todo expected 50 runs under load per test and a `commands.md` line; both are not done. Nothing failed locally, so there was nothing to compare, and no rule was added. The owner accepted the logs, the confirmed worker cause, the planted faults and the diagnostics as the evidence.
+- Not reproduced at all: items 2 (cause not shown), 3 and 5, and 4.
 - Whether the cost failure was a killed `ps` or a late snapshot stays open until a CI failure prints its `reads` message.
 - No changeset (D23).
 - **make ci:** `pnpm run check-code` before each push; GitHub's checks are the gate.
