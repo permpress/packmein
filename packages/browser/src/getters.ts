@@ -59,7 +59,7 @@ export interface SavedGetters extends FrameTools {
   readonly contentDocument: SavedFunction<Document | null>
   /** The resolved `src` of an `iframe`, or an empty string when it has none. */
   readonly iframeSrc: SavedFunction<string>
-  /** The `srcdoc` of an `iframe`: empty when it has none, and when it is empty. */
+  /** The `srcdoc` of an `iframe`: empty when the attribute is missing or empty. */
   readonly iframeSrcdoc: SavedFunction<string>
 }
 

@@ -293,8 +293,8 @@ interface Reading {
   readonly closedRoots: ClosedRoots | undefined
   /** Elements, shadow roots and text of every frame so far, against `limits.nodes`. */
   nodesRead: number
-  /** The id of the next frame that is found. The top frame is 0. */
-  nextFrame: FrameId
+  /** The id the next frame found will take, so also the first id that no frame has used. The top frame is 0. */
+  firstFreeFrame: FrameId
   /** The tree of each frame that was read, by frame id. */
   readonly trees: Record<number, Tree | undefined>
   readonly requests: FrameRequest[]
@@ -308,7 +308,7 @@ export interface CaptureRead {
   trees: Tree[]
   requests: FrameRequest[]
   /** The first frame id that nothing in this read uses. */
-  nextFrame: FrameId
+  firstFreeFrame: FrameId
   /** Whether a frame's document was read through its parent: its closed roots were not tracked. */
   readsFrames: boolean
 }
@@ -322,7 +322,7 @@ export interface CaptureRead {
 function readableDocumentOf(
   saved: SavedGetters,
   iframe: Element,
-  namesAddress: boolean,
+  loadsFromNetwork: boolean,
 ): Document | undefined {
   const { call } = saved
   try {
@@ -338,7 +338,7 @@ function readableDocumentOf(
     const url = call(saved.url, found)
     const srcdoc = call(saved.iframeSrcdoc, iframe as HTMLIFrameElement)
     const waitsForSrcdoc = srcdoc !== '' && url !== 'about:srcdoc'
-    const waitsForSrc = srcdoc === '' && namesAddress && url === 'about:blank'
+    const waitsForSrc = srcdoc === '' && loadsFromNetwork && url === 'about:blank'
     return waitsForSrcdoc || waitsForSrc ? undefined : found
   } catch {
     // A getter the page made throw, or a frame that went away: the host is asked instead.
@@ -402,27 +402,27 @@ function loadsFromNetwork(saved: SavedGetters, iframe: Element, element: Element
 }
 
 /**
- * The frame id of an `iframe`'s content, or `undefined` past the depth limit, where nothing is read
+ * Takes the next frame id for an `iframe`'s content, or returns `undefined` past the depth limit, where nothing is read
  * and the serializer writes the frame as unreadable. A readable document is read now, in this one
  * synchronous pass; any other becomes a request for the host's hook. A frame is found once, at its
  * `iframe`, so no frame is read twice.
  */
-function readChildFrame(
+function claimChildFrame(
   reading: Reading,
   iframe: Element,
   element: ElementOp,
-  level: number,
+  frameLevel: number,
 ): FrameId | undefined {
-  if (level + 1 > reading.limits.frameDepth) return undefined
+  if (frameLevel + 1 > reading.limits.frameDepth) return undefined
   const { saved } = reading
-  const frame = reading.nextFrame
-  reading.nextFrame += 1
+  const frame = reading.firstFreeFrame
+  reading.firstFreeFrame += 1
   const document = readableDocumentOf(saved, iframe, loadsFromNetwork(saved, iframe, element))
   if (document === undefined) {
     saved.append(reading.requests, { frame, url: frameAddressOf(saved, iframe) })
   } else {
     reading.readsFrames = true
-    readDocument(reading, document, frame, level + 1)
+    readDocument(reading, document, frame, frameLevel + 1)
   }
   return frame
 }
@@ -452,7 +452,12 @@ function withChildFrame(element: ElementOp, childFrame: FrameId): ElementOp {
  * Comments, processing instructions and CDATA are skipped, and so is a `template`'s content,
  * which is not part of the light tree.
  */
-function readDocument(reading: Reading, document: Document, frame: FrameId, level: number): void {
+function readDocument(
+  reading: Reading,
+  document: Document,
+  frame: FrameId,
+  frameLevel: number,
+): void {
   const { saved, closedRoots } = reading
   const { call, append } = saved
   if (call(saved.contentType, document) !== 'text/html') refuse('the document is not text/html')
@@ -461,14 +466,14 @@ function readDocument(reading: Reading, document: Document, frame: FrameId, leve
 
   const ops: (ElementOp | TextOp | ShadowOp)[] = []
   const unreadable = createNameCounts(saved)
-  // `open[depth]` is the node whose children are being read (an element or a shadow root) and
-  // `openIds[depth]` is its id; `resumes[depth]` is set for a shadow root. Depth -1 means that no
+  // `open[openDepth]` is the node whose children are being read (an element or a shadow root) and
+  // `openIds[openDepth]` is its id; `resumes[openDepth]` is set for a shadow root. Depth -1 means that no
   // node is open yet.
   const open = saved.plain() as Record<number, Node>
   const openIds = saved.plain() as Record<number, number>
   const resumes = saved.plain() as Record<number, Resume | undefined>
   let idsUsed = 0
-  let depth = -1
+  let openDepth = -1
   let next: Node | null = root
 
   const claimId = (): number => {
@@ -480,28 +485,28 @@ function readDocument(reading: Reading, document: Document, frame: FrameId, leve
     return idsUsed
   }
   const openChildrenOf = (node: Node, id: number, resume: Resume | undefined): void => {
-    depth += 1
-    open[depth] = node
-    openIds[depth] = id
-    resumes[depth] = resume
+    openDepth += 1
+    open[openDepth] = node
+    openIds[openDepth] = id
+    resumes[openDepth] = resume
   }
 
   while (next !== null) {
     const node: Node = next
     const type = call(saved.nodeType, node)
-    const parent = depth < 0 ? 0 : (openIds[depth] as number)
+    const parent = openDepth < 0 ? 0 : (openIds[openDepth] as number)
     // The first node to read below this one: the shadow root's first child, else the host's first light child.
     let descendTo: Node | null = null
     if (type === TEXT_NODE) {
       append(ops, readText(saved, node, claimId(), parent))
     } else if (type === ELEMENT_NODE) {
       const element = readElement(saved, node as Element, claimId(), parent)
-      if (depth < 0 && (element.namespace !== 'html' || element.name !== 'html')) {
+      if (openDepth < 0 && (element.namespace !== 'html' || element.name !== 'html')) {
         refuse('the root element is not html')
       }
       const childFrame =
         element.namespace === 'html' && element.name === 'iframe'
-          ? readChildFrame(reading, node as Element, element, level)
+          ? claimChildFrame(reading, node as Element, element, frameLevel)
           : undefined
       append(ops, childFrame === undefined ? element : withChildFrame(element, childFrame))
       const keepsChildren = !(element.namespace === 'html' && element.name === 'textarea')
@@ -532,13 +537,13 @@ function readDocument(reading: Reading, document: Document, frame: FrameId, leve
       continue
     }
     // A leaf: go on to the next sibling, or to the next sibling of the nearest parent that has one.
-    next = depth >= 0 ? call(saved.nextSibling, node) : null
-    while (next === null && depth >= 0) {
-      const finished = open[depth] as Node
-      const resume = resumes[depth]
-      depth -= 1
+    next = openDepth >= 0 ? call(saved.nextSibling, node) : null
+    while (next === null && openDepth >= 0) {
+      const finished = open[openDepth] as Node
+      const resume = resumes[openDepth]
+      openDepth -= 1
       if (resume === undefined) {
-        next = depth >= 0 ? call(saved.nextSibling, finished) : null
+        next = openDepth >= 0 ? call(saved.nextSibling, finished) : null
       } else {
         // The shadow root is read: its host's light children follow, under the host again. They
         // are read now, not before the root, because a host's hook may have run in between.
@@ -547,7 +552,7 @@ function readDocument(reading: Reading, document: Document, frame: FrameId, leve
           openChildrenOf(resume.host, resume.hostId, undefined)
           next = firstLight
         } else {
-          next = depth >= 0 ? call(saved.nextSibling, resume.host) : null
+          next = openDepth >= 0 ? call(saved.nextSibling, resume.host) : null
         }
       }
     }
@@ -581,21 +586,21 @@ export function readCapture(
     limits,
     closedRoots,
     nodesRead: 0,
-    nextFrame: 1,
+    firstFreeFrame: 1,
     trees: saved.plain() as Record<number, Tree | undefined>,
     requests: [],
     readsFrames: false,
   }
   readDocument(reading, document, 0, 0)
   const trees: Tree[] = []
-  for (let frame = 0; frame < reading.nextFrame; frame++) {
+  for (let frame = 0; frame < reading.firstFreeFrame; frame++) {
     const tree = reading.trees[frame]
     if (tree !== undefined) saved.append(trees, tree)
   }
   return {
     trees,
     requests: reading.requests,
-    nextFrame: reading.nextFrame,
+    firstFreeFrame: reading.firstFreeFrame,
     readsFrames: reading.readsFrames,
   }
 }
@@ -686,7 +691,7 @@ export function walkInstalled(
     flags,
     shadowRoots: tracksEveryRoot ? 'tracked' : 'open-only',
     frameRequests: read.requests,
-    firstFreeFrame: read.nextFrame,
+    firstFreeFrame: read.firstFreeFrame,
   }
 }
 

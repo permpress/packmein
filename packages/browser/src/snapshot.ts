@@ -128,7 +128,7 @@ export async function snapshotWith(
     )
   }
   // `walk` checks that `nodes` and `frameDepth` are counts.
-  const limits = {
+  const limitOptions = {
     limits: {
       ...(read.nodes === undefined ? {} : { nodes: read.nodes as number }),
       ...(read.frameDepth === undefined ? {} : { frameDepth: read.frameDepth as number }),
@@ -140,7 +140,7 @@ export async function snapshotWith(
     typeof hooks === 'object' && hooks !== null
       ? installed.saved.ownValue(hooks, 'closedShadowRoot')
       : undefined
-  const hook =
+  const closedRootOption =
     typeof closedShadowRoot === 'function'
       ? { closedShadowRoot: closedShadowRoot as ClosedShadowRootOf }
       : {}
@@ -148,7 +148,7 @@ export async function snapshotWith(
     typeof hooks === 'object' && hooks !== null
       ? installed.saved.ownValue(hooks, 'captureFrame')
       : undefined
-  const walked = walk(document, installed, { ...limits, ...hook })
+  const walked = walk(document, installed, { ...limitOptions, ...closedRootOption })
   // A report with nothing to flag leaves `flags` out.
   const flags = walked.flags.length > 0 ? { flags: walked.flags } : {}
   const output = collectingSink()

@@ -208,18 +208,22 @@ test(
   },
 )
 
-test('a frame with a relative src that has not loaded is asked of the host', BROWSER_TEST, async () => {
-  const result = await walked(
-    sessions.pageWorld,
-    `document.body.innerHTML = '<div style="height: 5000px"></div>'
+test(
+  'a frame with a relative src that has not loaded is asked of the host',
+  BROWSER_TEST,
+  async () => {
+    const result = await walked(
+      sessions.pageWorld,
+      `document.body.innerHTML = '<div style="height: 5000px"></div>'
      const frame = document.createElement('iframe')
      frame.loading = 'lazy'
      frame.setAttribute('src', 'frame-a.html')
      document.body.append(frame)`,
-  )
-  assert.deepEqual(frameIds(result), [0])
-  assert.deepEqual(result.frameRequests, [{ frame: 1, url: sameOrigin('frame-a.html') }])
-})
+    )
+    assert.deepEqual(frameIds(result), [0])
+    assert.deepEqual(result.frameRequests, [{ frame: 1, url: sameOrigin('frame-a.html') }])
+  },
+)
 
 test('a lazy frame that never loaded is asked of the host', BROWSER_TEST, async () => {
   const url = sameOrigin('frame-a.html')
@@ -484,13 +488,13 @@ test(
   'a hook that throws leaves the frame empty, even after some records',
   BROWSER_TEST,
   async () => {
-    const before = await capture(
+    const throwsAtOnce = await capture(
       sessions.pageWorld,
       `await ${otherFrame()}`,
       `{ captureFrame: async function* () { throw new Error('no') } }`,
     )
-    assert.ok(lossCodes(before)?.includes('frame-unreadable'))
-    const after = await capture(
+    assert.ok(lossCodes(throwsAtOnce)?.includes('frame-unreadable'))
+    const throwsMidway = await capture(
       sessions.pageWorld,
       `await ${otherFrame()}`,
       `{ captureFrame: async function* (request) {
@@ -498,8 +502,8 @@ test(
         throw new Error('lost the connection')
       } }`,
     )
-    assert.doesNotMatch(fileOf(after), /Half a frame/)
-    assert.ok(lossCodes(after)?.includes('frame-unreadable'))
+    assert.doesNotMatch(fileOf(throwsMidway), /Half a frame/)
+    assert.ok(lossCodes(throwsMidway)?.includes('frame-unreadable'))
   },
 )
 
@@ -554,7 +558,7 @@ test(
 )
 
 test(
-  'a hook's records for a frame that it was not given are refused',
+  'a hook that writes records for a frame it was not given is refused',
   BROWSER_TEST,
   async () => {
     const stray = await capture(

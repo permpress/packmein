@@ -45,12 +45,14 @@ export interface RunResult {
 export const bytesOf = ({ chunks }: RunResult): Buffer => Buffer.from(chunks.join(''), 'base64')
 
 /** A `nodes` record of the top frame: the tree that `treeOfRecords` describes has no frame inside it. */
-const isOp = (record: CaptureRecord): record is Extract<CaptureRecord, { kind: 'nodes' }> =>
+const isTopFrameNodes = (
+  record: CaptureRecord,
+): record is Extract<CaptureRecord, { kind: 'nodes' }> =>
   record.kind === 'nodes' && record.frame === 0
 
 /** The light tree that records describe, in the shape of `readTrueTree`. */
 export function treeOfRecords(records: readonly CaptureRecord[]): TrueElement {
-  const ops: NodeOp[] = records.filter(isOp).flatMap(({ ops: batch }) => batch)
+  const ops: NodeOp[] = records.filter(isTopFrameNodes).flatMap(({ ops: batch }) => batch)
   const nodes = new Map<number, TrueNode>()
   // The light tree has no shadow root: the root, and everything below it, is left out.
   const inShadow = new Set<number>()

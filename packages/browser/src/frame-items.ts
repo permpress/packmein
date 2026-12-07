@@ -22,9 +22,12 @@ function refuse(request: { frame: FrameId }, why: string): never {
   throw new PackmeinError('INVALID_INPUT', `the frame hook for frame ${request.frame} ${why}`)
 }
 
-/** A count that a record may hold, tested with operators because the page may have replaced `Number`. */
+/** `Number.MAX_SAFE_INTEGER`, written out because the page may have replaced `Number`. */
+const MAX_SAFE_INTEGER = 9007199254740991
+
+/** Whether `value` can be a frame id: a safe non-negative integer, tested with operators for the same reason. */
 const isFrameId = (value: unknown): value is FrameId =>
-  typeof value === 'number' && value >= 0 && value <= 9007199254740991 && value % 1 === 0
+  typeof value === 'number' && value >= 0 && value <= MAX_SAFE_INTEGER && value % 1 === 0
 
 /**
  * What one hook may define: the frame it was asked for, and frames nested in it that take ids from
@@ -42,8 +45,9 @@ function createScope(saved: SavedGetters, request: { frame: FrameId; firstFreeFr
     firstFreeFrame: () => firstFreeFrame,
     check(item: CaptureItem): void {
       if (item.kind === 'frame') {
-        const own = item.frame === request.frame
-        if (!own && !(isFrameId(item.frame) && item.frame >= request.firstFreeFrame)) {
+        const isRequested = item.frame === request.frame
+        const isNested = isFrameId(item.frame) && item.frame >= request.firstFreeFrame
+        if (!isRequested && !isNested) {
           refuse(request, `defined frame ${item.frame}, which it may not`)
         }
         declared[item.frame] = true
@@ -75,7 +79,7 @@ function createScope(saved: SavedGetters, request: { frame: FrameId; firstFreeFr
  * and the serializer says so. An abort is passed on, and so is a hook that breaks its scope or
  * holds more items than a capture may.
  */
-async function hostFrame(
+async function captureHostFrame(
   saved: SavedGetters,
   captureFrame: CaptureFrame,
   request: { frame: FrameId; url: string; firstFreeFrame: FrameId },
@@ -83,11 +87,11 @@ async function hostFrame(
 ): Promise<HostFrame | undefined> {
   const items: CaptureItem[] = []
   const scope = createScope(saved, request)
-  let held = 0
+  let itemsHeld = 0
   try {
     for await (const item of captureFrame(request, signal)) {
-      held += item.kind === 'nodes' ? item.ops.length + 1 : 1
-      if (held > RECORD_LIMITS.nodes)
+      itemsHeld += item.kind === 'nodes' ? item.ops.length + 1 : 1
+      if (itemsHeld > RECORD_LIMITS.nodes)
         refuse(request, `holds more than ${RECORD_LIMITS.nodes} items`)
       scope.check(item)
       saved.append(items, item)
@@ -117,7 +121,12 @@ export async function* itemsWithHostFrames(
   for (let at = 0; at < walked.frameRequests.length; at++) {
     if (signal?.aborted === true) throw new PackmeinError('ABORTED', ABORTED_MESSAGE)
     const { frame, url } = walked.frameRequests[at] as WalkResult['frameRequests'][number]
-    const captured = await hostFrame(saved, captureFrame, { frame, url, firstFreeFrame }, signal)
+    const captured = await captureHostFrame(
+      saved,
+      captureFrame,
+      { frame, url, firstFreeFrame },
+      signal,
+    )
     if (captured === undefined) continue
     firstFreeFrame = captured.firstFreeFrame
     for (let index = 0; index < captured.items.length; index++) {
