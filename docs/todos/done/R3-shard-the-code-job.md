@@ -173,7 +173,7 @@ gh pr checks <number> --watch
 
 ### Result
 
-Built as planned: `static`, a three-shard `node` matrix and `bun`, with `gate` needing all of them. On the pull request, the first green run took 7.4 minutes from start to a green `gate`, against 15 before. The acceptance target (a median of 8 minutes or less over five pull requests) is open until five later pull requests have run; see "What is open".
+Built as planned: `static`, a three-shard `node` matrix and `bun`, with `gate` needing all of them. On the pull request, the first green run took 7.4 minutes from start to a green `gate`, and the final one 7.1, against 15 before. The acceptance target (a median of 8 minutes or less over five pull requests) is open until five later pull requests have run; see "What is open".
 
 ### Step 1: the measurement
 
@@ -224,10 +224,11 @@ The throwaway pull request #97 (branch `spike/r3-planted-failures`, closed unmer
 - Firefox and WebKit are installed in every shard, not only where `offline-engines.test.ts` lands: `snapshot-shadow.test.ts` also opens them, and a file moved later would otherwise fail in the wrong shard. It costs about a minute in each.
 - `bundle.test.ts` is in no shard: `make test-static` runs it once.
 - `gate` is stricter than before, as above.
+- The `bun` job starts Chrome once before the tests. Two of its first three runs failed: Bun gives a hook 5 seconds, `pack-resources.test.ts` starts Chrome in a hook, and the first start on a fresh runner was slower (the old job had run Chrome in the Node tests first). The cause rests on the timing of the failures; with the warm-up three runs in a row passed. No test changed.
 - No changeset (D23).
 
 ### What is open
 
 - The median over five pull requests (target 8 minutes or less, longest under 10) and the month-long count of reruns that pass. The second needs a month.
-- Two flakes showed in the first runs and passed on the next run: Bun's `chrome.test.ts` started Chrome and it exited early (0), and `cost.test.ts` in shard 1 read no memory. Neither is new code; both are load- or timing-sensitive Chrome tests. If either recurs more than before, it needs its own todo.
+- `cost.test.ts` in shard 1 read no memory once and passed on the next run. It samples `ps` against a short Chrome run; if it recurs more than before, it needs its own todo.
 - Balance: the shards finished within 0.7 minutes of each other. `SLOW_TESTS` goes stale as files change; `--check` does not see that.
