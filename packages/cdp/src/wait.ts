@@ -17,7 +17,7 @@ export const DEFAULT_SCROLL_MS = 10_000
 export const COPY_RESERVE = 0.25
 
 /** The longest time a timer takes; a longer one fires at once. */
-const MAX_TIMER_MS = 2_147_483_647
+export const MAX_TIMER_MS = 2_147_483_647
 
 export interface Timeouts {
   totalMs?: number | undefined
@@ -58,6 +58,14 @@ export function resolveTimeouts(timeouts: Timeouts = {}): ResolvedTimeouts {
 /** When waiting must end, on the clock's scale: the capture's start plus `totalMs` less the reserve. */
 export function waitDeadline(startedAt: number, totalMs: number): number {
   return startedAt + totalMs * (1 - COPY_RESERVE)
+}
+
+/**
+ * When putting a scrolled page back must end: half of the copy's reserve is spent past the
+ * waits' deadline, so that a slow restore cannot leave the copy with no time.
+ */
+export function restoreDeadline(startedAt: number, totalMs: number): number {
+  return startedAt + totalMs * (1 - COPY_RESERVE / 2)
 }
 
 /** Time as the waits read it, so that a test can run the deadlines without waiting for them. */

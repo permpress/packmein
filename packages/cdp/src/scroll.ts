@@ -1,7 +1,7 @@
 import { PackmeinError } from '@packmein/core'
 import { CdpError, type CdpSession } from './client.ts'
 import type { RequestTable } from './requests.ts'
-import { type Clock, DEFAULT_SCROLL_MS, realClock, timer } from './wait.ts'
+import { type Clock, DEFAULT_SCROLL_MS, MAX_TIMER_MS, realClock, timer } from './wait.ts'
 
 // Every number below is our proposal. No experiment measured scrolling, and the real-page run may
 // change them.
@@ -17,9 +17,7 @@ export const STEP_LIMIT_MS = 2_000
 /** A command that Chrome does not answer in this time ends the scroll: the page is not taking input. */
 const COMMAND_TIMEOUT_MS = STEP_LIMIT_MS
 /** An aborted capture waits this long for the focus to be given back. */
-const ABORTED_UNDO_MS = 300
-/** The longest time a timer takes. */
-const MAX_TIMER_MS = 2_147_483_647
+const ABORTED_FOCUS_RESET_MS = 300
 /** How long putting the page back may take after the scroll's own time is spent. */
 const RESTORE_BUDGET_MS = 3_000
 /** Wheel events that put the page back at its first offset, before giving up. */
@@ -34,7 +32,7 @@ export type ScrollStop =
   | 'bottom'
   /** Wheel events no longer moved the page and it did not grow: something else takes them. */
   | 'stuck'
-  /** `maxSteps`, `scrollMs` or the capture's deadline ended the scroll first. */
+  /** `maxSteps`, `scrollMs` or the capture's deadline ended the scroll first, or Chrome stopped answering. */
   | 'scroll-limit'
 
 export interface ScrollResult {
@@ -72,8 +70,8 @@ interface Layout {
   offsetY: number
 }
 
-function size(value: unknown, name: string, least = 0): number {
-  if (typeof value !== 'number' || !Number.isFinite(value) || value < least) {
+function size(value: unknown, name: string, { above = -1 } = {}): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= above) {
     throw new CdpError('protocol', `Page.getLayoutMetrics answered a bad ${name}`)
   }
   return value
@@ -86,7 +84,7 @@ function layoutOf(answer: unknown): Layout {
   return {
     contentHeight: size(metrics.cssContentSize?.height, 'content height'),
     viewportWidth: size(viewport?.clientWidth, 'viewport width'),
-    viewportHeight: size(viewport?.clientHeight, 'viewport height', Number.MIN_VALUE),
+    viewportHeight: size(viewport?.clientHeight, 'viewport height', { above: 0 }),
     offsetY: size(viewport?.pageY, 'scroll offset'),
   }
 }
@@ -154,12 +152,12 @@ export async function scrollThrough(
   const commandLimit = (until: number) =>
     Math.max(1, Math.min(COMMAND_TIMEOUT_MS, Math.ceil(until - clock.now())))
 
-  /** Lets the page react to a wheel event: a short pause, then a quiet network until `quietUntil`. */
-  async function letPageReact(quietUntil: number): Promise<void> {
+  /** Lets the page react to a wheel event: a short pause, then a quiet network until `reactUntil`. */
+  async function letPageReact(reactUntil: number): Promise<void> {
     const pause = timer(clock, STEP_DWELL_MS)
     await pause.fired
     const stop = new AbortController()
-    const limit = timer(clock, Math.min(STEP_LIMIT_MS, quietUntil - clock.now()))
+    const limit = timer(clock, Math.min(STEP_LIMIT_MS, reactUntil - clock.now()))
     const quiet = tab.table
       .whenQuiet(STEP_QUIET_MS, signal ? AbortSignal.any([signal, stop.signal]) : stop.signal)
       .catch((error: unknown) => {
@@ -212,17 +210,18 @@ export async function scrollThrough(
     return Math.abs(target - last.offsetY) <= TOLERANCE_PX
   }
 
-  /** A page that does not answer, or answers oddly, is copied as it stands: the scroll is a known limit (D81). */
+  /** A page that does not answer, or answers oddly, is copied as it stands: a scroll that falls short is a known limit that the report does not mention. */
   const isSoftFailure = (error: unknown) =>
     error instanceof CdpError &&
     (error.kind === 'timeout' || error.kind === 'command' || error.kind === 'protocol')
 
-  let focusEmulated = false
+  let mayHaveEmulatedFocus = false
   try {
     // A page that is not the browser's focused one may never answer an input event. The command is
     // only a help: a Chrome that refuses it is scrolled without it.
     try {
-      focusEmulated = true
+      // Set before sending: a command that times out may still have taken effect.
+      mayHaveEmulatedFocus = true
       await session.send(
         'Emulation.setFocusEmulationEnabled',
         { enabled: true },
@@ -243,7 +242,7 @@ export async function scrollThrough(
     try {
       stopReason = await scrollDown(began, scrollUntil)
     } catch (error) {
-      // The page is put back on a failure too, but a failure that is not soft is what the caller hears about.
+      // The page is put back on a failure too. A restore error here must not hide the original one.
       if (!isSoftFailure(error)) {
         await scrollBack(began.offsetY, scrollUntil).catch(() => {})
         throw error
@@ -260,13 +259,13 @@ export async function scrollThrough(
     if (!isSoftFailure(error)) throw error
     return { stopReason: 'scroll-limit', steps, restored: false }
   } finally {
-    if (focusEmulated) {
+    if (mayHaveEmulatedFocus) {
       // The copy sees the page's own focus again. The page may be gone, and an aborted capture does not wait long for it.
       await session
         .send(
           'Emulation.setFocusEmulationEnabled',
           { enabled: false },
-          { timeoutMs: signal?.aborted ? ABORTED_UNDO_MS : COMMAND_TIMEOUT_MS },
+          { timeoutMs: signal?.aborted ? ABORTED_FOCUS_RESET_MS : COMMAND_TIMEOUT_MS },
         )
         .catch(() => {})
     }

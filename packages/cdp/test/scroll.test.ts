@@ -20,8 +20,6 @@ interface FakePageOptions {
   onStep?: (page: PageState, step: number) => void
   /** Called after every wheel event, up or down; may move the page. */
   afterWheel?: (page: PageState) => void
-  /** Chrome never answers a wheel event. */
-  wheelHangs?: boolean
   /** Chrome answers the focus command with an error. */
   focusRefused?: boolean
   /** Chrome never answers the wheel events for which this is true. */
@@ -70,7 +68,7 @@ function fakePage(options: FakePageOptions) {
           }
           assert.deepEqual([type, x, y], ['mouseWheel', 640, 400])
           wheels.push(deltaY)
-          if (options.wheelHangs || options.hangOnWheel?.(deltaY))
+          if (options.hangOnWheel?.(deltaY))
             throw new CdpError('timeout', 'Input.dispatchMouseEvent got no reply')
           const max = Math.max(0, state.contentHeight - VIEWPORT)
           state.offsetY = Math.min(max, Math.max(0, state.offsetY + deltaY))
@@ -295,7 +293,7 @@ test('limits that are not usable are INVALID_INPUT, and nothing is sent', async 
 })
 
 test('a page that never answers a wheel event is copied as it stands, with the focus given back', async () => {
-  const page = fakePage({ contentHeight: 2_400, wheelHangs: true })
+  const page = fakePage({ contentHeight: 2_400, hangOnWheel: () => true })
   const result = await run(page)
   assert.deepEqual(result, { stopReason: 'scroll-limit', steps: 1, restored: true })
   assert.deepEqual(page.focus, [true, false])
