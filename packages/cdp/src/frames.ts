@@ -84,9 +84,11 @@ export interface WalkRequest {
 function childrenOf(frame: BrowserFrame, world: IsolatedWorld, env: FrameEnv): BrowserFrame[] {
   const depthBelow = new Map([[world.frameId, 0]])
   const local: BrowserFrame[] = []
+  // The page's own process has no signal of its own on the top frame, but the tree watches it.
+  const gone = frame.gone ?? env.tree?.targets().find(({ kind }) => kind === 'page')?.gone
   for (const { frameId, below } of world.localDescendants) {
     depthBelow.set(frameId, below)
-    local.push({ ...frame, frameId, level: frame.level + below })
+    local.push({ ...frame, frameId, gone, level: frame.level + below })
   }
   const targets: BrowserFrame[] = []
   for (const target of env.tree?.targets() ?? []) {
@@ -213,8 +215,9 @@ export async function walkFrame(
     ? await evaluateInContext<string>(session, contextId, 'document.readyState', { signal })
     : undefined
   const candidates = env.tree === undefined ? [] : childrenOf(frame, world, env)
-  const placedFrames = await keepOwners(session, contextId, candidates, names.owners, signal)
+  let placedFrames: BrowserFrame[] = []
   try {
+    placedFrames = await keepOwners(session, contextId, candidates, names.owners, signal)
     const walk = checkedWalk(
       await readJson(
         session,
@@ -234,14 +237,15 @@ export async function walkFrame(
     })
     return { walk, placed, readyState, hookInstalledNow: request.installNow === true }
   } finally {
-    if (placedFrames.length > 0) await dropOwners(session, contextId, names.owners)
+    // Also after a failure part of the way through, which may have left elements in the group.
+    if (candidates.length > 0) await dropOwners(session, contextId, names.owners)
   }
 }
 
 export interface ChildFramesOptions {
   env: FrameEnv
   limits?: CaptureOptions['limits'] | undefined
-  /** `performance.now()` by which the copy must be done; `TIMEOUT_NO_SNAPSHOT` after it. */
+  /** `performance.now()` by which the copy must be done; the frames not read by then are lost. */
   deadlineAt?: number | undefined
   /** The most that one frame's read may take; `DEFAULT_FRAME_READ_MS` if left out. */
   frameReadMs?: number | undefined
@@ -256,6 +260,10 @@ export interface ChildFrames {
   /** `open-only` as soon as one frame's walk could not follow closed roots. */
   shadowRoots: ShadowRootsSource
 }
+
+/** The walker names a frame by its id in that walk; a detail that starts `frame N:` gets the id of the capture. */
+const globalDetail = (detail: string, toGlobal: (local: FrameId) => FrameId): string =>
+  detail.replace(/^frame (\d+): /, (_, local: string) => `frame ${toGlobal(Number(local))}: `)
 
 const placeKey = (place: FramePlace) => `${place.parent}:${place.index}`
 
@@ -344,7 +352,7 @@ class ChildReader {
 
   async #read(frame: BrowserFrame, id: FrameId): Promise<void> {
     const { signal } = this.#options
-    if (this.#deadline?.aborted) throw this.#late()
+    if (this.#deadline?.aborted) return this.#loseToDeadline(id)
     const timer = AbortSignal.timeout(this.#frameReadMs)
     const stops = [signal, this.#deadline, timer, frame.gone].filter((each) => each !== undefined)
     let walked: WalkedFrame
@@ -352,7 +360,7 @@ class ChildReader {
       walked = await this.#walk(frame, AbortSignal.any(stops))
     } catch (error) {
       if (signal?.aborted) throw error
-      if (this.#deadline?.aborted) throw this.#late(error)
+      if (this.#deadline?.aborted) return this.#loseToDeadline(id)
       const code = error instanceof PackmeinError && error.code === 'INVALID_INPUT'
       this.#lose(
         code ? 'frame-over-limit' : 'frame-unreadable',
@@ -379,12 +387,9 @@ class ChildReader {
     }
   }
 
-  #late(cause?: unknown): PackmeinError {
-    return new PackmeinError(
-      'TIMEOUT_NO_SNAPSHOT',
-      "the capture's time limit ended while the frames were copied",
-      { cause },
-    )
+  /** The top frame is already read, so a frame that the time limit cuts off costs only itself. */
+  #loseToDeadline(frame: FrameId): void {
+    this.#lose('frame-unreadable', frame, "the capture's time limit ended before it was read")
   }
 
   /** The walk's limits for a frame that is `level` frames down: the nodes and the depth that the capture has left. */
@@ -412,7 +417,8 @@ class ChildReader {
     this.#nextFrame += walk.firstFreeFrame - 1
     this.#nodesUsed += countNodes(walk.records)
     for (const record of walk.records) this.records.push(renumbered(record, toGlobal))
-    for (const loss of walk.losses) this.#addLoss(loss)
+    for (const loss of walk.losses)
+      this.#addLoss({ ...loss, detail: globalDetail(loss.detail, toGlobal) })
     for (const flag of walk.flags) if (!this.flags.includes(flag)) this.flags.push(flag)
     if (walk.shadowRoots !== 'tracked') this.shadowRoots = walk.shadowRoots
     if (frame.setUpLate) {

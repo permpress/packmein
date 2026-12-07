@@ -76,7 +76,7 @@ export const injected: Injected = {
       document,
       installedFor(),
       // A literal for the same reason as everywhere: the options come from JSON, the owners from the host.
-      owners === undefined ? optionsOf(optionsJson) : { ...optionsOf(optionsJson), owners },
+      { ...optionsOf(optionsJson), owners: owners ?? [] },
     ),
   async run(optionsJson, hooks) {
     const { bytes, report } = await snapshotWith(

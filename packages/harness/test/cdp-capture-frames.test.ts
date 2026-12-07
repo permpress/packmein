@@ -452,7 +452,10 @@ test(
     )
     const unreadable = losses.filter(({ code }) => code === 'frame-unreadable')
     assert.equal(unreadable.length, 1)
-    assert.match(unreadable[0]?.detail ?? '', /^frame 1: /)
+    assert.match(
+      unreadable[0]?.detail ?? '',
+      /^frame 1: (its process ended|it did not answer within 4000 ms|no frame of the browser)/,
+    )
     assert.equal(iframesOf(records, 0).length, 2)
     assert.deepEqual(frameIds(records), [0, 2], 'the top frame and the frame that did not crash')
     assertText(records, 2, 'Plain frame text.')

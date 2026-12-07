@@ -421,7 +421,7 @@ test('a frame is walked with the nodes and the depth that the capture has left',
   )
 })
 
-test('an abort ends the read, and the deadline of the capture ends it with its own error', async () => {
+test('an abort ends the read', async () => {
   const silent = () =>
     fakeSession('silent', {
       walk: walkOf(),
@@ -434,13 +434,25 @@ test('an abort ends the read, and the deadline of the capture ends it with its o
   })
   stop.abort(new Error('stopped'))
   await assert.rejects(aborted, /stopped/)
-  await assert.rejects(
-    readChildFrames(topOf([[{ parent: 0, index: 0 }, frameOn(silent().session)]]), {
-      env: environment(),
-      deadlineAt: performance.now() + 30,
-    }),
-    { code: 'TIMEOUT_NO_SNAPSHOT' },
+})
+
+test('the deadline of the capture costs the frames it cuts off, not the frames already read', async () => {
+  const silent = fakeSession('silent', {
+    walk: walkOf(),
+    override: (method) => (method === 'Page.getFrameTree' ? new Promise(() => {}) : undefined),
+  })
+  const { losses } = await readChildFrames(
+    topOf([
+      [{ parent: 0, index: 0 }, frameOn(silent.session)],
+      [{ parent: 0, index: 1 }, frameOn(silent.session)],
+    ]),
+    { env: environment(), deadlineAt: performance.now() + 30 },
   )
+  assert.deepEqual(
+    losses.map(({ code }) => code),
+    ['frame-unreadable', 'frame-unreadable'],
+  )
+  assert.match(losses[1]?.detail ?? '', /time limit/)
 })
 
 test('a frame that navigates while its world is made is not read', async () => {

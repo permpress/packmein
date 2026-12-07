@@ -70,6 +70,7 @@ export function checkedWalk(value: unknown): FrameWalk {
     Array.isArray(frameRequests) &&
     frameRequests.every(isIdentity) &&
     isCount(firstFreeFrame) &&
+    firstFreeFrame >= 1 &&
     Array.isArray(ownerPlaces) &&
     ownerPlaces.every(isPlaceOrNull)
   if (!isShaped)

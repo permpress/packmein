@@ -973,3 +973,33 @@ test('a file whose frames were skipped fails the text score', SLOW_BROWSER_TEST,
     await server.close()
   }
 })
+
+test(
+  'the walk places the iframe elements that a host passes, by parent and index',
+  BROWSER_TEST,
+  async () => {
+    const owners = `[
+    document.querySelector('#first'),
+    document.querySelector('#second'),
+    document.querySelector('#second').contentDocument.querySelector('iframe'),
+    document.querySelector('#holder').shadowRoot.querySelector('iframe'),
+    document.createElement('iframe'),
+  ]`
+    const result = await walked(
+      sessions.pageWorld,
+      `document.body.innerHTML = '<div id="holder"></div>'
+     document.querySelector('#holder').attachShadow({ mode: 'open' }).innerHTML = '<iframe id="shadowed"></iframe>'
+     const first = await loadFrame(${JSON.stringify(sameOrigin('frame-a.html'))}); first.id = 'first'
+     const second = await loadFrame(${JSON.stringify(sameOrigin('nest.html'))}); second.id = 'second'`,
+      hookWalkExpression(HOOK, `{ owners: ${owners} }`),
+    )
+    // The shadow root of the host comes before its light children, so its iframe has index 0.
+    assert.deepEqual(result.ownerPlaces, [
+      { parent: 0, index: 1 },
+      { parent: 0, index: 2 },
+      { parent: 3, index: 0 },
+      { parent: 0, index: 0 },
+      null,
+    ])
+  },
+)

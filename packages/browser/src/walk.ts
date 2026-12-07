@@ -465,6 +465,12 @@ function rollBack(reading: Reading, frame: FrameId, mark: ReadingMark): void {
   reading.losses.length = mark.losses
   reading.readsFrames = mark.readsFrames
   for (let id = frame; id < reading.firstFreeFrame; id++) delete reading.trees[id]
+  // An `iframe` in a frame that was left out is no longer placed.
+  reading.ownerPlaces.forEach((place, at) => {
+    if (place !== null && place.parent >= frame && place.parent < reading.firstFreeFrame) {
+      reading.ownerPlaces[at] = null
+    }
+  })
 }
 
 /**
