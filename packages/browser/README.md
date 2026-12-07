@@ -31,15 +31,15 @@ console.log(report.status, report.getters)
 
 A page cannot read a closed shadow root, so the report says whether the walk could: `shadowRoots` is `tracked` when closed roots were looked up and `open-only` when only open ones could be read.
 
-| How the walk ran                                                                    | `shadowRoots` | Closed roots                                                        |
-| ----------------------------------------------------------------------------------- | ------------- | ------------------------------------------------------------------- |
-| `new-document` install, page's own world                                            | `tracked`     | Read, if made after the install                                     |
-| The host passes `closedShadowRoot` (`walk` options, or `snapshot`'s third argument) | `tracked`     | Read as the hook answers                                            |
-| `isolated-world` or `late` install, no hook                                         | `open-only`   | Not seen, and no loss can name them                                 |
-| `new-document`, but the page replaced `attachShadow` after the install              | `open-only`   | Roots made through the page's own replacement may be missing        |
-| Any install that found a suspect getter (a getter that does not look native)        | `open-only`   | Even with a hook: the getters that vouch for an answer may be fakes |
+| How the walk ran                                                                          | `shadowRoots` | Closed roots                                                        |
+| ----------------------------------------------------------------------------------------- | ------------- | ------------------------------------------------------------------- |
+| `new-document` install, page's own world                                                  | `tracked`     | Read, if made after the install                                     |
+| The host passes `closedShadowRoot` (`walk` options, or `snapshot`'s third argument)       | `tracked`     | Read as the hook answers                                            |
+| `isolated-world` or `late` install, no hook                                               | `open-only`   | Not seen, and no loss can name them                                 |
+| `new-document`, but the page replaced `attachShadow` after the install (also with a hook) | `open-only`   | Roots made through the page's own replacement may be missing        |
+| Any install that found a suspect getter (a getter that does not look native)              | `open-only`   | Even with a hook: the getters that vouch for an answer may be fakes |
 
-When the host passes `closedShadowRoot` and an early hook is also there, the host answers first. If it answers `null` or `undefined` for an element, the walk asks the early hook's tracker and applies the same check to its answer, that the saved `ShadowRoot.host` getter names the element. A host answer that is not `null` wins. A host answer that is refused, or a host hook that throws, counts as unreadable and does not fall back. The late frame comparison alone (`differs-from-frame`) does not change `shadowRoots`, because the field must not move after the tree is read.
+When the host passes `closedShadowRoot` and an early hook is also there, the host answers first. If it answers `null` or `undefined` for an element, the walk asks the early hook's tracker and applies the same check to its answer, that the saved `ShadowRoot.host` getter names the element. A host answer that is not `null` wins. A host answer that is refused, or a host hook that throws, counts as unreadable and does not fall back. The late frame comparison alone (`differs-from-frame`) does not change `shadowRoots`, because the field must not move after the tree is read. The tracker cannot answer for elements inside frames, so a host's `null` for one of them means no root.
 
 The install script's tracker changes one function in the page, `Element.prototype.attachShadow`. The function becomes a `Proxy` of the native one, with the same name, length and property flags. Its `toString` shows `[native code]` (V8 leaves out the name). Each call reaches the native function with its arguments, and the root it makes stays closed.
 

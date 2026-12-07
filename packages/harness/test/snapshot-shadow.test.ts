@@ -584,12 +584,41 @@ test(
   },
 )
 
+test('a host hook that answers undefined falls back to the tracker too', BROWSER_TEST, async () => {
+  const result = await walked(
+    sessions.pageWorld,
+    CLOSED_ROOT_WITH_LIGHT_CHILDREN,
+    hookWalkExpression(HOOK, '{ closedShadowRoot: () => undefined }'),
+  )
+  assert.equal(opsOf(result).filter((op) => op.op === 'shadow').length, 1)
+  assert.ok(textsOf(result).includes('closed text'))
+})
+
+test(
+  'a replaced attachShadow makes the report open-only even when the host passes a hook',
+  BROWSER_TEST,
+  async () => {
+    const result = await inOwnSession([{ source: installScript('new-document', HOOK) }], (own) =>
+      walked(
+        own,
+        `${CLOSED_ROOT_WITH_LIGHT_CHILDREN}
+         const original = Element.prototype.attachShadow
+         Element.prototype.attachShadow = function (init) { return original.call(this, init) }`,
+        hookWalkExpression(HOOK, '{ closedShadowRoot: () => null }'),
+      ),
+    )
+    assert.equal(result.shadowRoots, 'open-only')
+    assert.ok(textsOf(result).includes('closed text'))
+  },
+)
+
 test(
   'a root that the host gives is read once, although the tracker knows it too',
   BROWSER_TEST,
   async () => {
     // Two roots cannot share a host, so "the host's root wins over a different one" cannot be built:
-    // this shows that the host's own answer is read, and that the tracker adds no second root.
+    // this shows that the tracker adds no second root. That the host is asked first is shown by the
+    // forged-answer test below: asking the tracker first would read the real root.
     const result = await walked(
       sessions.pageWorld,
       `${body('<div id="a"><i>one</i><u>two</u></div>')}
