@@ -10,6 +10,7 @@ import {
   STATIC_TESTS,
   shardProblems,
   splitIntoShards,
+  TEST_GLOB,
 } from '../test-shard.mjs'
 
 const root = fileURLToPath(new URL('../..', import.meta.url))
@@ -115,6 +116,22 @@ test('the script prints one shard and exits 1 for an impossible one', () => {
   assert.equal(failed.stdout, '')
   const noArgument = spawnSync('node', [SCRIPT], { cwd: root, encoding: 'utf8' })
   assert.equal(noArgument.status, 1)
+})
+
+test('the Makefile runs the same glob as the script, and the static tests from the script', () => {
+  const makefile = readFileSync(new URL('../../Makefile', import.meta.url), 'utf8')
+  assert.ok(makefile.includes(`node --test "${TEST_GLOB}"`), 'make test uses another glob')
+  assert.ok(makefile.includes('node scripts/test-shard.mjs --static'), 'make test-static')
+  const printed = execFileSync('node', [SCRIPT, '--static'], { cwd: root, encoding: 'utf8' })
+  assert.deepEqual(printed.trim().split('\n'), STATIC_TESTS)
+})
+
+test('a shard argument that is not <number>/<count> fails', () => {
+  for (const argument of ['1/3/5', '1', 'a/3', '']) {
+    const run = spawnSync('node', [SCRIPT, argument], { cwd: root, encoding: 'utf8' })
+    assert.equal(run.status, 1, argument)
+    assert.equal(run.stdout, '', argument)
+  }
 })
 
 function nodeShards() {

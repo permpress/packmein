@@ -9,7 +9,7 @@ import type { HostileCase } from './hostile-cases.ts'
 import { assertInert } from './hostile-referee.ts'
 import { type Outcome, runPack } from './hostile-run.ts'
 import { LONG_BROWSER_TEST, openHostileSession, textOf } from './hostile-session.ts'
-import { MINIMUM_PER_TOPIC, topics } from './hostile-topic-list.ts'
+import { MINIMUM_PER_TOPIC, TOPIC_FILES, topics } from './hostile-topic-list.ts'
 import { openLimitedSession } from './step-limit.ts'
 
 const CHARSET_TAG = '<meta charset="utf-8">'
@@ -112,8 +112,10 @@ async function referee(hostile: HostileCase, html: string): Promise<void> {
   await openLoaded(hostile, await chrome.pages.write(html))
 }
 
-/** Defines the test of each named topic. A name that has no cases is an error. */
-export function defineTopicTests(topicNames: string[]): void {
+/** Defines the test of each topic of topics file `fileNumber` (counting from 1). */
+export function defineTopicTests(fileNumber: number): void {
+  const topicNames = TOPIC_FILES[fileNumber - 1]
+  if (!topicNames) throw new Error(`there is no topic list for topics file ${fileNumber}`)
   for (const topic of topicNames) {
     const cases = topics.get(topic)
     if (!cases) throw new Error(`no cases for the topic ${topic}`)

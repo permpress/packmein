@@ -2,6 +2,7 @@
 // with the Chrome verifier. The cases by topic run in hostile-topics-1.test.ts to -3. Each bad file
 // must be refused by the layer it names, and the sink must hold nothing.
 import assert from 'node:assert/strict'
+import { readdirSync } from 'node:fs'
 import { test } from 'node:test'
 import { encodeUtf8, PackmeinError, pack, type VerifyFailure } from '@packmein/core'
 import { chromeVerify } from '../src/in-chrome.ts'
@@ -37,6 +38,10 @@ test('every topic that E2 and E8 count is present, and runs in exactly one topic
   for (const topic of Object.keys(MINIMUM_PER_TOPIC))
     assert.ok(topics.has(topic), `no cases for ${topic}`)
   assert.deepEqual([...TOPIC_FILES.flat()].sort(), [...topics.keys()].sort())
+  const topicsFiles = readdirSync(import.meta.dirname).filter((name) =>
+    /^hostile-topics-\d+\.test\.ts$/.test(name),
+  )
+  assert.equal(topicsFiles.length, TOPIC_FILES.length, 'a topic list has no hostile-topics file')
 })
 
 test('an empty list of items is INVALID_INPUT, not a hostile case', BROWSER_TEST, async () => {

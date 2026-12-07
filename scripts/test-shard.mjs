@@ -3,13 +3,14 @@
 //   node scripts/test-shard.mjs 2/3        prints the test files of shard 2 of 3, one per line
 //   node scripts/test-shard.mjs --check 3  fails unless 3 shards plus the static tests cover
 //                                          every test file exactly once and none is empty
+//   node scripts/test-shard.mjs --static   prints the files that `make test-static` runs itself
 // The Makefile passes the printed list to `node --test`. That command with no file runs every
 // test, so a shard with no file must fail here, never print nothing.
 import { globSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
 // The same pattern as `make test`.
-const TEST_GLOB = 'packages/*/test/**/*.test.ts'
+export const TEST_GLOB = 'packages/*/test/**/*.test.ts'
 
 // Run by `make test-static` in the static job, after the build, so shards must not run them too.
 export const STATIC_TESTS = ['packages/browser/test/bundle.test.ts']
@@ -122,8 +123,14 @@ function main(args) {
     console.log(`test-shard: ${shardedFiles(root).length} files in ${args[1]} shards`)
     return
   }
-  const [number, shardCount] = (args[0] ?? '').split('/').map(Number)
-  console.log(filesOfShard(shardedFiles(root), number, shardCount).join('\n'))
+  if (args[0] === '--static') {
+    console.log(STATIC_TESTS.join('\n'))
+    return
+  }
+  const [, number, shardCount] = (args[0] ?? '').match(/^(\d+)\/(\d+)$/) ?? []
+  if (number === undefined)
+    throw new Error(`expected <number>/<count>, --static or --check <count>`)
+  console.log(filesOfShard(shardedFiles(root), Number(number), Number(shardCount)).join('\n'))
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

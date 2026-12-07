@@ -43,14 +43,14 @@ test-static: ## Script tests, the shard coverage check and the committed-scripts
 	@echo "==> Every package test file is in a shard or in this target"
 	node scripts/test-shard.mjs --check $(NODE_SHARDS)
 	@echo "==> Committed-scripts test"
-	node --test packages/browser/test/bundle.test.ts
+	files=$$(node scripts/test-shard.mjs --static) && test -n "$$files" && node --test $$files
 
-# `node --test` with no file runs every test, so the list is made first: when the script fails,
-# the `&&` stops the recipe before node starts.
-test-node: ## Package tests on Node, one shard: make test-node SHARD=2/3
-	@test -n "$(SHARD)" || (echo "usage: make test-node SHARD=<number>/<count>" && exit 1)
-	@echo "==> Package tests on Node, shard $(SHARD)"
-	files=$$(node scripts/test-shard.mjs $(SHARD)) && node --test $$files
+# `node --test` with no file runs every test, so the list is made first: when the script fails or
+# prints nothing, the `&&` stops the recipe before node starts.
+test-node: ## Package tests on Node, one of NODE_SHARDS shards: make test-node SHARD=2
+	@test -n "$(SHARD)" || (echo "usage: make test-node SHARD=<number>" && exit 1)
+	@echo "==> Package tests on Node, shard $(SHARD) of $(NODE_SHARDS)"
+	files=$$(node scripts/test-shard.mjs $(SHARD)/$(NODE_SHARDS)) && test -n "$$files" && node --test $$files
 
 test-bun: ## Package tests on Bun
 	@echo "==> Package tests on Bun"

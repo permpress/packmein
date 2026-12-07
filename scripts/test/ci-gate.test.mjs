@@ -11,68 +11,88 @@ function gateScript() {
   return script
 }
 
-// Runs the gate with the results of the jobs it needs, as the workflow's env lines join them.
-function gatePasses({ codeChanged, alwaysRun = 'success success success', codeJobs }) {
-  const result = spawnSync('bash', ['-eo', 'pipefail', '-c', gateScript()], {
-    env: {
-      ...process.env,
-      CODE_CHANGED: codeChanged,
-      ALWAYS_RUN: alwaysRun,
-      CODE_JOBS: codeJobs,
-    },
+const JOBS = ['changes', 'docs', 'actions-lock', 'static', 'node', 'bun']
+
+// Runs the gate with the results of the jobs it needs, as `toJSON(needs)` gives them. A job
+// named in `results` replaces the one in the all-success default; `null` leaves it out.
+function gatePasses({ codeChanged, results }) {
+  const needs = {}
+  for (const job of JOBS) {
+    const result = job in results ? results[job] : 'success'
+    if (result !== null) needs[job] = { result, outputs: {} }
+  }
+  const run = spawnSync('bash', ['-eo', 'pipefail', '-c', gateScript()], {
+    env: { ...process.env, CODE_CHANGED: codeChanged, NEEDS: JSON.stringify(needs) },
     encoding: 'utf8',
   })
-  return result.status === 0
+  return run.status === 0
 }
 
+const CODE_JOBS = ['static', 'node', 'bun']
+const SKIPPED = { static: 'skipped', node: 'skipped', bun: 'skipped' }
+
 test('a pull request with code changes passes when every job succeeded', () => {
-  assert.ok(gatePasses({ codeChanged: 'true', codeJobs: 'success success success' }))
+  assert.ok(gatePasses({ codeChanged: 'true', results: {} }))
 })
 
 test('a docs-only pull request passes when the code jobs were skipped', () => {
-  assert.ok(gatePasses({ codeChanged: 'false', codeJobs: 'skipped skipped skipped' }))
+  assert.ok(gatePasses({ codeChanged: 'false', results: SKIPPED }))
 })
 
-test('a failed or cancelled code job fails the gate, whichever job it is', () => {
-  for (const bad of ['failure', 'cancelled']) {
-    for (const position of [0, 1, 2]) {
-      const codeJobs = ['success', 'success', 'success'].with(position, bad).join(' ')
-      assert.equal(gatePasses({ codeChanged: 'true', codeJobs }), false, codeJobs)
+test('a failed or cancelled job fails the gate, whichever job it is', () => {
+  for (const job of JOBS) {
+    for (const bad of ['failure', 'cancelled']) {
+      assert.equal(gatePasses({ codeChanged: 'true', results: { [job]: bad } }), false, job)
     }
   }
 })
 
 test('a skipped code job fails the gate when the change touched code', () => {
-  assert.equal(gatePasses({ codeChanged: 'true', codeJobs: 'success skipped success' }), false)
-  assert.equal(gatePasses({ codeChanged: 'true', codeJobs: 'skipped skipped skipped' }), false)
+  for (const job of CODE_JOBS) {
+    assert.equal(gatePasses({ codeChanged: 'true', results: { [job]: 'skipped' } }), false, job)
+  }
 })
 
 test('a code job that ran on a docs-only change is not expected, and fails the gate', () => {
-  assert.equal(gatePasses({ codeChanged: 'false', codeJobs: 'success skipped skipped' }), false)
+  assert.equal(
+    gatePasses({ codeChanged: 'false', results: { ...SKIPPED, node: 'success' } }),
+    false,
+  )
 })
 
-test('a failed, cancelled or skipped docs, actions-lock or changes job fails the gate', () => {
-  for (const bad of ['failure', 'cancelled', 'skipped']) {
-    for (const position of [0, 1, 2]) {
-      const alwaysRun = ['success', 'success', 'success'].with(position, bad).join(' ')
-      assert.equal(
-        gatePasses({ codeChanged: 'true', alwaysRun, codeJobs: 'success success success' }),
-        false,
-        alwaysRun,
-      )
-    }
+test('a skipped changes, docs or actions-lock job fails the gate', () => {
+  for (const job of ['changes', 'docs', 'actions-lock']) {
+    assert.equal(gatePasses({ codeChanged: 'true', results: { [job]: 'skipped' } }), false, job)
   }
 })
 
 test('a failed change classifier fails the gate even with no code output', () => {
-  assert.equal(
-    gatePasses({
-      codeChanged: '',
-      alwaysRun: 'failure success success',
-      codeJobs: 'skipped skipped skipped',
-    }),
-    false,
-  )
+  assert.equal(gatePasses({ codeChanged: '', results: { ...SKIPPED, changes: 'failure' } }), false)
+})
+
+test('a needed job with no result, or an empty one, fails the gate', () => {
+  for (const job of JOBS) {
+    assert.equal(gatePasses({ codeChanged: 'true', results: { [job]: null } }), false, job)
+    assert.equal(gatePasses({ codeChanged: 'true', results: { [job]: '' } }), false, job)
+  }
+})
+
+test('the gate checks a job that is added to needs and not to its own list', () => {
+  const run = spawnSync('bash', ['-eo', 'pipefail', '-c', gateScript()], {
+    env: {
+      ...process.env,
+      CODE_CHANGED: 'true',
+      NEEDS: JSON.stringify(
+        Object.fromEntries(
+          [...JOBS, 'extra'].map((job) => [
+            job,
+            { result: job === 'extra' ? 'failure' : 'success' },
+          ]),
+        ),
+      ),
+    },
+  })
+  assert.equal(run.status, 1)
 })
 
 test('the workflow gate needs every job it should', () => {
@@ -85,4 +105,5 @@ test('the workflow gate needs every job it should', () => {
     .filter((name) => name !== 'gate')
     .sort()
   assert.deepEqual(gated, defined)
+  assert.deepEqual(gated, [...JOBS].sort())
 })

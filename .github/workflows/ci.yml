@@ -147,7 +147,7 @@ jobs:
         run: pnpm --filter @packmein/harness exec playwright-core install --with-deps firefox webkit
         timeout-minutes: 10
       - name: Run this shard's tests (make test-node)
-        run: make test-node SHARD=${{ matrix.shard }}/${{ strategy.job-total }}
+        run: make test-node SHARD=${{ matrix.shard }}
 
   bun:
     # The package tests on Bun, which skips most of the tests that start a browser.
@@ -191,18 +191,20 @@ jobs:
       - id: verdict
         env:
           CODE_CHANGED: ${{ needs.changes.outputs.code }}
-          ALWAYS_RUN: ${{ needs.changes.result }} ${{ needs.docs.result }} ${{ needs.actions-lock.result }}
-          CODE_JOBS: ${{ needs.static.result }} ${{ needs.node.result }} ${{ needs.bun.result }}
+          NEEDS: ${{ toJSON(needs) }}
         run: |
-          echo "code changed: $CODE_CHANGED; always run: $ALWAYS_RUN; code jobs: $CODE_JOBS"
+          code_jobs=" static node bun "
           expected_for_code_jobs=skipped
           if [ "$CODE_CHANGED" = "true" ]; then expected_for_code_jobs=success; fi
-          for result in $ALWAYS_RUN; do
-            if [ "$result" != "success" ]; then echo "gate failed: a job ended as $result"; exit 1; fi
+          echo "code changed: $CODE_CHANGED"
+          failed=0
+          for job in changes docs actions-lock static node bun; do
+            if ! jq -e --arg job "$job" 'has($job)' <<<"$NEEDS" >/dev/null; then echo "gate failed: no result for $job"; failed=1; fi
           done
-          for result in $CODE_JOBS; do
-            if [ "$result" != "$expected_for_code_jobs" ]; then
-              echo "gate failed: a code job ended as $result, expected $expected_for_code_jobs"
-              exit 1
-            fi
-          done
+          while read -r job result; do
+            expected=success
+            case "$code_jobs" in *" $job "*) expected=$expected_for_code_jobs ;; esac
+            echo "$job: $result (expected $expected)"
+            if [ "$result" != "$expected" ]; then echo "gate failed: $job"; failed=1; fi
+          done < <(jq -r 'to_entries[] | "\(.key) \(.value.result)"' <<<"$NEEDS")
+          if [ "$failed" != "0" ]; then exit 1; fi
