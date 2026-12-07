@@ -45,6 +45,8 @@ export const SLOW_TESTS = new Map([
   ['packages/harness/test/cdp-navigate.test.ts', 38],
   ['packages/harness/test/repair-browser.test.ts', 35],
   ['packages/harness/test/cdp-bytes.test.ts', 30],
+  ['packages/harness/test/cdp-scroll.test.ts', 31],
+  ['packages/harness/test/cdp-capture-shadow.test.ts', 9],
 ])
 // The mean of the 68 files below the cutoff: 203 seconds in all, about 3 each.
 const DEFAULT_SECONDS = 3

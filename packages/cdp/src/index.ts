@@ -6,6 +6,7 @@ export {
   createByteFetcher,
   DEFAULT_EAGER_BUDGET_BYTES,
   DEFAULT_PARALLEL_READS,
+  FETCHER_KEY_PREFIX,
   VIA_LOAD,
 } from './bytes.ts'
 export {

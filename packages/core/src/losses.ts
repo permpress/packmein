@@ -45,6 +45,7 @@ export const LOSS_DROPS_CONTENT: Readonly<Record<LossCode, boolean>> = {
   // The file is written in standards mode, which the report notes.
   'quirks-mode-changed': false,
   // A shadow root that the walker found but could not read (a faked getter or a hook's bad answer), so what it shows is missing.
+  // The Chrome route also adds it, with a count of hosts, for closed roots that the protocol shows and the isolated world cannot read.
   'shadow-root-dropped': true,
   // The page replaced a DOM getter before the walker saved it, so the records may be wrong.
   'getters-replaced': true,

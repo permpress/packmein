@@ -10,7 +10,6 @@ Todos that can be claimed once everything in their `Depends on` is in `done/`. C
 | [B9k](B9k-iframe-presentation-attributes-are-policy.md) | Presentation attributes on an `iframe` are policy drops; a pack-level test that the file is `complete` (D95, D96) |
 | [B10d](B10d-chunked-transfer-from-the-page.md) | The page keeps the output and hands it out one chunk per evaluate (D55) |
 | [B10e](B10e-step-timeout-closes-the-browser.md) | Every Chrome test step runs under a limit, and a step that times out closes its browser (D104, D105) |
-| [B10g](B10g-sinkhole-unreadable-request-and-bad-settlems.md) | The sinkhole lists an unreadable request at once, `refusedConnections` races its wait against a lost page, and `settleMs` is range-checked (D139 to D141) |
 | [B13b](B13b-closed-root-fallback-order-and-this.md) | The closed-root fallback order tested on Node, the hook called with `this` undefined (D168) |
 | [C5d](C5d-frame-capture-follow-ups.md) | A failed target tree is an error, cheaper owner lookup, four Chrome tests that ran on fakes (D167, D172) |
 | [R4](R4-fix-two-flaky-tests.md) | Find the causes of two flaky tests and fix both without weakening them |
@@ -49,7 +48,5 @@ Todos that can be claimed once everything in their `Depends on` is in `done/`. C
 | [C14](C14-chrome-step-gate.md) | Chrome step gate: dated evidence, real pages (needs the owner's yes) |
 | [C2d](C2d-endpoint-requires-browser-path.md) | Chrome step: a supplied endpoint must use a `/devtools/browser/` path (D99) |
 | [C2c](C2c-node-launcher-follow-ups.md) | Launcher follow-ups: write backpressure and a piece cap, the next Chrome candidate, a deliberate close (D92). Sequenced after C14; ready to claim |
-| [C6c](C6c-wire-byte-fetcher-into-chrome-capture.md) | The Chrome capture uses the byte fetcher, so images and `srcset` are embedded (D173) |
-| [C5e](C5e-report-partial-for-unreadable-closed-roots.md) | A Chrome-route page with unreadable closed shadow roots reports `partial` with `shadow-root-dropped` (D174) |
 | [H3](H3-scorecard-and-hand-written-fixtures.md) | Score all hand-written fixtures on every measure, scroll the `lazy` reference, add `srcset/saved.html` and a manual scorecard script (D175) |
 | [B17a](B17a-address-cleaning-follow-ups.md) | Adds four token names, cleans nested addresses and stream-fault handles, and tests a base URL with credentials in Chrome (D176) |

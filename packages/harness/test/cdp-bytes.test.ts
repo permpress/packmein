@@ -72,7 +72,7 @@ async function withCapture(
   }
 }
 
-async function collect(items: AsyncIterable<CaptureItem>): Promise<CaptureItem[]> {
+async function collectRecords(items: AsyncIterable<CaptureItem>): Promise<CaptureItem[]> {
   const all: CaptureItem[] = []
   for await (const item of items) all.push(item)
   return all
@@ -80,7 +80,7 @@ async function collect(items: AsyncIterable<CaptureItem>): Promise<CaptureItem[]
 
 /** What the hook hands over for `url`: the header and the bytes of its chunks joined. */
 async function handedOver(fetcher: ByteFetcher, url: string) {
-  const items = await collect(fetcher.fetchResource({ url, frame: 0, kind: 'image' }))
+  const items = await collectRecords(fetcher.fetchResource({ url, frame: 0, kind: 'image' }))
   const [header, ...rest] = items
   assert.equal(header?.kind, 'resource', `${url}: the first item is the resource record`)
   const chunks = rest.flatMap((item) => (item.kind === 'chunk' ? [item] : []))
@@ -98,7 +98,7 @@ async function handedOver(fetcher: ByteFetcher, url: string) {
 
 /** The resource as a record without bytes, for the cases that are not served. */
 async function recordOf(fetcher: ByteFetcher, url: string) {
-  const items = await collect(fetcher.fetchResource({ url, frame: 0, kind: 'image' }))
+  const items = await collectRecords(fetcher.fetchResource({ url, frame: 0, kind: 'image' }))
   assert.equal(items.length, 1, `${url}: a record and no chunk`)
   return items[0] as Extract<CaptureItem, { kind: 'resource' }>
 }
