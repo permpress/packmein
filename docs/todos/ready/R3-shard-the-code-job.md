@@ -33,7 +33,7 @@ Read on 2026-12-06 with `gh run view <id> --json jobs` and `gh run view <id> --l
 | Item | Time |
 |---|---|
 | `code` job, four green runs (#47715653792, #47718973372, #47717830165, #47704834542) | 14.8, 15.1, 15.3 and 15.0 minutes |
-| `code` job, a failed run (#47719627225) | 17.8 minutes |
+| Whole run, a failed run (#47719627225) | 17.6 minutes |
 | `changes`, `docs`, `actions-lock`, `gate` | 2 to 9 seconds each |
 | Setup, install (cache hit), `make check-code` | about 15 seconds together |
 | Install Firefox and WebKit | 29 seconds in one run, 68 to 73 seconds in the other three |
@@ -74,7 +74,7 @@ Standard Linux runners are free and unmetered for a public repository, so the ex
 
 ## The load and flake angle
 
-Each shard has its own machine, so at most about a third of today's Chrome processes run together. [B10c](../done/B10c-snapshot-walk-test-never-settles.md) and [E14](../done/E14-sinkhole-handshake-race.md) trace slow settling and the handshake race to load, so sharding should cut load-sensitive failures. This is a prediction. The 6 recent `code` failures I saw cannot be attributed from run metadata alone, and the acceptance below counts them over a month.
+Each shard has its own machine, so at most about a third of today's Chrome processes run together. [B10c](../done/B10c-snapshot-walk-test-never-settles.md) and [E14](../done/E14-sinkhole-handshake-race.md) trace slow settling and the handshake race to load, so sharding should cut load-sensitive failures. This is a prediction. Four of the last 25 runs failed, and run metadata alone cannot attribute them to load, and the acceptance below counts them over a month.
 
 ## Scope
 
