@@ -14,8 +14,9 @@ import {
 } from '@packmein/core'
 import { CdpError, type CdpSession } from './client.ts'
 import { type CaptureTab, navigate } from './navigate.ts'
+import { type ScrollResult, scrollThrough } from './scroll.ts'
 import { chromeVerifier } from './verifier.ts'
-import { resolveTimeouts, type Timeouts } from './wait.ts'
+import { resolveTimeouts, type Timeouts, waitDeadline } from './wait.ts'
 import { printable, readJson } from './walk-read.ts'
 import {
   type CaptureNames,
@@ -31,6 +32,11 @@ export interface TopFrameOptions {
   timeouts?: Timeouts | undefined
   /** `performance.now()` at the start of the capture, as `navigate` takes it. */
   startedAt?: number | undefined
+  /**
+   * Scroll the page from top to bottom and back before the copy, so that lazy content loads
+   * (default `true`). It changes the page; `false` sends no input event.
+   */
+  scroll?: boolean | undefined
   /** The walk reads `limits.nodes` only; the text and attribute limits are the packer's. */
   limits?: CaptureOptions['limits'] | undefined
   signal?: AbortSignal | undefined
@@ -48,6 +54,8 @@ export interface TopFrameCapture {
   losses: Loss[]
   getters: GettersSource
   flags: ReportFlag[]
+  /** How the scroll ended; `undefined` when `scroll` was `false`. */
+  scrolled: ScrollResult | undefined
   /** Removes the early script. Safe to call again. */
   release(): Promise<void>
 }
@@ -283,7 +291,16 @@ export async function captureTopFrame(
   try {
     const startedAt = options.startedAt ?? performance.now()
     const navigation = await navigate(tab, url, { ...options, startedAt })
-    const deadlineAt = startedAt + resolveTimeouts(options.timeouts).totalMs
+    const { totalMs, scrollMs } = resolveTimeouts(options.timeouts)
+    const deadlineAt = startedAt + totalMs
+    const scrolled =
+      options.scroll === false
+        ? undefined
+        : await scrollThrough(tab, {
+            scrollMs,
+            deadlineAt: waitDeadline(startedAt, totalMs),
+            signal,
+          })
     const walk = await walkTopFrame(session, prepared, navigation, {
       ...options,
       deadlineAt,
@@ -295,6 +312,7 @@ export async function captureTopFrame(
       losses: [...navigation.losses, ...walk.losses],
       getters: walk.getters,
       flags: walk.flags,
+      scrolled,
       release: prepared.release,
     }
   } catch (error) {
