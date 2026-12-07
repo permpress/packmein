@@ -95,19 +95,44 @@ function uniqueHandle(requests: ResourceRequests, url: string): ResourceHandle {
 }
 
 /**
- * The handle for the image of `element`, listed once per address, named by the address as shown. An address too long to be a
- * record is listed as no address, which fails. If any element shows the address loaded, it is
- * fetched.
+ * The first address that a `srcset` lists, as written (not resolved). It names an image that did
+ * not load, so a report says which one failed. Read by index, as the page may have replaced the
+ * string methods.
  */
-export function claimImage(
+export function firstCandidate(srcset: string): string {
+  const isSpace = (character: string | undefined): boolean =>
+    character === ' ' ||
+    character === '\t' ||
+    character === '\n' ||
+    character === '\f' ||
+    character === '\r'
+  let start = 0
+  while (start < srcset.length && (isSpace(srcset[start]) || srcset[start] === ',')) start++
+  let end = start
+  while (end < srcset.length && !isSpace(srcset[end])) end++
+  while (end > start && srcset[end - 1] === ',') end--
+  // Built by index and concatenation, as a page may have replaced `String.prototype.slice`.
+  let candidate = ''
+  for (let at = start; at < end; at++) candidate += srcset[at]
+  return candidate
+}
+
+/** How an element's attributes name its image, beside what the page shows of it. */
+export interface ImageUse {
+  isInput: boolean
+  /** The `src` attribute is there and empty, so it names the page itself and no image. */
+  hasEmptySrc: boolean
+  /** The `srcset` of an `img`, when it has one. The browser's choice from it is `currentSrc`. */
+  srcset: string | undefined
+}
+
+function claimAddress(
   saved: SavedGetters,
   requests: ResourceRequests,
   frame: FrameId,
-  element: Element,
-  isInput: boolean,
+  found: { url: string; loaded: boolean },
   hasEmptySrc: boolean,
 ): ResourceHandle {
-  const found = imageAddressOf(saved, element, isInput)
   const url = found.url.length > RECORD_LIMITS.attributeLength ? '' : found.url
   // An empty `src` resolves to the page's own address, which is no image.
   const loaded = found.loaded && url !== '' && !hasEmptySrc
@@ -126,4 +151,46 @@ export function claimImage(
   requests.byAddress[url] = request
   saved.append(requests.list, request)
   return request.handle
+}
+
+/** The address a `srcset` falls back to when nothing loaded: its first candidate, or none. */
+function unloadedAddress(found: { url: string }, srcset: string | undefined): string {
+  if (found.url !== '' || srcset === undefined) return found.url
+  return firstCandidate(srcset)
+}
+
+/**
+ * The handle for the image of `element`, listed once per address, named by the address as shown. An address too long to be a
+ * record is listed as no address, which fails. If any element shows the address loaded, it is
+ * fetched.
+ */
+export function claimImage(
+  saved: SavedGetters,
+  requests: ResourceRequests,
+  frame: FrameId,
+  element: Element,
+  use: ImageUse,
+): ResourceHandle {
+  const shown = imageAddressOf(saved, element, use.isInput)
+  const found = { url: unloadedAddress(shown, use.srcset), loaded: shown.loaded }
+  // A `srcset` gives the browser an address even when `src` is empty.
+  const hasEmptySrc = use.hasEmptySrc && use.srcset === undefined
+  return claimAddress(saved, requests, frame, found, hasEmptySrc)
+}
+
+/**
+ * The handle for an `img` that has no `src` attribute but shows an image (a `picture` source or a
+ * `srcset` chose it), or `undefined` when it shows nothing and names no candidate.
+ */
+export function claimChosenImage(
+  saved: SavedGetters,
+  requests: ResourceRequests,
+  frame: FrameId,
+  element: Element,
+  srcset: string | undefined,
+): ResourceHandle | undefined {
+  const shown = imageAddressOf(saved, element, false)
+  if (!shown.loaded && srcset === undefined) return undefined
+  const found = { url: unloadedAddress(shown, srcset), loaded: shown.loaded }
+  return claimAddress(saved, requests, frame, found, false)
 }

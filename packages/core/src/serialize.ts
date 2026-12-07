@@ -366,7 +366,11 @@ function keptAttributes(
 ): [string, string][] {
   const kept: [string, string][] = []
   const keptNames = new Set<string>()
+  // `sizes` only tells a browser how to weigh the candidates of a `srcset`; alone it means nothing.
+  const dropsLoneSizes =
+    PICTURE_IMAGE_ELEMENTS.has(elementName) && !attributes.some(({ name }) => name === 'srcset')
   for (const attribute of attributes) {
+    if (dropsLoneSizes && attribute.name === 'sizes') continue
     // A parser keeps the first of two attributes with one name. Checked before the value is
     // judged, because judging a resource takes a token.
     if (keptNames.has(attribute.name)) {
@@ -380,6 +384,9 @@ function keptAttributes(
   }
   return kept
 }
+
+/** The elements whose `sizes` attribute belongs to a `srcset`. */
+const PICTURE_IMAGE_ELEMENTS: ReadonlySet<string> = new Set(['img', 'source'])
 
 /** `lossCode: undefined` drops the element without a loss. `lossName` is what the loss lists. */
 type ElementFate =
@@ -424,6 +431,10 @@ function writeChild(writer: Writer, child: SourceChild, parent: TreeElement): vo
   }
   if (TEXT_ONLY_ELEMENTS.has(parent.name)) {
     writer.log.note('invalid-nesting-dropped', child.op.name)
+    return
+  }
+  // The walk wrote the image the browser chose as the `img`'s `src`, so the sources lose nothing.
+  if (child.op.namespace === 'html' && child.op.name === 'source' && parent.name === 'picture') {
     return
   }
   const fate = judgeElement(child.op)

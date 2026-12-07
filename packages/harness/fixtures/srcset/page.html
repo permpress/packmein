@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Responsive images</title>
+  </head>
+  <body>
+    <p>Two images that the browser chose from lists.</p>
+    <img srcset="small.png 400w, large.png 800w" sizes="800px" width="40" height="40" alt="Chosen by width">
+    <picture>
+      <source media="(min-width: 1px)" type="image/png" srcset="wide.png">
+      <img src="narrow.png" width="60" height="20" alt="Chosen by picture">
+    </picture>
+  </body>
+</html>
