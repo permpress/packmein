@@ -14,9 +14,9 @@ const BASE_BODY =
   '<section id="deep"><div><div><div><div><span>deep</span></div></div></div></div></section>' +
   '<div id="shadow-open"></div><div id="shadow-closed-before"></div><div id="shadow-closed-after"></div>'
 
-/** The `shadow` operations that every page of `ATTACKS` holds when its roots are tracked. */
+/** One root per host of `BASE_BODY`: the open one and the two closed ones. */
 export const SHADOW_OPS_OF_BASE_BODY = 3
-/** The same pages read late: closed roots cannot be seen, so only the open root is. */
+/** The same pages read late: closed roots cannot be seen, so only the open root is (one of the three). */
 export const SHADOW_OPS_READ_LATE = 1
 
 // The open root and the first closed root exist before the page's own attack runs on
@@ -200,7 +200,8 @@ export const ATTACKS: Attack[] = [
     id: 'firstChild replaced, then Node.prototype frozen',
     head: `${fakeFirstChild}Object.freeze(Node.prototype);`,
   },
-  // The shadow tree: the attacks run on DOMContentLoaded, between the two closed roots.
+  // The shadow tree: the attacks run on DOMContentLoaded, between the two closed roots. The host and
+  // WeakMap attacks run after the install saved its copies, so nothing is suspect and `tracked` stays.
   {
     id: 'attachShadow replaced by a function that calls the wrapper',
     ready:

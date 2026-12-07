@@ -22,6 +22,7 @@ import {
   type RunResult,
   randomHookName,
   runExpression,
+  shadowOpsOf,
 } from './snapshot-helpers.ts'
 import { checkSavedFixture, useWalkSessions, walkerFor } from './snapshot-sessions.ts'
 import { openLimitedSession } from './step-limit.ts'
@@ -577,7 +578,7 @@ test(
       CLOSED_ROOT_WITH_LIGHT_CHILDREN,
       hookWalkExpression(HOOK, '{ closedShadowRoot: () => null }'),
     )
-    assert.equal(opsOf(result).filter((op) => op.op === 'shadow').length, 1)
+    assert.equal(shadowOpsOf(result), 1)
     assert.deepEqual(textsOf(result).slice(-3), ['closed text', 'one', 'two'])
     assert.equal(result.losses.length, 0)
     assert.equal(result.shadowRoots, 'tracked')
@@ -590,7 +591,7 @@ test('a host hook that answers undefined falls back to the tracker too', BROWSER
     CLOSED_ROOT_WITH_LIGHT_CHILDREN,
     hookWalkExpression(HOOK, '{ closedShadowRoot: () => undefined }'),
   )
-  assert.equal(opsOf(result).filter((op) => op.op === 'shadow').length, 1)
+  assert.equal(shadowOpsOf(result), 1)
   assert.ok(textsOf(result).includes('closed text'))
 })
 
@@ -613,7 +614,7 @@ test(
 )
 
 test(
-  'a root that the host gives is read once, although the tracker knows it too',
+  'the tracker adds no second root for an element that the host already answered',
   BROWSER_TEST,
   async () => {
     // Two roots cannot share a host, so "the host's root wins over a different one" cannot be built:
@@ -626,7 +627,7 @@ test(
        mine.innerHTML = '<p>closed text</p>'`,
       hookWalkExpression(HOOK, "{ closedShadowRoot: (host) => (host.id === 'a' ? mine : null) }"),
     )
-    assert.equal(opsOf(result).filter((op) => op.op === 'shadow').length, 1)
+    assert.equal(shadowOpsOf(result), 1)
     assert.deepEqual(textsOf(result).slice(-3), ['closed text', 'one', 'two'])
     assert.equal(result.losses.length, 0)
   },

@@ -10,12 +10,12 @@ import {
   hookWalkExpression,
   inPool,
   installScript,
-  opsOf,
   type RunResult,
   randomHookName,
   runExpression,
   type ServedPages,
   servePages,
+  shadowOpsOf,
   treeOfRecords,
   walkExpression,
 } from './snapshot-helpers.ts'
@@ -77,9 +77,6 @@ async function read(
     await session.close()
   }
 }
-
-const shadowOpsOf = (walked: WalkResult): number =>
-  opsOf(walked).filter((op) => op.op === 'shadow').length
 
 const named = (index: number) => `"${ATTACKS[index]?.id}"`
 const everyAttack = ATTACKS.map((_, index) => index)

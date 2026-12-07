@@ -639,8 +639,9 @@ function appendAll<Item>(saved: SavedGetters, target: Item[], items: readonly It
 /**
  * The host's hook if the options carry one, else the early hook's. The hook is read as an own data
  * property, so that a function a page put on `Object.prototype` is never taken for the host's.
- * With both, the host answers first and the early hook only for a host that the host's hook gave
- * `null` or `undefined`: a throw or a refused answer is the host's and never falls back.
+ * With both, the host's hook answers first. The early hook is asked only for an element that the
+ * host's hook answered `null` or `undefined` for: a throw or a refused answer is the host's and
+ * never falls back.
  */
 function closedRootsFor(
   saved: SavedGetters,
@@ -650,16 +651,18 @@ function closedRootsFor(
   const hook = saved.ownValue(options, 'closedShadowRoot')
   const tracker = installed.closedRoots
   if (typeof hook !== 'function') return tracker
-  const lookup: ClosedShadowRootOf = (host) => {
+  const lookup: ClosedShadowRootOf = (element) => {
     const answer = saved.call<ShadowRoot | null | undefined>(hook as ClosedShadowRootOf, options, [
-      host,
+      element,
     ])
-    const hostKnowsNothing = answer === null || answer === undefined
-    if (!hostKnowsNothing || tracker === undefined) return answer ?? null
-    return saved.call<ShadowRoot | null>(tracker.lookup, tracker, [host])
+    const hostAnswered = answer !== null && answer !== undefined
+    if (hostAnswered) return answer
+    if (tracker === undefined) return null
+    return saved.call<ShadowRoot | null>(tracker.lookup, tracker, [element])
   }
-  // A wrapper that the page replaced may have missed a root, host's hook or not; without one, the
-  // host's hook is all there is and counts as tracking.
+  // `isIntact` is the tracker's: if the page replaced its `attachShadow` wrapper, a root may have
+  // been missed even though the host's hook is there. With no tracker there is no wrapper to lose,
+  // so the host's hook alone counts as tracking.
   return { lookup, isIntact: tracker?.isIntact ?? (() => true), coversFrames: true }
 }
 

@@ -23,8 +23,10 @@ export interface Installed {
   readonly getters: GettersSource
   readonly flags: readonly ReportFlag[]
   /**
-   * Whether a getter did not look native when it was saved. The getters that vouch for a closed
-   * root (`ShadowRoot.host`, `shadowRoot`) may then be fakes, so the walk reports `open-only`.
+   * Whether a getter failed the native-code or name test when it was saved. The getters that vouch
+   * for a closed root (`ShadowRoot.host`, `shadowRoot`) may then be fakes, so the walk reports
+   * `open-only`. The late frame comparison does not count: it runs after the read, and the field
+   * must not change once the tree is read.
    */
   readonly getterSuspects: boolean
   /**
