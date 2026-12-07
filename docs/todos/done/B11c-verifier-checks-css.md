@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | ID | `B11c` |
-| Status | `ongoing` |
+| Status | `done` |
 | Plan | [packmein v1](../../plans/packmein-v1.md), sections 5.2, 5.7 and 9.2 (row 11 onward); decisions D24 and D28 |
 | Depends on | B9d, B9e |
 | ADRs | None |
@@ -44,12 +44,12 @@ Style text passes only if, after decoding escapes and reading by token: it holds
 
 ## Steps
 
-- [ ] Write `css-check.ts` on its own tokenizer, so a bug in B11a cannot hide here.
-- [ ] Change `match.ts`: a `style` element or attribute is a violation only if `cssViolation` says so; name the violation (`css-violation` plus the path).
-- [ ] Leave the B9e style rows alone: the serializer still writes no CSS here, and [B11b](B11b-serializer-writes-stylesheets.md) and [B11e](B11e-inline-style-attributes.md) change them. Add the new cases next to them.
-- [ ] Test that the neutral value of B11a (`url("data:image/png;base64,iVBORw0KGgo=")`) is accepted.
-- [ ] Add E8's 14 CSS cases and 200 seeded mutations of an accepted sheet as hand-built trees.
-- [ ] Run each accepted tree through Chrome in `verify-browser.test.ts` and prove no request goes out (sealed, sinkholed session).
+- [x] Write `css-check.ts` on its own tokenizer, so a bug in B11a cannot hide here.
+- [x] Change `match.ts`: a `style` element or attribute is a violation only if `cssViolation` says so; name the violation (`css-violation` plus the path).
+- [x] Leave the B9e style rows alone: the serializer still writes no CSS here, and [B11b](B11b-serializer-writes-stylesheets.md) and [B11e](B11e-inline-style-attributes.md) change them. Add the new cases next to them.
+- [x] Test that the neutral value of B11a (`url("data:image/png;base64,iVBORw0KGgo=")`) is accepted.
+- [x] Add E8's 14 CSS cases and 200 seeded mutations of an accepted sheet as hand-built trees.
+- [x] Run each accepted tree through Chrome in `verify-browser.test.ts` and prove no request goes out (sealed, sinkholed session).
 
 ## Edge cases (must be covered)
 
@@ -92,10 +92,40 @@ Plan sections 5.2 and 5.7: add a dated note after the sentence that says any `st
 
 ## Definition of done
 
-- [ ] Claimed: first commit moved this file `ready/` -> `ongoing/`
-- [ ] Follows the applicable guidelines
-- [ ] Both `/code-review` rounds run per `AGENTS.md`; findings and fixes in commit messages
-- [ ] `/write-readable-code` run if code changed; findings fixed or explained, listed in commit messages
-- [ ] Prose drafted with `/writing` and reviewed with `/writing-review`
-- [ ] `make check` and `make test` green
-- [ ] Moved `ongoing/` -> `done/` in the last work commit; plan updated; Implementation Record added
+- [x] Claimed: first commit moved this file `ready/` -> `ongoing/`
+- [x] Follows the applicable guidelines
+- [x] Both `/code-review` rounds run per `AGENTS.md`; findings and fixes in commit messages
+- [x] `/write-readable-code` run if code changed; findings fixed or explained, listed in commit messages
+- [x] Prose drafted with `/writing` and reviewed with `/writing-review`
+- [x] `make check` and `make test` green
+- [x] Moved `ongoing/` -> `done/` in the last work commit; plan updated; Implementation Record added
+
+## Implementation Record (2026-12-06)
+
+### What was built
+
+- `packages/core/src/css-check.ts`: `cssViolation(text)`, an allowlist on its own small reader. It imports nothing from `css.ts`; the only shared name is `RECORD_LIMITS.textLength`. It reads comments, strings, at-rule names, hashes, numbers with units, names and functions, decodes escapes first, and refuses what it cannot read to the end. Details are in the header of the file and in `packages/core/README.md`.
+- `packages/core/src/match.ts`: `style` left the banned elements. A `style` element must hold text only, and the joined text must pass `cssViolation`. A `style` attribute value must pass too. A failure is a `violation` whose detail starts with `css-violation in style element:` or `css-violation in style attribute:`, with the path of the element.
+- Tests: `css-check.test.ts` (23 accepted rows, 51 refused rows, 200 seeded mutations in two properties), `match-css.test.ts` (the 14 CSS cases, frames, shadow templates, select, svg, mismatches) and `packages/harness/test/verify-css-browser.test.ts` (Chrome parses six accepted pages as meant, the saved file opens offline with no finding, and five refused pages are refused as Chrome reads them). Planted fault: the `@import` rows fail when the at-rule check is removed.
+- The injected bundle was regenerated in its own commits, because core is part of it.
+
+### Deviations and decisions of mine
+
+- The 14 E8 cases were a spike script that is not in the repository. I rebuilt 14 cases from the description in `skeleton-verification.md` (three quote forms in `@font-face` and `background`, `image-set`, a token in a comment, a token moved into the address, an `@import` string, a relative url, a `text/css` import, and the neutral value). They are my reading of that page.
+- The todo's hostile-case rows in `hostile-cases-style.ts` are unchanged. They run through `pack`, which still drops all CSS, so they cannot exercise this check until B11b. The Chrome file above covers the check instead.
+- A `url()` passes as a fragment in any spelling (`url(#a)`, `url("#a")`, `url('#a')`, spaces inside), as B11f needs. A fragment inside `@font-face` is refused, because a font loads bytes (B11f neutralizes it too).
+- Beyond the todo's list the check refuses `image()`, a literal NUL, a function name with a non-ASCII character, and any fragment `url()` in a font face. A parser may split a name at a non-ASCII character, or end a `u+` range after six digits, so those names are refused or read both ways.
+- `style` elements directly inside `select`, `optgroup` or `option` are refused, as are `xmp`, `noembed`, `noframes`, `iframe`, `textarea`, `title` and `plaintext` there. Chrome's newer select parser keeps those as text where Firefox and WebKit read a real `style`.
+- The detail text is `css-violation ...` and the failure `reason` stays `violation`; no new failure name was added to the public `VerifyFailure` type.
+
+### Reviews
+
+- First Opus review (security of the allowlist): five findings, all fixed with tests (fragment `url()` in `@font-face`; raw-text elements in `select`; NUL before `#`; non-ASCII function names; a `u+` token before `url(`).
+- Second, independent Opus review: see the pull request.
+- Readability review by a fresh reader: ten findings, fixed in their own commit (names, comments, one message builder).
+
+### Still open
+
+- The check accepts a fragment `url()` in image slots such as `background`, as B11f keeps it. A browser may fetch the document itself there; the scaffold's policy (`img-src data:`) is the second line. Owner question in the pull request.
+- Chrome tests were run alone, one file at a time, because of the machine load. GitHub's `code` job runs `make ci` with Bun. Two Bun tests in `pack-limits.test.ts` timed out under local load before this change was in play (D143).
+- No changeset (D23).
