@@ -29,6 +29,9 @@ export interface ResolvedStylesheets {
   losses: Loss[]
 }
 
+/** Names the `url()` of a reference, or leaves it out; `unloaded` counts those left out because the page never loaded them. */
+type HandleFor = ((reference: CssReference) => string | undefined) & { unloaded: number }
+
 /** Whether the walk left this record for the next step: its text in one piece, and an address to resolve against. */
 function isUnresolved(record: CaptureRecord): record is StylesheetRecord & { base: string } {
   return (
@@ -42,7 +45,7 @@ function isUnresolved(record: CaptureRecord): record is StylesheetRecord & { bas
 /** The options of one rewrite, with every key its own: a key a page put on Object.prototype is never read. */
 function rewriteOptions(
   baseUrl: string | undefined,
-  handleFor: (reference: CssReference) => string | undefined,
+  handleFor: HandleFor,
   isDeclarationList: boolean,
 ): Parameters<typeof rewriteCss>[1] {
   return { baseUrl, handleFor, isDeclarationList } as Parameters<typeof rewriteCss>[1]
@@ -71,7 +74,7 @@ function resolvedCopy(
  */
 function resolvedRecord(
   record: StylesheetRecord & { base: string },
-  handleFor: (reference: CssReference) => string | undefined,
+  handleFor: HandleFor,
   notes: Loss[],
   tools: ListTools,
 ): StylesheetRecord {
@@ -79,6 +82,7 @@ function resolvedRecord(
   // A base that is not http or https (`about:blank`, `data:`) resolves nothing: references are neutralized.
   const baseUrl = isHttp(record.base) ? record.base : undefined
   let rewritten: ReturnType<typeof rewriteCss>
+  handleFor.unloaded = 0
   try {
     rewritten = rewriteCss(text, rewriteOptions(baseUrl, handleFor, false))
   } catch (error) {
@@ -86,7 +90,7 @@ function resolvedRecord(
     tools.append(notes, { code: 'style-dropped', detail: 'sheet too long once rewritten' })
     return resolvedCopy(record, [], tools)
   }
-  noteNeutralized(rewritten.neutralized, notes, tools, 'stylesheet url()')
+  noteNeutralized(rewritten.neutralized, notes, tools, 'stylesheet url()', handleFor.unloaded)
   return resolvedCopy(record, rewritten.segments, tools)
 }
 
@@ -94,12 +98,13 @@ function resolvedRecord(
 function resolvedStyleText(
   text: string,
   base: string,
-  handleFor: (reference: CssReference) => string | undefined,
+  handleFor: HandleFor,
   notes: Loss[],
   tools: ListTools,
 ): { css: CssSegment[] } | undefined {
   const baseUrl = isHttp(base) ? base : undefined
   let rewritten: ReturnType<typeof rewriteCss>
+  handleFor.unloaded = 0
   try {
     rewritten = rewriteCss(text, rewriteOptions(baseUrl, handleFor, true))
   } catch (error) {
@@ -112,7 +117,7 @@ function resolvedStyleText(
     if (typeof rewritten.segments[at] !== 'string') hasHandle = true
   }
   if (!hasHandle) return undefined
-  noteNeutralized(rewritten.neutralized, notes, tools, 'style attribute url()')
+  noteNeutralized(rewritten.neutralized, notes, tools, 'style attribute url()', handleFor.unloaded)
   return { css: rewritten.segments }
 }
 
@@ -123,6 +128,11 @@ function styleAttribute(tools: ListTools, css: { css: CssSegment[] }): Attribute
   attribute.namespace = undefined
   attribute.value = css
   return attribute as unknown as Attribute
+}
+
+/** Whether a request for `address` is already listed. */
+function isKnown(requests: ResourceRequests, address: string): boolean {
+  return requests.byAddress[address] !== undefined
 }
 
 /** Whether `address` starts with `prefix`, in any case; read by index as the page may have replaced the string methods. */
@@ -170,23 +180,33 @@ function noteNeutralized(
   notes: Loss[],
   tools: ListTools,
   detail: string,
+  unloaded: number,
 ): void {
+  // The references that were left out for want of a load are told apart from the neutralized ones: the page never showed them.
+  let unloadedLeft = unloaded
   for (let at = 0; at < parts.length; at++) {
     const part = parts[at] as (typeof parts)[number]
-    tools.append(
-      notes,
-      part.what === 'reference'
-        ? { code: 'reference-dropped', detail }
-        : { code: 'style-dropped', detail: part.name },
-    )
+    if (part.what === 'reference' && unloadedLeft > 0) {
+      unloadedLeft -= 1
+      tools.append(notes, { code: 'style-dropped', detail: UNLOADED_DETAIL })
+    } else {
+      tools.append(
+        notes,
+        part.what === 'reference'
+          ? { code: 'reference-dropped', detail }
+          : { code: 'style-dropped', detail: part.name },
+      )
+    }
   }
 }
+
+const UNLOADED_DETAIL = 'url() of an address that the page never loaded'
 
 /** The ops of one `nodes` record, with each `style` attribute that names a fetchable address turned into CSS with handles. */
 function resolvedNodes(
   record: NodesRecord,
   base: string,
-  handleFor: (reference: CssReference) => string | undefined,
+  handleFor: HandleFor,
   notes: Loss[],
   tools: ListTools,
 ): NodesRecord {
@@ -204,7 +224,7 @@ function resolvedNodes(
 function resolvedElement(
   op: ElementOp,
   base: string,
-  handleFor: (reference: CssReference) => string | undefined,
+  handleFor: HandleFor,
   notes: Loss[],
   tools: ListTools,
 ): ElementOp {
@@ -231,22 +251,36 @@ function resolvedElement(
  * Turns the text of each stylesheet record that the walk produced into segments. A `url()` whose
  * address a fetch can read becomes a handle, named from the absolute address and listed with the
  * other resources; the host's `fetchResource` then supplies the bytes. Run after the synchronous
- * copy, by the route that packs: `snapshot` in a page, the driver for Chrome.
+ * copy, by the route that packs: `snapshot` in a page, the driver for Chrome. `wasLoaded` says
+ * whether the page asked for an address: the Chrome driver has the answer, a page has none. An
+ * address that no image named and the page never loaded is left out and noted as `style-dropped`.
  */
 export function resolveStylesheets(
   tools: ListTools,
   records: readonly CaptureRecord[],
   resourceRequests: readonly PageResourceRequest[],
+  wasLoaded?: (address: string) => boolean,
 ): ResolvedStylesheets {
   const requests: ResourceRequests = requestsFrom(tools, resourceRequests)
   const notes: Loss[] = []
   const resolved: CaptureRecord[] = []
   // What relative references in a frame's `style` attributes resolve against; its record comes first.
   const baseOfFrame = tools.plain() as unknown as Record<FrameId, string | undefined>
-  const handlesFor =
-    (frame: FrameId) =>
-    ({ address, context }: CssReference): string | undefined =>
-      isFetchable(address) ? claimCssResource(tools, requests, frame, address, context) : undefined
+  const handlesFor = (frame: FrameId): HandleFor => {
+    const handleFor = ({ address, context }: CssReference): string | undefined => {
+      if (!isFetchable(address)) return undefined
+      // An address that no image named and the page never asked for has no bytes: it is left out, not failed.
+      if (wasLoaded !== undefined && !isKnown(requests, address) && !wasLoaded(address)) {
+        if (!startsWith(address, 'data:')) {
+          handleFor.unloaded += 1
+          return undefined
+        }
+      }
+      return claimCssResource(tools, requests, frame, address, context)
+    }
+    handleFor.unloaded = 0
+    return handleFor
+  }
   for (let at = 0; at < records.length; at++) {
     const record = records[at] as CaptureRecord
     if (record.kind === 'frame') baseOfFrame[record.frame] = record.base ?? record.url

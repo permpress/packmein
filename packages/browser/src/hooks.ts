@@ -7,7 +7,13 @@ export type ElementToImage = (
   element: Element,
 ) => Promise<{ mediaType: string; chunks: AsyncIterable<Uint8Array> } | undefined>
 
-/** The hooks of plan section 5.1 that need a DOM type; the other two are in core. */
+/**
+ * The hooks of plan section 5.1 that need a DOM type; the other two are in core.
+ *
+ * A `captureFrame` hook that answers with the records of the walker must first pass them through
+ * `resolveStylesheets`, with its own resource requests. The records carry each sheet's text and
+ * `base` but no handles, and the serializer neutralizes every `url()` of a sheet that has none.
+ */
 export interface SnapshotHooks extends CaptureHooks {
   closedShadowRoot?: ClosedShadowRootOf
   elementImage?: ElementToImage

@@ -181,6 +181,11 @@ export class ByteFetcher {
     )
   }
 
+  /** Whether the page asked for `url` while it loaded; an address it never asked for has no bytes to give. */
+  wasRequested(url: string): boolean {
+    return findRequests(this.#table, url).length > 0
+  }
+
   /** What the load-time read made of one request of the table. */
   async outcomeOfRecord(record: RequestRecord): Promise<ByteOutcome> {
     this.#refuseAfterStop()

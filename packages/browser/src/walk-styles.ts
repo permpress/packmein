@@ -229,6 +229,13 @@ function conditionsOf(context: Context, rule: CSSRule): string[] {
   return found
 }
 
+/** Whether a rule's text is an `@layer` statement, such as `@layer base, theme;`, and not a block. */
+function isLayerStatement(cssText: string): boolean {
+  if (!matchesLowerCase(cssText, 0, '@layer')) return false
+  for (let at = 0; at < cssText.length; at++) if (cssText[at] === '{') return false
+  return true
+}
+
 /** An `@import` whose sheet loaded, with what the import says about it. */
 interface Import {
   sheet: CSSStyleSheet
@@ -240,12 +247,13 @@ interface Import {
 function splitRules(
   context: Context,
   rules: CSSRuleList,
-): { head: string; text: string; imports: Import[] } {
+): { head: string; order: string; text: string; imports: Import[] } {
   const { reading, tools } = context
   const { call, append } = reading.saved
   const length = call(tools.ruleListLength, rules)
   const imports: Import[] = []
   let head = ''
+  let order = ''
   let text = ''
   for (let at = 0; at < length; at++) {
     const rule = call(tools.ruleListItem, rules, [at])
@@ -253,9 +261,12 @@ function splitRules(
     const type = call(tools.ruleType, rule)
     if (type !== IMPORT_RULE) {
       // A namespace rule is valid only at the top of a sheet, so it stays outside the wrappers.
-      if (type === NAMESPACE_RULE) head += `${call(tools.ruleCssText, rule)}\n`
-      else text += `${call(tools.ruleCssText, rule)}\n`
-      if (head.length + text.length > RECORD_LIMITS.textLength) {
+      const cssText = call(tools.ruleCssText, rule)
+      if (type === NAMESPACE_RULE) head += `${cssText}\n`
+      // A layer order statement that comes before every import fixes the order of the layers that the imports fill.
+      else if (imports.length === 0 && isLayerStatement(cssText)) order += `${cssText}\n`
+      else text += `${cssText}\n`
+      if (head.length + order.length + text.length > RECORD_LIMITS.textLength) {
         reading.refuseOver(
           `a stylesheet holds more than textLength (${RECORD_LIMITS.textLength}) code units of rules`,
           `a stylesheet of over textLength (${RECORD_LIMITS.textLength}) code units`,
@@ -272,7 +283,7 @@ function splitRules(
       wrappers: conditionsOf(context, rule),
     })
   }
-  return { head, text, imports }
+  return { head, order, text, imports }
 }
 
 /**
@@ -293,10 +304,12 @@ function readSheet(
   const rules = readRules(context, sheet)
   if (rules === undefined) return
   reading.countSheet()
-  const { head, text, imports } = splitRules(context, rules)
+  const { head, order, text, imports } = splitRules(context, rules)
   // What this sheet's own media means for the sheets it imports.
   const wrappersForImports =
     media === undefined ? inherited : concatenated(context, inherited, [`@media ${media}`])
+  // The layer order comes before the records of the imports, as it does in the sheet.
+  if (order !== '') appendRecord(context, place, base, media, wrapped(order, inherited))
   const tooDeep = depth + 1 > MAX_IMPORT_DEPTH
   if (tooDeep && imports.length > 0) {
     append(reading.losses, {
@@ -313,10 +326,20 @@ function readSheet(
   }
   // An import that failed to load still has a sheet, with no rules; it adds nothing to write.
   if (depth > 0 && head === '' && text === '') return
-  // The wrappers of the imports above add to the text, so the size is checked on what is written.
-  const segment = head + wrapped(text, inherited)
+  appendRecord(context, place, base, media, head + wrapped(text, inherited))
+}
+
+/** Writes one record, unless its text is too long once the wrappers of the imports above are in it. */
+function appendRecord(
+  context: Context,
+  place: Place,
+  base: string,
+  media: string | undefined,
+  segment: string,
+): void {
+  const { reading } = context
   if (segment.length > RECORD_LIMITS.textLength) {
-    append(reading.losses, {
+    reading.saved.append(reading.losses, {
       code: 'style-dropped',
       detail: 'sheet too long once wrapped in its imports',
     })
@@ -332,7 +355,7 @@ function readSheet(
   record.segments = [segment]
   if (place.owner !== undefined) record.owner = place.owner
   if (media !== undefined) record.media = media
-  append(reading.sheets, record)
+  reading.saved.append(reading.sheets, record)
 }
 
 /** A sheet that the page applies: not disabled, as a script or the user may have switched it off. */
