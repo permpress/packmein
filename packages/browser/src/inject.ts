@@ -13,8 +13,11 @@ declare const PACKMEIN_HOOK: string | undefined
 const CHUNK_RAW_BYTES = 3 * 2_796_202
 
 export interface Injected {
-  /** One synchronous copy; `optionsJson` holds `{ limits: { nodes, frameDepth } }` at most. */
-  walk(optionsJson: string): WalkResult
+  /**
+   * One synchronous copy; `optionsJson` holds `{ limits: { nodes, frameDepth } }` at most. A host
+   * that evaluates the script in the page may pass `iframe` elements to place (`WalkResult.ownerPlaces`).
+   */
+  walk(optionsJson: string, owners?: readonly Element[]): WalkResult
   /**
    * The whole capture; the output comes as base64 text of at most 8 MiB of raw bytes each. A host
    * that evaluates the script in the page may pass hooks, which are functions and so cannot travel
@@ -68,7 +71,13 @@ async function base64Of(bytes: Uint8Array): Promise<string[]> {
 }
 
 export const injected: Injected = {
-  walk: (optionsJson) => walk(document, installedFor(), optionsOf(optionsJson)),
+  walk: (optionsJson, owners) =>
+    walk(
+      document,
+      installedFor(),
+      // A literal for the same reason as everywhere: the options come from JSON, the owners from the host.
+      owners === undefined ? optionsOf(optionsJson) : { ...optionsOf(optionsJson), owners },
+    ),
   async run(optionsJson, hooks) {
     const { bytes, report } = await snapshotWith(
       document,
