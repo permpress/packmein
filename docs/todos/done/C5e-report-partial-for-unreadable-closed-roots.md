@@ -138,4 +138,8 @@ make test
 - The count also includes frames that were never shown (prerender), frames past `frameDepth` that share a process, and roots that the page made after the walk. Left as is, to be decided with C5c.
 - Frames that could not be read (`frame-unreadable`) are counted too if their process holds a closed root. The loss then repeats what the other loss says.
 - Tested with scripted sessions: a failing frame target, a failing page, `DOM.disable` after each count, and an abort. Not tested in Chrome: a frame that hangs or crashes while the count runs, and a page whose answer is very large or 100,000 levels deep.
-- `make ci` result: see the PR.
+- Open item (owner, 2026-12-07): the count runs on every Chrome capture, and a page whose protocol document passes 96 MiB closes the client. The owner accepted this for now.
+- Open item (owner): prerender targets, same-process frames beyond `frameDepth` and roots made after the walk are counted. Left for C5c.
+- Open item (owner): a hung or crashing frame during the count, and a page 100,000 levels deep, are not tested in Chrome. The owner called that acceptable.
+- Shards: the new files changed how the Node shards split, and node shard 1 failed in CI on `cost.test.ts` ("no memory was read") three times and once on `open-live.test.ts`. Both pass alone. `SLOW_TESTS` now lists `cdp-scroll.test.ts` (31 s) and `cdp-capture-shadow.test.ts` (9 s), measured alone, which moves `cost.test.ts` to another shard.
+- `make ci` result: the checks of the PR on GitHub (see it).
