@@ -76,6 +76,13 @@ interface ReadSummary {
   problems: string[]
 }
 
+/**
+ * How long a read of the process list may go on after the run has ended. A read is never cut short
+ * while the run lasts: a loaded machine can be slow to start `ps`, and a read that is thrown away
+ * leaves a short run with no sample at all.
+ */
+const GIVE_UP_MS = 30_000
+
 /** How often the memory of the browser is sampled, in milliseconds. */
 const SAMPLE_EVERY_MS = 50
 
@@ -83,16 +90,22 @@ const SAMPLE_EVERY_MS = 50
 async function residentKilobytes(
   marker: string,
   ps: string,
+  giveUp: AbortSignal,
 ): Promise<{ kilobytes: number } | { problem: string }> {
   let stdout: string
   try {
     ;({ stdout } = await run(ps, ['-axo', 'rss=,command='], {
       maxBuffer: 64 * 1024 * 1024,
-      timeout: 2000,
+      signal: giveUp,
     }))
   } catch (error) {
-    const { killed, code } = error as { killed?: boolean; code?: unknown }
-    return { problem: killed ? 'ps did not answer in 2000 ms' : `ps failed (${String(code)})` }
+    const { name, code } = error as { name?: string; code?: unknown }
+    return {
+      problem:
+        name === 'AbortError'
+          ? `ps gave no answer ${GIVE_UP_MS} ms after the run`
+          : `ps failed (${String(code)})`,
+    }
   }
   const lines = stdout.split('\n')
   const sizes = lines
@@ -117,11 +130,12 @@ export async function measured<T>(
 ): Promise<Measured<T>> {
   let peak: number | undefined
   let sampling = true
+  const giveUp = new AbortController()
   const reads: ReadSummary = { tried: 0, problems: [] }
   const problemCounts = new Map<string, number>()
   const sampler = (async () => {
     while (sampling) {
-      const now = await residentKilobytes(marker, ps)
+      const now = await residentKilobytes(marker, ps, giveUp.signal)
       reads.tried += 1
       if ('kilobytes' in now) peak = Math.max(peak ?? 0, now.kilobytes)
       else problemCounts.set(now.problem, (problemCounts.get(now.problem) ?? 0) + 1)
@@ -129,17 +143,23 @@ export async function measured<T>(
     }
   })()
   const started = performance.now()
+  let result: T
+  let milliseconds: number
   try {
-    const result = await work()
-    return {
-      result,
-      milliseconds: performance.now() - started,
-      peakMemoryBytes: peak === undefined ? undefined : peak * 1024,
-      reads,
-    }
+    result = await work()
+    milliseconds = performance.now() - started
   } finally {
     sampling = false
+    const giveUpTimer = setTimeout(() => giveUp.abort(), GIVE_UP_MS)
+    // A read that began during the run is waited for: it may be the only one that saw the browser.
     await sampler
-    reads.problems = [...problemCounts].map(([problem, count]) => `${problem}: ${count}`)
+    clearTimeout(giveUpTimer)
+  }
+  reads.problems = [...problemCounts].map(([problem, count]) => `${problem}: ${count}`)
+  return {
+    result,
+    milliseconds,
+    peakMemoryBytes: peak === undefined ? undefined : peak * 1024,
+    reads,
   }
 }

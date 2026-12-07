@@ -24,6 +24,7 @@ import {
   scanFile,
   shortAddress,
 } from './scan.ts'
+import { serviceWorkersAreSettled } from './service-workers.ts'
 import { startSinkhole } from './sinkhole.ts'
 
 // A first start of Chrome on a busy machine has taken 17 seconds.
@@ -494,7 +495,11 @@ export async function watchPage(
   )
   if (errorText) throw new Error(`could not open ${url}: ${errorText}`)
   await unlessAborted(watchingFailed, loaded.promise)
-  await fallQuiet(() => events.length + countConnections(), watchingFailed)
+  await fallQuiet(
+    () => events.length + countConnections(),
+    watchingFailed,
+    () => serviceWorkersAreSettled(events),
+  )
   await unlessAborted(watchingFailed, followed.settled())
   const attached = followed.attachedCount()
   const tree = await captureFrameTree(sessionId, followed, events, sendToPage)

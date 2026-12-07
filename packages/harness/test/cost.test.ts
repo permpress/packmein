@@ -1,6 +1,6 @@
 // Tests of the size, time and memory that a saved file costs.
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -83,6 +83,31 @@ test('memory that cannot be read is missing and not zero', async () => {
   assert.equal(run.result, 7)
   assert.equal(run.peakMemoryBytes, undefined)
   assert.ok(run.milliseconds >= 0)
+})
+
+test('a read of the process list that answers after the run has ended still counts', async () => {
+  const folder = await mkdtemp(join(tmpdir(), 'packmein-slow-ps-'))
+  try {
+    // A `ps` that takes 2.5 s, as one does on a loaded machine, and lists one process of 1234 KB.
+    const slowPs = join(folder, 'slow-ps')
+    await writeFile(
+      slowPs,
+      '#!/bin/sh\nsleep 2.5\necho "1234 chrome --user-data-dir=marker-of-this-run"\n',
+    )
+    await chmod(slowPs, 0o755)
+    const run = await measured('marker-of-this-run', async () => 7, slowPs)
+    assert.equal(run.peakMemoryBytes, 1234 * 1024)
+    assert.equal(run.reads.problems.length, 0)
+  } finally {
+    await rm(folder, { recursive: true, force: true })
+  }
+})
+
+test('memory that no read could find says why', async () => {
+  const run = await measured('no-process-has-this', async () => 7, 'no-such-ps-command')
+  assert.equal(run.peakMemoryBytes, undefined)
+  assert.ok(run.reads.tried > 0)
+  assert.match(run.reads.problems.join(), /ps failed \(ENOENT\)/)
 })
 
 test('time and peak memory of opening each fixture are recorded', BROWSER_TEST, async (t) => {
