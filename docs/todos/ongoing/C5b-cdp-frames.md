@@ -7,11 +7,11 @@
 | Field | Value |
 |---|---|
 | ID | `C5b` |
-| Status | `ready` |
+| Status | `ongoing` |
 | Plan | [packmein v1](../../plans/packmein-v1.md), sections 5.1, 7.1 and 9.4 (row C5b) |
 | Depends on | C5a, C1b, B14, B14a |
 | ADRs | None |
-| Branch | `feat/c5b-cdp-frames` |
+| Branch | `feat/c5b-frames` |
 | PR title | `feat(cdp): capture child frames, cross-origin ones included` |
 | Size | M (planned 340 lines with tests, 40 of them for `waitingForDebugger`; closed shadow roots are C5c) |
 | PR | — |
