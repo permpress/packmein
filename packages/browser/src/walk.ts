@@ -5,6 +5,7 @@ import {
   DEFAULT_FRAME_DEPTH,
   type ElementOp,
   type FrameId,
+  type FrameIdentity,
   type FrameRecord,
   type GettersSource,
   type Loss,
@@ -13,6 +14,7 @@ import {
   PackmeinError,
   RECORD_LIMITS,
   type ReportFlag,
+  type ResourceHandle,
   type ShadowOp,
   type ShadowRootsSource,
   type TextOp,
@@ -21,6 +23,16 @@ import type { ClosedRoots } from './closed-roots.ts'
 import type { SavedGetters } from './getters.ts'
 import type { ClosedShadowRootOf } from './hooks.ts'
 import type { Installed } from './install.ts'
+import {
+  claimChosenImage,
+  claimImage,
+  createResourceRequests,
+  firstCandidate,
+  type ImageUse,
+  isImageType,
+  type PageResourceRequest,
+  type ResourceRequests,
+} from './resource-requests.ts'
 
 export interface WalkOptions {
   limits?: Pick<NonNullable<CaptureOptions['limits']>, 'nodes' | 'frameDepth'>
@@ -31,6 +43,12 @@ export interface WalkOptions {
    * twice for each host (the frame comparison reads again), so it should have no side effect.
    */
   closedShadowRoot?: ClosedShadowRootOf
+  /**
+   * `iframe` elements that the host wants to place: `WalkResult.ownerPlaces` says, for each, which
+   * frame holds it and its index among that frame's `iframe` elements. The host gets the same
+   * numbers that the frame requests carry, so it can tell which request is for which element.
+   */
+  owners?: readonly Element[]
 }
 
 export interface WalkResult {
@@ -43,16 +61,13 @@ export interface WalkResult {
   /** Whether closed shadow roots were tracked, so that a missing one is a limit, not a drop. */
   shadowRoots: ShadowRootsSource
   /** The frames the walk could not read, each for the host's `captureFrame` hook to supply. */
-  frameRequests: FrameRequest[]
+  frameRequests: FrameIdentity[]
   /** The first frame id that no record of this walk uses: a hook's own nested frames start here. */
   firstFreeFrame: FrameId
-}
-
-/** An `iframe` whose document the page cannot read, and the id that its element's `childFrame` names. */
-export interface FrameRequest {
-  frame: FrameId
-  /** The `src` of the `iframe`, resolved by the browser; empty when it has none. */
-  url: string
+  /** For each of `WalkOptions.owners`, where the walk met it, or `null` if it never did (a closed root it could not read, a frame it left out). */
+  ownerPlaces: (IframePlace | null)[]
+  /** The resources that `{ resource }` attributes name, for the host's `fetchResource` hook to supply. */
+  resourceRequests: PageResourceRequest[]
 }
 
 /** What `readCapture` finds in one document, before it is cut into records. */
@@ -73,9 +88,29 @@ const TEXT_NODE = 3
 /** The most distinct element names that one loss lists. */
 const MAX_NAMES_LISTED = 20
 const MAX_NAME_LENGTH = 40
+/** Nodes read in all, left-out frames included, as a multiple of `limits.nodes`. */
+const MAX_VISITS_PER_NODE_LIMIT = 2
 
 function refuse(message: string): never {
   throw new PackmeinError('INVALID_INPUT', message)
+}
+
+/** The record-limit refusal thrown last, with its detail: a number and a fixed limit name, never page text. */
+let lastRecordLimit: { error: PackmeinError; detail: string } | undefined
+
+/**
+ * A record limit that one document broke; the namespace rule counts as one, not only the sizes. It
+ * fails the capture for the top frame, but a frame inside the page loses only itself. A catch tells
+ * it from any other error by identity (`===`), because `instanceof` can be hooked by the page
+ * through `Symbol.hasInstance`.
+ *
+ * `detail` is the loss detail for a left-out frame: numbers and fixed limit names only, never page
+ * text such as an attribute name.
+ */
+function refuseOverLimit(message: string, detail: string): never {
+  const error = new PackmeinError('INVALID_INPUT', message)
+  lastRecordLimit = { error, detail }
+  throw error
 }
 
 /** The limits that one walk obeys, after they are checked. */
@@ -155,8 +190,9 @@ type NameCounts = ReturnType<typeof createNameCounts>
 function readText(saved: SavedGetters, node: Node, id: number, parent: number): TextOp {
   const text = saved.call(saved.data, node)
   if (text.length > RECORD_LIMITS.textLength) {
-    refuse(
+    refuseOverLimit(
       `the text of node ${id} is ${text.length} code units, over textLength (${RECORD_LIMITS.textLength})`,
+      `text of ${text.length} code units, over textLength (${RECORD_LIMITS.textLength})`,
     )
   }
   return { op: 'text', id, parent, text }
@@ -171,24 +207,70 @@ function linkValue(saved: SavedGetters, element: Element, name: string, raw: str
   return saved.call(name === 'a' ? saved.anchorHref : saved.areaHref, element)
 }
 
+/** Whether an `input` is of type image, the only kind whose `src` loads a picture. */
+function hasImageType(saved: SavedGetters, map: NamedNodeMap, length: number): boolean {
+  const { call } = saved
+  for (let at = 0; at < length; at++) {
+    const attr = call(saved.attributesItem, map, [at])
+    if (attr === null || call(saved.attrNamespaceURI, attr) !== null) continue
+    if (call(saved.attrName, attr) === 'type') return isImageType(call(saved.attrValue, attr))
+  }
+  return false
+}
+
+/** The value of the plain attribute `wanted`, or `undefined` when the element has none. */
+function plainAttributeValue(
+  saved: SavedGetters,
+  map: NamedNodeMap,
+  length: number,
+  wanted: string,
+): string | undefined {
+  const { call } = saved
+  for (let at = 0; at < length; at++) {
+    const attr = call(saved.attributesItem, map, [at])
+    if (attr === null || call(saved.attrNamespaceURI, attr) !== null) continue
+    if (call(saved.attrName, attr) === wanted) return call(saved.attrValue, attr)
+  }
+  return undefined
+}
+
+/** Names the resource that the element's `src` stands for. */
+type ImageClaimer = (element: Element, use: ImageUse) => ResourceHandle
+/** Names the image of an `img` that has no `src` attribute, if it shows one or lists a candidate. */
+type ChosenImageClaimer = (
+  element: Element,
+  srcset: string | undefined,
+) => ResourceHandle | undefined
+
 function readAttributes(
   saved: SavedGetters,
   element: Element,
   id: number,
   namespace: ElementOp['namespace'],
   name: string,
+  claimSrcImage: ImageClaimer,
+  claimImageWithoutSrc: ChosenImageClaimer,
 ): Attribute[] {
   const { call } = saved
   const map = call(saved.attributes, element)
   const length = call(saved.attributesLength, map)
   if (length > RECORD_LIMITS.attributesPerElement) {
-    refuse(
+    refuseOverLimit(
       `element ${id} holds ${length} attributes, over attributesPerElement (${RECORD_LIMITS.attributesPerElement})`,
+      `an element with ${length} attributes, over attributesPerElement (${RECORD_LIMITS.attributesPerElement})`,
     )
   }
   const isLink = namespace === 'html' && (name === 'a' || name === 'area')
   const isInput = namespace === 'html' && name === 'input'
+  const isImage = namespace === 'html' && name === 'img'
+  const takesSrcset = isImage || (namespace === 'html' && name === 'source')
+  const hasImageSrc = isImage || (isInput && hasImageType(saved, map, length))
   const attributes: Attribute[] = []
+  // The browser chose the image of an `img` from its `srcset`, so the walk writes that image as `src`.
+  const listed = isImage ? plainAttributeValue(saved, map, length, 'srcset') : undefined
+  // A `srcset` that lists no address, or whose first one is too long to record, is none.
+  const srcset = listed === undefined || firstCandidate(listed) === '' ? undefined : listed
+  let hasSrc = false
   for (let at = 0; at < length; at++) {
     const attr = call(saved.attributesItem, map, [at])
     if (attr === null) continue
@@ -197,10 +279,24 @@ function readAttributes(
     const isPlain = attributeNamespace === null
     // Typed and default text of a field is a secret until form text is read reads it by its rules.
     if (isInput && isPlain && attributeName === 'value') continue
+    // The other candidates and their layout hint are no content: the chosen image is `src`.
+    if (takesSrcset && isPlain && (attributeName === 'srcset' || attributeName === 'sizes'))
+      continue
+    // The address is not copied: the handle stands for it, and the host fetches it.
+    if (hasImageSrc && isPlain && attributeName === 'src') {
+      hasSrc = true
+      const hasEmptySrc = call(saved.attrValue, attr).length === 0
+      saved.append(attributes, {
+        name: attributeName,
+        value: { resource: claimSrcImage(element, { isInput, hasEmptySrc, srcset }) },
+      })
+      continue
+    }
     let value = call(saved.attrValue, attr)
     if (value.length > RECORD_LIMITS.attributeLength) {
-      refuse(
+      refuseOverLimit(
         `attribute "${attributeName.length > MAX_NAME_LENGTH ? '(long name)' : attributeName}" of element ${id} holds ${value.length} code units, over attributeLength (${RECORD_LIMITS.attributeLength})`,
+        `an attribute of ${value.length} code units, over attributeLength (${RECORD_LIMITS.attributeLength})`,
       )
     }
     if (isLink && isPlain && attributeName === 'href')
@@ -213,17 +309,48 @@ function readAttributes(
         : { name: attributeName, namespace: attributeNamespace, value },
     )
   }
+  if (isImage && !hasSrc) {
+    const handle = claimImageWithoutSrc(element, srcset)
+    if (handle !== undefined) {
+      // The `src` written here is one attribute more than the element had.
+      if (attributes.length >= RECORD_LIMITS.attributesPerElement) {
+        refuseOverLimit(
+          `element ${id} would hold over attributesPerElement (${RECORD_LIMITS.attributesPerElement}) attributes with the chosen image`,
+          `an element with ${length} attributes, which one more (its image) takes over attributesPerElement (${RECORD_LIMITS.attributesPerElement})`,
+        )
+      }
+      saved.append(attributes, { name: 'src', value: { resource: handle } })
+    }
+  }
   return attributes
 }
 
-function readElement(saved: SavedGetters, element: Element, id: number, parent: number): ElementOp {
+function readElement(
+  saved: SavedGetters,
+  element: Element,
+  id: number,
+  parent: number,
+  claimSrcImage: ImageClaimer,
+  claimImageWithoutSrc: ChosenImageClaimer,
+): ElementOp {
   const { call } = saved
   const namespace = namespaceOf(call(saved.namespaceURI, element))
   if (namespace === undefined) {
-    refuse(`element ${id} is in a namespace other than HTML, SVG and MathML`)
+    refuseOverLimit(
+      `element ${id} is in a namespace other than HTML, SVG and MathML`,
+      'an element in a namespace other than HTML, SVG and MathML',
+    )
   }
   const name = call(saved.localName, element)
-  const attributes = readAttributes(saved, element, id, namespace, name)
+  const attributes = readAttributes(
+    saved,
+    element,
+    id,
+    namespace,
+    name,
+    claimSrcImage,
+    claimImageWithoutSrc,
+  )
   return { op: 'element', id, parent, namespace, name, attributes }
 }
 
@@ -291,13 +418,23 @@ interface Reading {
   readonly saved: SavedGetters
   readonly limits: WalkLimits
   readonly closedRoots: ClosedRoots | undefined
-  /** Elements, shadow roots and text of every frame so far, against `limits.nodes`. */
+  /** Elements, shadow roots and text of every frame so far, against `limits.nodes`. A frame left out gives its nodes back. */
   nodesRead: number
+  /** How many child frames are being read now; inside one, the node limit waits until the frame is kept. */
+  guardedReads: number
+  /** Every node read, left-out frames included and never given back, so that a page cannot make the walk do unbounded work. */
+  nodesVisited: number
   /** The id the next frame found will take, so also the first id that no frame has used. The top frame is 0. */
   firstFreeFrame: FrameId
   /** The tree of each frame that was read, by frame id. */
   readonly trees: Record<number, Tree | undefined>
-  readonly requests: FrameRequest[]
+  readonly requests: FrameIdentity[]
+  /** The elements whose place the host asked for, and what the walk found for each. */
+  readonly owners: readonly Element[]
+  readonly ownerPlaces: (IframePlace | null)[]
+  readonly resources: ResourceRequests
+  /** The `frame-over-limit` losses of the frames that were left out. */
+  readonly losses: Loss[]
   /** Whether any frame's document was read through the parent, which has no tracker in it. */
   readsFrames: boolean
 }
@@ -306,7 +443,11 @@ interface Reading {
 export interface CaptureRead {
   /** In frame id order, so that a parent comes before its children. */
   trees: Tree[]
-  requests: FrameRequest[]
+  requests: FrameIdentity[]
+  ownerPlaces: (IframePlace | null)[]
+  resourceRequests: PageResourceRequest[]
+  /** The losses of frames that broke a record limit, one for each. */
+  losses: Loss[]
   /** The first frame id that nothing in this read uses. */
   firstFreeFrame: FrameId
   /** Whether a frame's document was read through its parent: its closed roots were not tracked. */
@@ -401,17 +542,52 @@ function loadsFromNetwork(saved: SavedGetters, iframe: Element, element: Element
   return false
 }
 
+/** Where an `iframe` stands: the frame that holds it and its place among that frame's `iframe` elements. */
+interface IframePlace {
+  parent: FrameId
+  index: number
+}
+
+/** The shared state as it stood before one child frame was read, so that a failed read can be rolled back to it. */
+interface ReadingMark {
+  nodesRead: number
+  requests: number
+  losses: number
+  readsFrames: boolean
+}
+
+/**
+ * Forgets what the read of frame `frame`, and of every frame found inside it, added. The ids stay
+ * used (`firstFreeFrame` does not move back), so no later frame takes one of them.
+ */
+function rollBack(reading: Reading, frame: FrameId, mark: ReadingMark): void {
+  reading.nodesRead = mark.nodesRead
+  reading.requests.length = mark.requests
+  reading.losses.length = mark.losses
+  reading.readsFrames = mark.readsFrames
+  for (let id = frame; id < reading.firstFreeFrame; id++) delete reading.trees[id]
+  // An `iframe` in a frame that was left out is no longer placed.
+  for (let at = 0; at < reading.ownerPlaces.length; at++) {
+    const place = reading.ownerPlaces[at]
+    if (place != null && place.parent >= frame && place.parent < reading.firstFreeFrame) {
+      reading.ownerPlaces[at] = null
+    }
+  }
+}
+
 /**
  * Takes the next frame id for an `iframe`'s content, or returns `undefined` past the depth limit, where nothing is read
  * and the serializer writes the frame as unreadable. A readable document is read now, in this one
  * synchronous pass; any other becomes a request for the host's hook. A frame is found once, at its
- * `iframe`, so no frame is read twice.
+ * `iframe`, so no frame is read twice. A readable frame that breaks a record limit is left out
+ * with a loss, and the serializer writes it as unreadable.
  */
 function claimChildFrame(
   reading: Reading,
   iframe: Element,
   element: ElementOp,
   frameLevel: number,
+  place: IframePlace,
 ): FrameId | undefined {
   if (frameLevel + 1 > reading.limits.frameDepth) return undefined
   const { saved } = reading
@@ -419,12 +595,56 @@ function claimChildFrame(
   reading.firstFreeFrame += 1
   const document = readableDocumentOf(saved, iframe, loadsFromNetwork(saved, iframe, element))
   if (document === undefined) {
-    saved.append(reading.requests, { frame, url: frameAddressOf(saved, iframe) })
-  } else {
-    reading.readsFrames = true
-    readDocument(reading, document, frame, frameLevel + 1)
+    // A literal, so that a setter on `Object.prototype` cannot catch a field.
+    saved.append(reading.requests, {
+      frame,
+      url: frameAddressOf(saved, iframe),
+      parent: place.parent,
+      index: place.index,
+    })
+    return frame
   }
+  const mark: ReadingMark = {
+    nodesRead: reading.nodesRead,
+    requests: reading.requests.length,
+    losses: reading.losses.length,
+    readsFrames: reading.readsFrames,
+  }
+  reading.readsFrames = true
+  reading.guardedReads += 1
+  try {
+    readDocument(reading, document, frame, frameLevel + 1)
+  } catch (error) {
+    // `refuseOverLimit` stored this error just before throwing it; any other error, and a stale slot, is rethrown.
+    const refusal = lastRecordLimit
+    if (refusal === undefined || error !== refusal.error) throw error
+    lastRecordLimit = undefined
+    rollBack(reading, frame, mark)
+    saved.append(reading.losses, {
+      code: 'frame-over-limit',
+      detail: `frame ${frame}: ${refusal.detail}`,
+    })
+  } finally {
+    reading.guardedReads -= 1
+  }
+  if (reading.guardedReads === 0) checkNodeLimit(reading)
   return frame
+}
+
+/** Records `place` for each owner that the host asked about and that is this `iframe`. */
+function noteOwnerPlace(reading: Reading, iframe: Element, place: IframePlace): void {
+  const { owners, ownerPlaces } = reading
+  for (let at = 0; at < owners.length; at++) {
+    // A literal, so that a setter on `Object.prototype` cannot catch a field.
+    if (owners[at] === iframe) ownerPlaces[at] = { parent: place.parent, index: place.index }
+  }
+}
+
+/** Fails the capture past `limits.nodes`; only the nodes of frames that are kept count. */
+function checkNodeLimit(reading: Reading): void {
+  if (reading.nodesRead > reading.limits.nodes) {
+    refuse(`the page holds more than ${reading.limits.nodes} nodes (limits.nodes)`)
+  }
 }
 
 function withChildFrame(element: ElementOp, childFrame: FrameId): ElementOp {
@@ -466,6 +686,10 @@ function readDocument(
 
   const ops: (ElementOp | TextOp | ShadowOp)[] = []
   const unreadable = createNameCounts(saved)
+  const claimSrcImage: ImageClaimer = (element, use) =>
+    claimImage(saved, reading.resources, frame, element, use)
+  const claimImageWithoutSrc: ChosenImageClaimer = (element, srcset) =>
+    claimChosenImage(saved, reading.resources, frame, element, srcset)
   // `open[openDepth]` is the node whose children are being read (an element or a shadow root) and
   // `openIds[openDepth]` is its id; `resumes[openDepth]` is set for a shadow root. Depth -1 means that no
   // node is open yet.
@@ -473,13 +697,18 @@ function readDocument(
   const openIds = saved.plain() as Record<number, number>
   const resumes = saved.plain() as Record<number, Resume | undefined>
   let idsUsed = 0
+  let iframesSeen = 0
   let openDepth = -1
   let next: Node | null = root
 
   const claimId = (): number => {
     reading.nodesRead += 1
-    if (reading.nodesRead > reading.limits.nodes) {
-      refuse(`the page holds more than ${reading.limits.nodes} nodes (limits.nodes)`)
+    reading.nodesVisited += 1
+    if (reading.guardedReads === 0) checkNodeLimit(reading)
+    if (reading.nodesVisited > reading.limits.nodes * MAX_VISITS_PER_NODE_LIMIT) {
+      refuse(
+        `the frames left out over a record limit made the walk read more than ${MAX_VISITS_PER_NODE_LIMIT} times limits.nodes (${reading.limits.nodes}) nodes`,
+      )
     }
     idsUsed += 1
     return idsUsed
@@ -500,14 +729,24 @@ function readDocument(
     if (type === TEXT_NODE) {
       append(ops, readText(saved, node, claimId(), parent))
     } else if (type === ELEMENT_NODE) {
-      const element = readElement(saved, node as Element, claimId(), parent)
+      const element = readElement(
+        saved,
+        node as Element,
+        claimId(),
+        parent,
+        claimSrcImage,
+        claimImageWithoutSrc,
+      )
       if (openDepth < 0 && (element.namespace !== 'html' || element.name !== 'html')) {
         refuse('the root element is not html')
       }
-      const childFrame =
-        element.namespace === 'html' && element.name === 'iframe'
-          ? claimChildFrame(reading, node as Element, element, frameLevel)
-          : undefined
+      let childFrame: FrameId | undefined
+      if (element.namespace === 'html' && element.name === 'iframe') {
+        const place = { parent: frame, index: iframesSeen }
+        iframesSeen += 1
+        noteOwnerPlace(reading, node as Element, place)
+        childFrame = claimChildFrame(reading, node as Element, element, frameLevel, place)
+      }
       append(ops, childFrame === undefined ? element : withChildFrame(element, childFrame))
       const keepsChildren = !(element.namespace === 'html' && element.name === 'textarea')
       const found = rootOf(saved, node as Element, element.name, closedRoots, unreadable)
@@ -580,15 +819,25 @@ export function readCapture(
   saved: SavedGetters,
   limits: WalkLimits,
   closedRoots: ClosedRoots | undefined,
+  owners: readonly Element[] = [],
 ): CaptureRead {
+  lastRecordLimit = undefined
+  const ownerPlaces: (IframePlace | null)[] = []
+  for (let at = 0; at < owners.length; at++) saved.append(ownerPlaces, null)
   const reading: Reading = {
     saved,
     limits,
     closedRoots,
     nodesRead: 0,
+    nodesVisited: 0,
+    guardedReads: 0,
     firstFreeFrame: 1,
     trees: saved.plain() as Record<number, Tree | undefined>,
     requests: [],
+    owners,
+    ownerPlaces,
+    resources: createResourceRequests(saved),
+    losses: [],
     readsFrames: false,
   }
   readDocument(reading, document, 0, 0)
@@ -600,6 +849,9 @@ export function readCapture(
   return {
     trees,
     requests: reading.requests,
+    ownerPlaces,
+    resourceRequests: reading.resources.list,
+    losses: reading.losses,
     firstFreeFrame: reading.firstFreeFrame,
     readsFrames: reading.readsFrames,
   }
@@ -637,8 +889,11 @@ function appendAll<Item>(saved: SavedGetters, target: Item[], items: readonly It
 }
 
 /**
- * The host's hook if the options carry one, else the early hook's. The hook is read as an own data
+ * The host's hook combined with the early hook, or either alone. The host's hook is read as an own data
  * property, so that a function a page put on `Object.prototype` is never taken for the host's.
+ * With both, the host's hook answers first. The early hook is asked only for an element that the
+ * host's hook answered `null` or `undefined` for: a throw or a refused answer is the host's and
+ * never falls back.
  */
 function closedRootsFor(
   saved: SavedGetters,
@@ -646,16 +901,34 @@ function closedRootsFor(
   options: WalkOptions,
 ): ClosedRoots | undefined {
   const hook = saved.ownValue(options, 'closedShadowRoot')
-  if (typeof hook !== 'function') return installed.closedRoots
-  // A host's hook has no wrapper to lose, so it always counts as tracking.
-  return { lookup: hook as ClosedShadowRootOf, isIntact: () => true, coversFrames: true }
+  const tracker = installed.closedRoots
+  if (typeof hook !== 'function') return tracker
+  const lookup: ClosedShadowRootOf = (element) => {
+    const answer = saved.call<ShadowRoot | null | undefined>(hook as ClosedShadowRootOf, options, [
+      element,
+    ])
+    const hostAnswered = answer !== null && answer !== undefined
+    if (hostAnswered) return answer
+    if (tracker === undefined) return null
+    return saved.call<ShadowRoot | null>(tracker.lookup, tracker, [element])
+  }
+  // `isIntact` is the tracker's: if the page replaced its `attachShadow` wrapper, a root may have
+  // been missed even though the host's hook is there. With no tracker there is no wrapper to lose,
+  // so the host's hook alone counts as tracking.
+  return { lookup, isIntact: tracker?.isIntact ?? (() => true), coversFrames: true }
+}
+
+/** The elements the host asked about; only an own array of the options is taken, never one a page put on a prototype. */
+function ownersOf(saved: SavedGetters, options: WalkOptions): readonly Element[] {
+  const owners = saved.ownValue(options, 'owners')
+  return typeof owners === 'object' && owners !== null ? (owners as Element[]) : []
 }
 
 /**
  * One synchronous copy of the page, read only through the functions that `installed` saved. It
  * never awaits and changes nothing, except that a late install adds a frame to compare with. Open
- * shadow roots are read; closed ones come from the early hook or the host's hook, and `shadowRoots`
- * says which of the two was there.
+ * shadow roots are read; closed ones come from the host's hook, then the early hook, and
+ * `shadowRoots` is `tracked` only when that lookup was intact and no getter was suspect.
  */
 export function walkInstalled(
   document: Document,
@@ -665,7 +938,7 @@ export function walkInstalled(
   const { saved } = installed
   const closedRoots = closedRootsFor(saved, installed, options)
   const limits = limitsOf(saved, options)
-  const read = readCapture(document, saved, limits, closedRoots)
+  const read = readCapture(document, saved, limits, closedRoots, ownersOf(saved, options))
   const judgement =
     installed.judge === undefined ? undefined : installed.judge(document, read, limits, closedRoots)
   // Loops, not spread: the page may have replaced the array iterator. Losses read: the install's,
@@ -676,12 +949,16 @@ export function walkInstalled(
   for (let at = 0; at < read.trees.length; at++) {
     appendAll(saved, losses, (read.trees[at] as Tree).losses)
   }
+  appendAll(saved, losses, read.losses)
   const flags: ReportFlag[] = []
   appendAll(saved, flags, installed.flags)
   if (judgement !== undefined) appendAll(saved, flags, judgement.flags)
-  // A frame read through its parent has closed roots that only a host's lookup could have seen.
+  // Suspect getters may fake the checks that vouch for a lookup's answer. A frame read through its
+  // parent has closed roots that only a host's lookup could have seen.
   const tracksEveryRoot =
-    closedRoots?.isIntact() === true && (closedRoots.coversFrames || !read.readsFrames)
+    !installed.getterSuspects &&
+    closedRoots?.isIntact() === true &&
+    (closedRoots.coversFrames || !read.readsFrames)
   const top = read.trees[0] as Tree
   return {
     url: top.url,
@@ -692,6 +969,8 @@ export function walkInstalled(
     shadowRoots: tracksEveryRoot ? 'tracked' : 'open-only',
     frameRequests: read.requests,
     firstFreeFrame: read.firstFreeFrame,
+    ownerPlaces: read.ownerPlaces,
+    resourceRequests: read.resourceRequests,
   }
 }
 

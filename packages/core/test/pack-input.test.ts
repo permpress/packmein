@@ -211,7 +211,7 @@ test('the default node limit counts operations across records and frames', async
 test('a stylesheet of 3 segments of 600,000 units is refused', async () => {
   const segment = 'a'.repeat(600_000)
   const sheet = { kind: 'stylesheet', frame: 0, scope: 0, segments: [segment, segment, segment] }
-  await assertInvalid([...pageItems(pageOf('x')), sheet], /stylesheet holds more than 1048576/)
+  await assertInvalid([...pageItems(pageOf('x')), sheet], /stylesheet would hold more than 1048576/)
 })
 
 test('records that are not written are counted and left out, and styles are reported as dropped', async () => {

@@ -10,6 +10,7 @@ import {
   serializeFrame,
   type TreeElement,
 } from '../src/index.ts'
+import { ADDRESS_ATTRIBUTES } from '../src/rules.ts'
 import {
   bodyHtml,
   build,
@@ -343,14 +344,14 @@ test('each child document has its own scaffold, policy and prefetch tags', () =>
   assert.equal(srcdoc, EMPTY_DOCUMENT)
 })
 
-test('a child frame reports its own dropped styles and quirks mode', () => {
+test('a child frame reports its own dropped style element, state records and quirks mode', () => {
   const child: FrameInput = {
     ...frameInput(1, [h('style', {}, 'p{}')]),
-    ignored: [{ kind: 'stylesheet', frame: 1, scope: 0, segments: ['p{}'] }],
+    ignored: [{ kind: 'state', frame: 1, node: 4, state: { type: 'open', open: true } }],
   }
   child.frame = { ...child.frame, compatMode: 'quirks' }
   const result = serializeWithFrames([iframeOf(1)], [child])
-  assert.deepEqual(lossCodes(result), ['quirks-mode-changed', 'style-dropped'])
+  assert.deepEqual(lossCodes(result), ['quirks-mode-changed', 'state-dropped', 'style-dropped'])
 })
 
 test('a prefix chosen over the strings of every frame avoids one that a child frame holds', () => {
@@ -402,10 +403,10 @@ test('a shadow root at the depth limit is refused, even with no element inside',
   })
 })
 
-test('ignored records of all frames count against one budget', () => {
+test('unwritten and sheet records of all frames count against one budget', () => {
   const sheet = { kind: 'stylesheet' as const, frame: 1, scope: 0, segments: [] }
-  const ignored = Array.from({ length: RECORD_LIMITS.nodes / 2 }, () => sheet)
-  const children = [1, 2, 3].map((id) => ({ ...frameInput(id, []), ignored }))
+  const stylesheets = Array.from({ length: RECORD_LIMITS.nodes / 2 }, () => sheet)
+  const children = [1, 2, 3].map((id) => ({ ...frameInput(id, []), stylesheets }))
   const top = frameInput(0, [iframeOf(1), iframeOf(2), iframeOf(3)])
   const context = withFrames(contextFor(), [top, ...children])
   assert.throws(() => serializeFrame(top.frame, top.ops, context), { code: 'INVALID_INPUT' })
@@ -475,16 +476,21 @@ test('a child frame whose properties are getters is read once', () => {
   )
 })
 
-test('ignored records that are not a bounded list are refused', () => {
+test('ignored and stylesheet records that are not a bounded list are refused', () => {
   const top = frameInput(0, [iframeOf(1)])
   const context = withFrames(contextFor(), [top])
-  for (const ignored of ['x', new Array(2 ** 32 - 1), new Array(RECORD_LIMITS.nodes + 1)]) {
-    const child = { ...frameInput(1, []), ignored } as unknown as FrameInput
-    const frames = new Map(context.frames).set(1, child)
-    assert.throws(() => serializeFrame(top.frame, top.ops, { ...context, frames }), {
+  for (const list of ['x', new Array(2 ** 32 - 1), new Array(RECORD_LIMITS.nodes + 1)]) {
+    for (const field of ['ignored', 'stylesheets']) {
+      const child = { ...frameInput(1, []), [field]: list } as unknown as FrameInput
+      const frames = new Map(context.frames).set(1, child)
+      assert.throws(() => serializeFrame(top.frame, top.ops, { ...context, frames }), {
+        code: 'INVALID_INPUT',
+      })
+    }
+    assert.throws(() => serializeFrame(top.frame, top.ops, context, list as never), {
       code: 'INVALID_INPUT',
     })
-    assert.throws(() => serializeFrame(top.frame, top.ops, context, ignored as never), {
+    assert.throws(() => serializeFrame(top.frame, top.ops, context, [], list as never), {
       code: 'INVALID_INPUT',
     })
   }
@@ -514,4 +520,54 @@ test('a malformed child frame fails the capture, as a malformed top frame does',
   assert.throws(() => serializeFrame(top.frame, top.ops, withFrames(contextFor(), [top, bad])), {
     code: 'INVALID_INPUT',
   })
+})
+
+test('the src of a captured frame is no loss, and its address is not in the file', () => {
+  const child = frameInput(1, [h('p', {}, 'inner')])
+  const result = serializeWithFrames([iframeOf(1, { src: 'https://example.test/inner' })], [child])
+  assert.deepEqual(result.losses, [])
+  assert.equal(result.html.includes('example.test'), false)
+  assert.equal(result.html.includes('inner'), true)
+})
+
+test('the src of a frame that is not captured is a loss, and a frame with no src has none', () => {
+  const withSrc = serializeWithFrames([iframeOf(1, { src: 'https://example.test/x' })], [])
+  assert.deepEqual(lossCodes(withSrc), ['reference-dropped', 'frame-unreadable'])
+  const withoutSrc = serializeWithFrames([iframeOf(1)], [])
+  assert.deepEqual(lossCodes(withoutSrc), ['frame-unreadable'])
+})
+
+test('a captured empty document is captured, so its src is no loss', () => {
+  const result = serializeWithFrames(
+    [iframeOf(1, { src: 'https://example.test/' })],
+    [frameInput(1, [])],
+  )
+  assert.deepEqual(result.losses, [])
+})
+
+test('a namespaced src on a captured frame is still dropped as an attribute', () => {
+  const frame = iframeOf(1)
+  frame.attributes = [{ name: 'src', namespace: 'urn:other', value: 'x' }]
+  const result = serializeWithFrames([frame], [frameInput(1, [])])
+  assert.deepEqual(lossCodes(result), ['attribute-dropped'])
+})
+
+for (const name of ADDRESS_ATTRIBUTES) {
+  if (name === 'src') continue
+  test(`on a captured frame, the address attribute ${name} keeps its loss`, () => {
+    const attributes = { [name]: 'https://example.test/a' }
+    const captured = serializeWithFrames([iframeOf(1, attributes)], [frameInput(1, [])])
+    const notCaptured = serializeWithFrames([iframeOf(1, attributes)], [])
+    const expected = lossCodes(notCaptured).filter((code) => code !== 'frame-unreadable')
+    assert.deepEqual(lossCodes(captured), expected)
+  })
+}
+
+test('a captured frame whose own iframe has no records loses its address only once', () => {
+  const parent = frameInput(1, [iframeOf(2, { src: 'https://example.test/inner' })])
+  const result = serializeWithFrames([iframeOf(1, { src: 'https://example.test/outer' })], [parent])
+  assert.deepEqual(result.losses, [
+    { code: 'reference-dropped', detail: 'src (1)' },
+    { code: 'frame-unreadable', detail: 'no records for the frame (1)' },
+  ])
 })

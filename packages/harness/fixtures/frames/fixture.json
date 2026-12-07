@@ -4,7 +4,7 @@
     "page": {
       "text": ["Outer page on the first origin."],
       "resources": [],
-      "losses": ["frame-unreadable"]
+      "losses": ["reference-dropped", "frame-unreadable"]
     },
     "chrome": {
       "text": [

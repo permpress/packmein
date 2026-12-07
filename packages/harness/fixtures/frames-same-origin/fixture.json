@@ -9,7 +9,7 @@
         "Text in a srcdoc frame."
       ],
       "resources": [],
-      "losses": ["reference-dropped", "attribute-dropped-by-policy"]
+      "losses": ["attribute-dropped-by-policy"]
     },
     "chrome": {
       "text": [
@@ -19,7 +19,7 @@
         "Text in a srcdoc frame."
       ],
       "resources": [],
-      "losses": ["reference-dropped", "attribute-dropped-by-policy"]
+      "losses": ["attribute-dropped-by-policy"]
     },
     "static": {
       "text": [

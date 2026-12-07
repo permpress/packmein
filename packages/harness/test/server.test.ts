@@ -121,6 +121,7 @@ test('both origins serve every declared page and resource of every fixture', () 
         'shadow',
         'shadow-closed',
         'shadow-plain',
+        'srcset',
         'state',
         'stylesheet',
         'text',
@@ -250,4 +251,26 @@ test('every textual type has its origins filled in, and other files are served a
         assert.equal(await (await fetch(`${origins[0]}/one/${name}`)).text(), origins[0], name)
       assert.equal(await (await fetch(`${origins[0]}/one/raw.bin`)).text(), '{{ORIGIN_A}}')
     }, root)
+  }))
+
+test('a file under /gated needs the gate cookie, and one under /cors can be read by any origin', () =>
+  withServer(async ({ origins: [origin] }) => {
+    const address = `${origin}/gated/image/quarters.png`
+    assert.equal((await fetch(address)).status, 403)
+    assert.equal((await fetch(address, { headers: { cookie: 'gate=shut' } })).status, 403)
+    const opened = await fetch(address, { headers: { cookie: 'other=1; gate=open' } })
+    assert.equal(opened.status, 200)
+    assert.equal(opened.headers.get('content-type'), 'image/png')
+    const shared = await fetch(`${origin}/cors/image/quarters.png`)
+    assert.equal(shared.status, 200)
+    assert.equal(shared.headers.get('access-control-allow-origin'), '*')
+    assert.equal(
+      (await fetch(`${origin}/image/quarters.png`)).headers.get('access-control-allow-origin'),
+      null,
+    )
+    assert.equal(
+      (await fetch(`${origin}/gated/image/missing.png`, { headers: { cookie: 'gate=open' } }))
+        .status,
+      404,
+    )
   }))

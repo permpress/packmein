@@ -65,7 +65,7 @@ export function chromeVerifier(
     try {
       const { session } = await openPage(client, context, { signal })
       await session.send('Emulation.setScriptExecutionDisabled', { value: true }, { signal })
-      const contextId = await createOrFindIsolatedWorld(session, WORLD_NAME, undefined, signal)
+      const { contextId } = await createOrFindIsolatedWorld(session, WORLD_NAME, undefined, signal)
       return { context, contextId, sessionId: session.sessionId }
     } catch (error) {
       await context.dispose().catch(() => {})

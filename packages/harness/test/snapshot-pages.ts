@@ -11,7 +11,28 @@ const BASE_BODY =
   '<a id="link" href="#x" target="_blank">link</a>' +
   '<svg id="svg" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4"></circle><use xlink:href="#x"></use></svg>' +
   '<template id="tpl"><span>inside</span></template>' +
-  '<section id="deep"><div><div><div><div><span>deep</span></div></div></div></div></section>'
+  '<section id="deep"><div><div><div><div><span>deep</span></div></div></div></div></section>' +
+  '<div id="shadow-open"></div><div id="shadow-closed-before"></div><div id="shadow-closed-after"></div>'
+
+/** One root per host of `BASE_BODY`: the open one and the two closed ones. */
+export const SHADOW_OPS_OF_BASE_BODY = 3
+/** The mode and text of each root of `BASE_BODY`, in document order. */
+export const SHADOW_CONTENTS_OF_BASE_BODY = [
+  ['open', 'open'],
+  ['closed', 'closed before'],
+  ['closed', 'closed after'],
+]
+
+/** The same pages read late: closed roots cannot be seen, so only the open root is (one of the three). */
+export const SHADOW_OPS_READ_LATE = 1
+
+// For an attack that runs on DOMContentLoaded (`ready`), the open root and the first closed root
+// exist before it and the second closed root is made after it; `head` attacks run before all three. A body of another shape has no hosts.
+const shadowRootsBeforeAttack =
+  "if($('shadow-open')){$('shadow-open').attachShadow({mode:'open'}).textContent='open';" +
+  "$('shadow-closed-before').attachShadow({mode:'closed'}).textContent='closed before'}"
+const shadowRootAfterAttack =
+  "if($('shadow-closed-after'))$('shadow-closed-after').attachShadow({mode:'closed'}).textContent='closed after';"
 
 const HELPERS =
   'var D=function(o,k,d){d.configurable=true;Object.defineProperty(o,k,d)};' +
@@ -38,7 +59,7 @@ export function pageHtml({
   return (
     '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>attack</title>' +
     `<script>${HELPERS}${head}</script></head><body>${body}` +
-    `<script>${HELPERS}document.addEventListener('DOMContentLoaded',function(){${ready}});` +
+    `<script>${HELPERS}document.addEventListener('DOMContentLoaded',function(){${shadowRootsBeforeAttack};try{${ready}}finally{${shadowRootAfterAttack}}});` +
     `window.addEventListener('load',function(){setTimeout(function(){${later}},40)})</script></body></html>`
   )
 }
@@ -49,6 +70,8 @@ export interface Attack extends PageParts {
   builtins?: true
   /** What the late checks make of it: flagged by a native-code or name test, by the frame, or neither. */
   late?: 'flagged' | 'frame-differs' | 'unflagged' | 'frame-unavailable'
+  /** What `Report.shadowRoots` says on this page when the install ran at document start. Default `tracked`. */
+  shadowRoots?: 'open-only'
   /** The attack also makes a fresh frame impossible to build, so the walk reports `frame-unavailable` too. */
   alsoFrameUnavailable?: true
 }
@@ -183,6 +206,26 @@ export const ATTACKS: Attack[] = [
   {
     id: 'firstChild replaced, then Node.prototype frozen',
     head: `${fakeFirstChild}Object.freeze(Node.prototype);`,
+  },
+  // The shadow tree: the attacks run on DOMContentLoaded, between the two closed roots. The host and
+  // WeakMap attacks run after the install saved its copies, so nothing is suspect and `tracked` stays.
+  {
+    id: 'attachShadow replaced by a function that calls the wrapper',
+    ready:
+      'var as=Element.prototype.attachShadow;Element.prototype.attachShadow=function(i){return as.call(this,i)};',
+    late: 'unflagged',
+    shadowRoots: 'open-only',
+  },
+  {
+    id: 'ShadowRoot host getter replaced',
+    ready: "OG(ShadowRoot.prototype,'host',function(){return document.body});",
+    late: 'flagged',
+  },
+  {
+    id: 'WeakMap get, set and has replaced',
+    ready:
+      'WeakMap.prototype.get=function(){return undefined};WeakMap.prototype.set=function(){return this};WeakMap.prototype.has=function(){return false};',
+    late: 'unflagged',
   },
   // The hook's own property.
   {

@@ -55,5 +55,6 @@ export const TOPIC_FILES: string[][] = [
     'declarative shadow roots',
     'text that changes in a file',
     'page head and body',
+    'address secrets',
   ],
 ]

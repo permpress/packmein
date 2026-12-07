@@ -74,6 +74,10 @@ function assertReleased(hostile: HostileCase, outcome: Outcome): string {
   for (const part of hostile.present ?? []) {
     assert.ok(html.includes(part), `${name}: ${JSON.stringify(part)} is not in the file`)
   }
+  const reportText = JSON.stringify(outcome.report)
+  for (const pattern of hostile.absentFromReport ?? []) {
+    assert.doesNotMatch(reportText, pattern, `${name}: ${pattern} is in the report`)
+  }
   const codes = outcome.report.losses.map((loss) => loss.code)
   for (const code of hostile.losses ?? []) {
     assert.ok(codes.includes(code), `${name}: the loss ${code} is not in ${JSON.stringify(codes)}`)
@@ -84,8 +88,8 @@ function assertReleased(hostile: HostileCase, outcome: Outcome): string {
     html.indexOf(CHARSET_TAG) + CHARSET_TAG.length <= CHARSET_SNIFF_BYTES,
     `${name}: the charset tag is not within the first ${CHARSET_SNIFF_BYTES} bytes`,
   )
-  if (hostile.by === 'serializer') {
-    assert.ok(hostile.losses?.length, `${name}: a serializer case names the loss it expects`)
+  if (hostile.by === 'serializer' || hostile.by === 'rewriter') {
+    assert.ok(hostile.losses?.length, `${name}: a ${hostile.by} case names the loss it expects`)
   } else {
     assert.deepEqual(
       [...codes].sort(),

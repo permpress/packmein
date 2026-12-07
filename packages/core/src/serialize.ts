@@ -1,8 +1,13 @@
+import { cleanReference, type TokenNames } from './address.ts'
+import { NEUTRAL_URL, rewriteSegments } from './css.ts'
 import { PackmeinError } from './errors.ts'
+import { copyItem } from './items.ts'
 import { MAX_FRAME_DEPTH, MAX_SKELETON_LENGTH, RECORD_LIMITS } from './limits.ts'
 import { createLossLog, type LossCode, type LossLog } from './losses.ts'
 import type {
   Attribute,
+  CssResourceSegment,
+  CssSegment,
   ElementOp,
   FrameId,
   FrameRecord,
@@ -16,6 +21,7 @@ import type { Loss } from './report.ts'
 import {
   ADDRESS_ATTRIBUTES,
   ATTRIBUTE_NAME,
+  CSS_RESOURCE_SLOTS,
   canHostShadowRoot,
   ELEMENT_NAME,
   EMBEDDING_ELEMENTS,
@@ -36,6 +42,13 @@ import {
   SCRIPTING_ELEMENTS,
   TEXT_ONLY_ELEMENTS,
 } from './rules.ts'
+import {
+  cleanCss,
+  DOCUMENT_SCOPE,
+  FrameSheets,
+  HANDLE_WRITTEN_LENGTH,
+  isKeptMedia,
+} from './sheets.ts'
 import {
   buildSource,
   invalidInput,
@@ -89,13 +102,22 @@ export interface SerializeContext {
   frameDepth: number
   /** The most UTF-16 code units all frames of one call may write, nested copies included; `DEFAULT_SKELETON_LENGTH` if absent. */
   maxSkeletonLength?: number
+  /** The names of parameters to remove from kept links; `BUILT_IN_TOKEN_NAMES` if absent. */
+  tokenNames?: TokenNames
+  /**
+   * Where losses are noted; a new log if absent. A caller that notes losses of its own in the
+   * same log gets one entry per code, and reads them with `log.losses()`.
+   */
+  log?: LossLog
 }
 
-/** What a frame is written from. `ignored` holds its stylesheet and state records, which are not written. */
+/** What a frame is written from. `ignored` holds its state records, which are counted and not written. */
 export interface FrameInput {
   frame: FrameRecord
   ops: readonly NodeOp[]
-  ignored?: readonly (StylesheetRecord | StateRecord)[]
+  /** In stream order, which is the cascade order. */
+  stylesheets?: readonly StylesheetRecord[]
+  ignored?: readonly StateRecord[]
 }
 
 const DEFAULT_SKELETON_LENGTH = MAX_SKELETON_LENGTH
@@ -184,6 +206,8 @@ interface Shared {
 interface Writer extends Shared {
   /** 0 for the top document, 1 for a frame inside it, and so on. */
   depth: number
+  /** The stylesheet records of this document, which no other document writes. */
+  sheets: FrameSheets
 }
 
 function tooLong(writer: Writer): PackmeinError {
@@ -254,9 +278,21 @@ function claimResourceAddress(
     writer.log.note('reference-dropped', attributeName)
     return undefined
   }
+  return claimDataAddress(writer, allowedTypes, handle)
+}
+
+/** The address of a slot that takes `allowedTypes`, after noting why a resource that does not fit is left out. */
+function claimDataAddress(
+  writer: Writer,
+  allowedTypes: ReadonlySet<string>,
+  handle: ResourceHandle,
+): string | undefined {
   const record = writer.context.resources.get(handle)
   if (record?.status !== 'loaded') {
-    writer.log.note('resource-unreadable', handle)
+    writer.log.note(
+      'resource-unreadable',
+      cleanReference(handle, writer.context.tokenNames).address,
+    )
     return undefined
   }
   const declaredType = typeof record.mediaType === 'string' ? record.mediaType : undefined
@@ -347,7 +383,15 @@ function keptAttributeValue(
     return undefined
   }
   if (hadControlCharacter) writer.log.note('control-character-replaced', name)
-  return isKeptLink ? linkAddress(writer, text) : text
+  return isKeptLink ? linkAddress(writer, cleanedLink(writer, text)) : text
+}
+
+/** A link without credentials and token parameters; each removal is noted by name only. */
+function cleanedLink(writer: Writer, link: string): string {
+  const cleaned = cleanReference(link, writer.context.tokenNames)
+  for (const name of cleaned.removed) writer.log.note('address-cleaned', name)
+  // A bare fragment link that lost its whole fragment still points at the page itself.
+  return cleaned.address === '' ? '#' : cleaned.address
 }
 
 /**
@@ -366,7 +410,10 @@ function keptAttributes(
 ): [string, string][] {
   const kept: [string, string][] = []
   const keptNames = new Set<string>()
+  // `sizes` only weighs the candidates of a `srcset`, and no file keeps a `srcset`.
+  const dropsSizes = SRCSET_ELEMENTS.has(elementName)
   for (const attribute of attributes) {
+    if (dropsSizes && attribute.name === 'sizes') continue
     // A parser keeps the first of two attributes with one name. Checked before the value is
     // judged, because judging a resource takes a token.
     if (keptNames.has(attribute.name)) {
@@ -380,6 +427,9 @@ function keptAttributes(
   }
   return kept
 }
+
+/** The elements whose `sizes` attribute belongs to a `srcset`, in a `picture` or not. */
+const SRCSET_ELEMENTS: ReadonlySet<string> = new Set(['img', 'source'])
 
 /** `lossCode: undefined` drops the element without a loss. `lossName` is what the loss lists. */
 type ElementFate =
@@ -417,6 +467,108 @@ function judgeElement(op: ElementOp): ElementFate {
   return { action: 'write', name: RENAMED_TO_PRE.has(name) ? 'pre' : name }
 }
 
+/** Where a parser or the verifier would not keep a `style` element, so the sheet is left unwritten. */
+const SHEETLESS_PARENTS: ReadonlySet<string> = new Set([
+  'html',
+  'select',
+  'optgroup',
+  'option',
+  // In a column group a parser closes the group and moves the `style` out of it.
+  'colgroup',
+])
+
+/**
+ * A dropped `style` or `link` leaves its sheets at its own position, so the cascade order holds.
+ * A `style` that is replaced by its sheets is no loss; one with no sheet is. A `link` is always
+ * dropped by policy, so it keeps its loss even when its sheets are written.
+ */
+function writeSheetsOfDroppedElement(
+  writer: Writer,
+  source: SourceElement,
+  fate: Extract<ElementFate, { action: 'drop' }>,
+  parent: TreeElement,
+): void {
+  const { op } = source
+  const ownsSheets = op.namespace === 'html' && (op.name === 'style' || op.name === 'link')
+  const sheets =
+    ownsSheets && !SHEETLESS_PARENTS.has(parent.name) ? writer.sheets.takeOwnedBy(op.id) : []
+  const isReplacedBySheets = op.name === 'style' && sheets.length > 0
+  if (fate.lossCode && !isReplacedBySheets) writer.log.note(fate.lossCode, fate.lossName)
+  for (const sheet of sheets) writeSheet(writer, parent, sheet)
+}
+
+/**
+ * What a sheet's `url()` becomes: a token in a data address, or the neutral value when the resource
+ * cannot stand there. The rewriter writes the same neutral value for a reference it cannot supply.
+ */
+function sheetUrl(writer: Writer, { resource, context }: CssResourceSegment): string {
+  const address = claimDataAddress(writer, CSS_RESOURCE_SLOTS[context], resource)
+  return address === undefined ? NEUTRAL_URL : `url("${address}")`
+}
+
+/**
+ * The text of a sheet after the rewriter has neutralized what the file may not load, noting each
+ * loss. Text is cleaned before it is read, so that the rewriter reads exactly what is written: a
+ * control character is a delimiter in CSS, and the replacement that follows it is part of a name.
+ */
+function sheetText(writer: Writer, sheet: StylesheetRecord): string {
+  let hadControlCharacter = false
+  const cleaned = sheet.segments.map((segment) => {
+    if (typeof segment !== 'string') return segment
+    const clean = cleanCss(segment)
+    hadControlCharacter ||= clean.hadControlCharacter
+    return clean.text
+  })
+  if (hadControlCharacter) writer.log.note('control-character-replaced', 'style element')
+  const rewritten = rewriteSegments(cleaned)
+  for (const part of rewritten.neutralized) {
+    if (part.what === 'reference') writer.log.note('reference-dropped', 'stylesheet url()')
+    else writer.log.note('style-dropped', part.name)
+  }
+  if (isTooLongOnceWritten(rewritten.segments)) {
+    // Escapes and neutral values make text longer, so a sheet within the limit can pass it here.
+    writer.log.note('style-dropped', 'sheet too long once rewritten')
+    return ''
+  }
+  const text = rewritten.segments
+    .map((segment) => (typeof segment === 'string' ? segment : sheetUrl(writer, segment)))
+    .join('')
+  // An invariant, not a loss: the rewriter writes every `<` as an escape and a data address holds
+  // none. Raw text ends at `</style`, so one that got here would end the sheet early.
+  if (text.includes('<')) {
+    throw new PackmeinError('UNSAFE_OUTPUT', 'the rewritten stylesheet holds a "<"')
+  }
+  return text
+}
+
+/** Whether a sheet would pass the verifier's limit once its handles are written, known before any of them takes a token. */
+function isTooLongOnceWritten(segments: readonly CssSegment[]): boolean {
+  let length = 0
+  for (const segment of segments) {
+    length += typeof segment === 'string' ? segment.length : HANDLE_WRITTEN_LENGTH
+  }
+  return length > RECORD_LIMITS.textLength
+}
+
+/** Writes one stylesheet record as a `style` element, or nothing when its text is empty or its `media` cannot be kept. */
+function writeSheet(writer: Writer, parent: TreeElement, sheet: StylesheetRecord): void {
+  const { media } = sheet
+  if (media !== undefined && !isKeptMedia(media)) {
+    writer.log.note('style-dropped', 'media')
+    return
+  }
+  const text = sheetText(writer, sheet)
+  if (text === '') return
+  const style = appendElement(
+    writer,
+    parent,
+    'style',
+    media === undefined ? [] : [['media', media]],
+  )
+  appendText(writer, style, text)
+  closeElement(writer, style)
+}
+
 function writeChild(writer: Writer, child: SourceChild, parent: TreeElement): void {
   if (!isElement(child)) {
     appendText(writer, parent, cleanAndNote(writer, child.text, TEXT_NODE_LOSS_NAME))
@@ -428,7 +580,7 @@ function writeChild(writer: Writer, child: SourceChild, parent: TreeElement): vo
   }
   const fate = judgeElement(child.op)
   if (fate.action === 'drop') {
-    if (fate.lossCode) writer.log.note(fate.lossCode, fate.lossName)
+    writeSheetsOfDroppedElement(writer, child, fate, parent)
     return
   }
   if (fate.name === 'iframe') {
@@ -444,7 +596,41 @@ function writeChild(writer: Writer, child: SourceChild, parent: TreeElement): vo
 /** The shadow root of `source` first, as a parser reads it, then its light children. */
 function writeContent(writer: Writer, source: SourceElement, element: TreeElement): void {
   if (source.shadow) writeShadowRoot(writer, source.shadow, element)
-  for (const child of source.children) writeChild(writer, child, element)
+  const isPicture = source.op.namespace === 'html' && source.op.name === 'picture'
+  const hasChosenImage = isPicture && source.children.some(isImageWithSrc)
+  for (const child of source.children) {
+    if (isPicture && isHtmlSource(child)) {
+      noteLostPictureSource(writer, child, hasChosenImage)
+      continue
+    }
+    writeChild(writer, child, element)
+  }
+}
+
+const isHtmlSource = (child: SourceChild): child is SourceElement =>
+  isElement(child) && child.op.namespace === 'html' && child.op.name === 'source'
+
+const isImageWithSrc = (child: SourceChild): boolean =>
+  isElement(child) &&
+  child.op.namespace === 'html' &&
+  child.op.name === 'img' &&
+  child.op.attributes.some(({ name }) => name === 'src')
+
+/**
+ * A `source` of a `picture` is left out. The walk wrote the image the browser chose as the `src` of
+ * the `img` and kept no `srcset` on the source, so nothing is lost. A source that still holds a
+ * candidate list, children or a shadow root, or a picture with no image to show, loses its candidates.
+ */
+function noteLostPictureSource(
+  writer: Writer,
+  source: SourceElement,
+  hasChosenImage: boolean,
+): void {
+  const hasContentToLose =
+    source.children.length > 0 ||
+    source.shadow !== undefined ||
+    source.op.attributes.some(({ name }) => name === 'srcset')
+  if (hasContentToLose || !hasChosenImage) writer.log.note('reference-dropped', 'srcset')
 }
 
 /**
@@ -460,6 +646,11 @@ function writeShadowRoot(writer: Writer, shadow: SourceShadow, host: TreeElement
   const template = appendElement(writer, host, 'template', [['shadowrootmode', 'open']])
   template.content = []
   for (const child of shadow.children) writeChild(writer, child, template)
+  // A sheet is one level below the template. Past the depth limit it stays untaken, and the end of
+  // the document reports it as `style-dropped`.
+  if (shadow.depth < MAX_ELEMENT_DEPTH) {
+    for (const sheet of writer.sheets.takeAdopted(shadow.id)) writeSheet(writer, template, sheet)
+  }
   closeElement(writer, template)
 }
 
@@ -479,10 +670,11 @@ function readFrameInput(
   input: FrameInput,
 ): { ops: unknown; document: DocumentSource } | undefined {
   try {
-    const { frame, ops, ignored } = input
+    const { frame, ops, ignored, stylesheets } = input
     if (!isRecordObject(frame)) return undefined
     const compatMode = frame.compatMode === 'quirks' ? 'quirks' : 'standards'
-    return { ops, document: { compatMode, ignored: countIgnored(id, ignored) } }
+    const stateRecords = countIgnored(id, ignored)
+    return { ops, document: { compatMode, stateRecords, sheets: copiedSheets(id, stylesheets) } }
   } catch (cause) {
     if (cause instanceof PackmeinError) throw cause
     throw new PackmeinError('INVALID_INPUT', `frame ${id}: its records cannot be read`, { cause })
@@ -497,9 +689,11 @@ function chargeNodeBudget(
   writer: Shared,
   frame: FrameId,
   ops: unknown,
-  ignored: IgnoredCounts,
+  document: DocumentSource,
 ): void {
-  writer.used.nodes += (Array.isArray(ops) ? ops.length : 0) + ignored.stylesheets + ignored.others
+  // A written sheet is an element and its text, so it counts twice.
+  const unwritten = document.stateRecords + 2 * document.sheets.total
+  writer.used.nodes += (Array.isArray(ops) ? ops.length : 0) + unwritten
   if (writer.used.nodes > RECORD_LIMITS.nodes) {
     throw invalidInput(frame, `the frames hold more than ${RECORD_LIMITS.nodes} operations`)
   }
@@ -532,7 +726,7 @@ function resolveChildFrame(writer: Writer, source: SourceElement): ChildFrame {
   const records = input ? readFrameInput(childFrame, input) : undefined
   if (!records) return { unreadable: 'no records for the frame' }
   const { ops, document } = records
-  chargeNodeBudget(writer, childFrame, ops, document.ignored)
+  chargeNodeBudget(writer, childFrame, ops, document)
   const root = buildChildSource(childFrame, ops, source.depth)
   if (root === 'too deep') return { unreadable: `nesting across frames over ${MAX_ELEMENT_DEPTH}` }
   if (root?.op.namespace !== 'html' || root.op.name !== 'html') {
@@ -541,12 +735,15 @@ function resolveChildFrame(writer: Writer, source: SourceElement): ChildFrame {
   return { id: childFrame, document: { ...document, source: root } }
 }
 
-function writeChildDocument(writer: Writer, source: SourceElement): ChildDocument {
-  const resolved = resolveChildFrame(writer, source)
+function writeChildDocument(writer: Writer, resolved: ChildFrame): ChildDocument {
   if ('unreadable' in resolved) {
     writer.log.note('frame-unreadable', resolved.unreadable)
     // An empty string would parse as a quirks-mode document, so the child has a full scaffold.
-    return writeDocument(writer, { compatMode: 'standards', ignored: NO_IGNORED }, writer.depth + 1)
+    return writeDocument(
+      writer,
+      { compatMode: 'standards', stateRecords: 0, sheets: new FrameSheets([]) },
+      writer.depth + 1,
+    )
   }
   writer.framesInUse.add(resolved.id)
   return writeDocument(writer, resolved.document, writer.depth + 1)
@@ -561,15 +758,24 @@ function lossCodeForDroppedFrameAttribute({ name, namespace }: Attribute): LossC
   return ADDRESS_ATTRIBUTES.has(name) ? 'reference-dropped' : 'attribute-dropped'
 }
 
+/** The one address that a captured frame's `srcdoc` document replaces. */
+function isFrameAddress({ name, namespace }: Attribute): boolean {
+  return namespace === undefined && name === 'src'
+}
+
 /**
  * Writes an `iframe` as a sandboxed `srcdoc` frame holding the child's own document, which is
  * escaped again as an attribute value. The tree holds the unescaped document and its tree.
  */
 function writeFrame(writer: Writer, source: SourceElement, parent: TreeElement): void {
+  // Decided before the attributes, so that a frame whose document the file holds loses no `src`.
+  const resolved = resolveChildFrame(writer, source)
+  const isCaptured = !('unreadable' in resolved)
   const allowed: Attribute[] = []
   for (const attribute of source.op.attributes) {
     if (IFRAME_ATTRIBUTES.has(attribute.name)) {
       allowed.push(attribute)
+    } else if (isCaptured && isFrameAddress(attribute)) {
     } else {
       writer.log.note(lossCodeForDroppedFrameAttribute(attribute), attribute.name)
     }
@@ -580,7 +786,7 @@ function writeFrame(writer: Writer, source: SourceElement, parent: TreeElement):
     if (isElement(child)) writer.log.note('invalid-nesting-dropped', child.op.name)
   }
   const attributes = keptAttributes(writer, 'iframe', allowed)
-  const child = writeChildDocument(writer, source)
+  const child = writeChildDocument(writer, resolved)
   // Count the escaped size first: escaping can grow a long document sixfold, and that string
   // must not be built if it is over the limit.
   if (writer.used.codeUnits + escapedAttributeLength(child.html) > writer.maxLength) {
@@ -648,6 +854,8 @@ function writeBody(writer: Writer, html: TreeElement, source: SourceElement | un
   const attributes = keptAttributes(writer, 'body', source?.op.attributes ?? [])
   const body = appendElement(writer, html, 'body', attributes)
   if (source) writeContent(writer, source, body)
+  // Adopted sheets cascade after the document's own.
+  for (const sheet of writer.sheets.takeAdopted(DOCUMENT_SCOPE)) writeSheet(writer, body, sheet)
   closeElement(writer, body)
 }
 
@@ -676,52 +884,58 @@ function writeStrays(
   }
 }
 
-/** How many records of each kind a frame holds that are not written. */
-interface IgnoredCounts {
-  stylesheets: number
-  others: number
-}
-
-const NO_IGNORED: IgnoredCounts = Object.freeze({ stylesheets: 0, others: 0 })
-
-/** Counts the records by kind, reading each once. Frames come from a capture, so a count is bounded. */
-function countIgnored(frame: FrameId, ignored: unknown): IgnoredCounts {
-  if (ignored === undefined) return NO_IGNORED
+/** How many state records a frame holds, reading each once. Frames come from a capture, so a count is bounded. */
+function countIgnored(frame: FrameId, ignored: unknown): number {
+  if (ignored === undefined) return 0
   if (!Array.isArray(ignored)) throw invalidInput(frame, 'the ignored records are not a list')
   if (ignored.length > RECORD_LIMITS.nodes) {
     throw invalidInput(frame, `${ignored.length} ignored records, over ${RECORD_LIMITS.nodes}`)
   }
-  const counts = { stylesheets: 0, others: 0 }
-  for (let index = 0; index < ignored.length; index += 1) {
-    const record: unknown = ignored[index]
-    const kind = isRecordObject(record) ? record.kind : undefined
-    if (kind === 'stylesheet') counts.stylesheets += 1
-    else counts.others += 1
+  return ignored.length
+}
+
+/**
+ * Plain copies of a frame's stylesheet records, in their order. A caller outside the packer may
+ * hand over getters that throw, or a segment of the wrong shape, so each record is copied and judged again.
+ */
+function copiedSheets(frame: FrameId, stylesheets: unknown): FrameSheets {
+  if (stylesheets === undefined) return new FrameSheets([])
+  if (!Array.isArray(stylesheets)) {
+    throw invalidInput(frame, 'the stylesheet records are not a list')
   }
-  return counts
+  const count = stylesheets.length
+  if (count > RECORD_LIMITS.nodes) {
+    throw invalidInput(frame, `${count} stylesheet records, over ${RECORD_LIMITS.nodes}`)
+  }
+  const copies: StylesheetRecord[] = []
+  for (let index = 0; index < count; index += 1) {
+    const copy = copyItem(stylesheets[index])
+    if (copy.kind !== 'stylesheet') throw invalidInput(frame, `record ${index} is not a stylesheet`)
+    if (copy.frame !== frame)
+      throw invalidInput(frame, `record ${index} belongs to frame ${copy.frame}`)
+    copies.push(copy)
+  }
+  return new FrameSheets(copies)
 }
 
 /** What one document is written from; no `source` writes the empty scaffold. */
 interface DocumentSource {
   compatMode: 'standards' | 'quirks'
-  ignored: IgnoredCounts
+  /** State records are counted and noted, not written. */
+  stateRecords: number
+  sheets: FrameSheets
   source?: SourceElement
-}
-
-function noteIgnoredRecords(log: LossLog, ignored: IgnoredCounts): void {
-  for (let count = 0; count < ignored.stylesheets; count += 1) {
-    log.note('style-dropped', 'stylesheet record')
-  }
-  for (let count = 0; count < ignored.others; count += 1) log.note('state-dropped', 'state record')
 }
 
 /** Writes one document: the scaffold, then what the page held. Nested frames are written inside it. */
 function writeDocument(shared: Shared, document: DocumentSource, depth: number): ChildDocument {
-  const writer: Writer = { ...shared, depth }
+  const writer: Writer = { ...shared, depth, sheets: document.sheets }
   const { source } = document
   charge(writer, doctypeTag('html'))
   if (document.compatMode === 'quirks') writer.log.note('quirks-mode-changed', 'quirks')
-  noteIgnoredRecords(writer.log, document.ignored)
+  for (let count = 0; count < document.stateRecords; count += 1) {
+    writer.log.note('state-dropped', 'state record')
+  }
 
   const html = openElement(writer, 'html', rootAttributes(writer, source?.op.attributes ?? []))
   // An `html` element is no shadow host, so this only reports the loss.
@@ -732,6 +946,10 @@ function writeDocument(shared: Shared, document: DocumentSource, depth: number):
   writeBody(writer, html, body)
   if (source) writeStrays(writer, html, source, head, body)
   closeElement(writer, html)
+  // A sheet that no element or scope of the written tree took was not written.
+  for (let count = 0; count < writer.sheets.unclaimed; count += 1) {
+    writer.log.note('style-dropped', 'stylesheet record')
+  }
 
   // Always standards: the scaffold writes a doctype, and `quirks-mode-changed` reports the change.
   const tree: TreeDocument = { doctypeName: 'html', compatMode: 'standards', extra: [], root: html }
@@ -761,13 +979,15 @@ function checkFrameDepth(frameDepth: number): void {
 /**
  * Writes one frame as the skeleton of a document, and the tree a correct parser must read from it.
  * Child frames named by `iframe` elements are written inside it, from `context.frames`.
- * `ignored` holds the stylesheet and state records of the frame, which are not written.
+ * `ignored` holds the state records of the frame, which are counted and not written. `stylesheets`
+ * holds its stylesheet records, which become `style` elements.
  */
 export function serializeFrame(
   frame: FrameRecord,
   ops: readonly NodeOp[],
   context: SerializeContext,
-  ignored: readonly (StylesheetRecord | StateRecord)[] = [],
+  ignored: readonly StateRecord[] = [],
+  stylesheets: readonly StylesheetRecord[] = [],
 ): SerializedFrame {
   if (!TOKEN_PREFIX.test(context.tokenPrefix)) {
     throw new PackmeinError('INVALID_INPUT', 'the token prefix must be letters and digits')
@@ -779,12 +999,15 @@ export function serializeFrame(
   const maxLength = checkedMaxLength(context.maxSkeletonLength)
   const frameId = frame.frame
   const compatMode = frame.compatMode
-  const ignoredCounts = countIgnored(frameId, ignored)
+  const documentRecords = {
+    stateRecords: countIgnored(frameId, ignored),
+    sheets: copiedSheets(frameId, stylesheets),
+  }
   const source = buildSource(frameId, ops)
   if (source?.op.namespace !== 'html' || source.op.name !== 'html') {
     throw invalidInput(frameId, 'the root element is not an html element')
   }
-  const log = createLossLog()
+  const log = context.log ?? createLossLog()
   const shared: Shared = {
     maxLength,
     used: { codeUnits: 0, nodes: 0 },
@@ -794,7 +1017,7 @@ export function serializeFrame(
     uses: [],
     context,
   }
-  chargeNodeBudget(shared, frameId, ops, ignoredCounts)
-  const { html, tree } = writeDocument(shared, { compatMode, ignored: ignoredCounts, source }, 0)
+  chargeNodeBudget(shared, frameId, ops, { compatMode, ...documentRecords })
+  const { html, tree } = writeDocument(shared, { compatMode, ...documentRecords, source }, 0)
   return { html, tree, losses: log.losses(), uses: shared.uses }
 }

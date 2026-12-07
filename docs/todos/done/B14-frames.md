@@ -101,7 +101,7 @@ Plan sections 5.1 and 9.2; `docs/agents/layout.md`; `packages/browser/README.md`
 
 - **A cooperating cross-origin frame** could post its records to the parent. Not built; the plan gives cross-origin frames to the host.
 - **Frames the early hook never covered** (`srcdoc`, `document.write`) run in realms the page may have tampered; the parent's getters read them, but a Proxy trick between realms was only tried in E10's one case.
-- **Frame `url`** may hold credentials or tokens. The host needs the real address, so only what reaches the file or the report is cleaned ([B17](../ready/B17-source-address-cleaning.md)).
+- **Frame `url`** may hold credentials or tokens. The host needs the real address, so only what reaches the file or the report is cleaned ([B17](../done/B17-source-address-cleaning.md)).
 - **Not decided:** whether a not-loaded frame should wait; waiting is the Chrome step's (timeouts are unsupported in a page).
 
 ## Definition of done
@@ -125,6 +125,8 @@ Plan sections 5.1 and 9.2; `docs/agents/layout.md`; `packages/browser/README.md`
 - **Tests.** `snapshot-frames.test.ts` has 34 cases in Chrome, `frame-items.test.ts` has 10 without a browser. The `frames-same-origin` fixture (page, middle frame, inner frame, a `srcdoc` frame) passes the offline check in Chromium, Firefox and WebKit and scores like its hand-written file in `new-document` and `isolated-world` mode. The `frames` fixture passes its `page` route. `snapshot-sessions.ts` holds what the shadow and frame tests share, and `snapshot-shadow.test.ts` now uses it.
 
 ### What C5b can rely on
+
+_The request also carries `parent` and `index` since [B14a](B14a-captured-frames-lose-nothing.md); the list below describes it without them._
 
 - **Ids.** The top frame is 0. A walk gives ids from one counter, in document order, to every `iframe` it meets inside the depth limit, readable or not. `WalkResult.firstFreeFrame` is the first id the walk did not use. A frame that the walk could not read has an `iframe` operation with `childFrame` equal to its id, no `frame` record, and one entry `{ frame, url }` in `WalkResult.frameRequests`.
 - **Request address.** `url` is the browser's resolved `src` when it starts with `http:` or `https:`, else an empty string. A sandboxed `srcdoc` frame has `url: ''`. The request holds no element handle, so two frames with the same address look alike. C5b needs its own way to match the walker's frame id to a Chrome frame, for example the `iframe` element's index among the document's frames. This is open question 2 below.
@@ -173,7 +175,7 @@ On the first CI run the `frames-same-origin` page scored 0.9918 on pixels agains
 
 ### Owner decisions (2026-12-07)
 
-- **Question 1 (D160):** the owner chose 'No loss (Recommended)'. A frame whose content is captured loses nothing; `reference-dropped` stays for a frame whose content was not captured. [B14a](../ready/B14a-captured-frames-lose-nothing.md) builds it, and the `reference-dropped` deviation above ends with it.
+- **Question 1 (D160):** the owner chose 'No loss (Recommended)'. A frame whose content is captured loses nothing; `reference-dropped` stays for a frame whose content was not captured. [B14a](B14a-captured-frames-lose-nothing.md) builds it, and the `reference-dropped` deviation above ends with it.
 - **Question 2 (D161):** the owner chose 'Yes, add it first (Recommended)'. B14a adds `parent` and `index` to the request before C5b relies on it; 'What C5b can rely on' above describes the request without them.
 - **Question 3 (D162):** the owner chose 'Yes, unreadable with a loss (Recommended)'. B14a writes a same-origin child over a record limit as unreadable with a loss, so the 'Documented' finding of round one is built there.
 - **Pixel threshold (D163):** the owner chose 'Keep 0.99, find the cause later (Recommended)'. The 0.99 threshold of `frames-same-origin` stays. Open item: the cause of the Linux Chrome score of 0.9918 against 0.999 is unverified, and no todo exists yet.
