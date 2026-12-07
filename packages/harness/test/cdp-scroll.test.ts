@@ -26,6 +26,8 @@ import { PIXEL, type Site, type SiteFile, startSite } from './request-site.ts'
 import { withinLimit } from './step-limit.ts'
 
 const STEP_LIMIT_MS = 60_000
+// Ample for a page of 12,000 px even on a loaded machine; the default is a proposal for real pages.
+const PATIENT = { scrollMs: 60_000 }
 const SECTION_TEXT = 'This section was added when its marker came into view.'
 
 let fixtures: FixtureServer | undefined
@@ -45,7 +47,7 @@ before(async () => {
       `<header id="head" style="margin-top:100px;position:sticky;top:20px">head</header>${SCREEN.repeat(6)}`,
     ),
     '/container.html': html(
-      `<div id="box" style="height:150px;overflow:auto"><div style="height:3000px">inside</div></div>${SCREEN.repeat(5)}`,
+      `<div id="box" style="height:400px;margin-top:200px;overflow:auto"><div style="height:3000px">inside</div></div>${SCREEN.repeat(5)}`,
     ),
     // Whatever scrolls the page sends it back to the top.
     '/rebound.html': html(
@@ -157,7 +159,7 @@ test(
         assert.equal(loadedTiles(tab), 0, 'no tile loads before the scroll')
         assert.equal(await evaluate(tab, 'document.visibilityState'), 'visible')
         assert.equal(await evaluate(tab, 'document.querySelectorAll("section").length'), 0)
-        const result = await scroll(tab)
+        const result = await scroll(tab, PATIENT)
         assert.equal(result.stopReason, 'bottom')
         assert.equal(result.restored, true)
         assert.ok(result.steps > 1 && result.steps <= 40, `${result.steps} steps`)
@@ -180,7 +182,7 @@ test(
         try {
           const capture = await limited(
             'capturing',
-            captureTopFrame(tab, lazyUrl(), { scroll: scrolling }),
+            captureTopFrame(tab, lazyUrl(), { scroll: scrolling, timeouts: PATIENT }),
           )
           try {
             const text = await textOfRecords(capture.items)
@@ -199,7 +201,7 @@ test(
 )
 
 test(
-  'with scripts off only the native lazy images load, which is the option working',
+  'with scripts off Chrome loads every lazy image at once, so the scroll adds nothing and the observer section never appears',
   BROWSER_TEST,
   async () => {
     await withChrome((client) =>
@@ -207,7 +209,9 @@ test(
         client,
         lazyUrl(),
         async (tab) => {
-          const result = await scroll(tab)
+          // Chrome 158 does not hold lazy images back when page scripts are off.
+          assert.equal(loadedTiles(tab), LAZY_TILE_COUNT)
+          const result = await scroll(tab, PATIENT)
           assert.equal(result.stopReason, 'bottom')
           assert.equal(loadedTiles(tab), LAZY_TILE_COUNT)
           // The observer never ran, so the page is as the server sent it. An isolated world reads it.
@@ -261,23 +265,31 @@ test(
   },
 )
 
-test('a scroll container inside the page is left where it was', BROWSER_TEST, async () => {
-  await withChrome((client) =>
-    inLoadedTab(client, siteUrl('/container.html'), async (tab) => {
-      assert.equal((await scroll(tab)).stopReason, 'bottom')
-      assert.equal(await evaluate(tab, 'document.getElementById("box").scrollTop'), 0)
-    }),
-  )
-})
+test(
+  'a scroll container under the wheel takes it: the scroll ends as stuck, the page stays at the top',
+  BROWSER_TEST,
+  async () => {
+    await withChrome((client) =>
+      inLoadedTab(client, siteUrl('/container.html'), async (tab) => {
+        const result = await scroll(tab)
+        assert.equal(result.stopReason, 'stuck')
+        assert.equal(result.steps, 1)
+        assert.equal((await layoutOf(tab)).offsetY, 0)
+        // The known limit: the container itself was scrolled by the wheel and is not put back.
+        assert.notEqual(await evaluate(tab, 'document.getElementById("box").scrollTop'), 0)
+      }),
+    )
+  },
+)
 
 test(
-  'a page that scrolls itself back to the top ends at the bound without a crash',
+  'a page that scrolls itself back to the top ends as stuck, without a crash',
   BROWSER_TEST,
   async () => {
     await withChrome((client) =>
       inLoadedTab(client, siteUrl('/rebound.html'), async (tab) => {
-        const result = await scroll(tab, { maxSteps: 4 })
-        assert.deepEqual(result, { stopReason: 'scroll-limit', steps: 4, restored: true })
+        const result = await scroll(tab)
+        assert.deepEqual(result, { stopReason: 'stuck', steps: 1, restored: true })
       }),
     )
   },

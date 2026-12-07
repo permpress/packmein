@@ -22,6 +22,8 @@ interface FakePageOptions {
   afterWheel?: (page: PageState) => void
   /** Chrome never answers a wheel event. */
   wheelHangs?: boolean
+  /** Chrome never answers the wheel events for which this is true. */
+  hangOnWheel?: (deltaY: number) => boolean
   /** Chrome's answer to `Page.getLayoutMetrics`, if it should be wrong. */
   rawMetrics?: unknown
   /** Whether the network is ever quiet. */
@@ -65,7 +67,7 @@ function fakePage(options: FakePageOptions) {
           }
           assert.deepEqual([type, x, y], ['mouseWheel', 640, 400])
           wheels.push(deltaY)
-          if (options.wheelHangs)
+          if (options.wheelHangs || options.hangOnWheel?.(deltaY))
             throw new CdpError('timeout', 'Input.dispatchMouseEvent got no reply')
           const max = Math.max(0, state.contentHeight - VIEWPORT)
           state.offsetY = Math.min(max, Math.max(0, state.offsetY + deltaY))
@@ -103,6 +105,7 @@ async function run(
   }
   result.then(finish, finish)
   for (let tick = 0; !done && tick < 2_000; tick += 1) await clock.advance(STEP_DWELL_MS)
+  assert.ok(done, 'scrollThrough did not finish')
   return result
 }
 
@@ -163,10 +166,10 @@ test('scrollMs ends the scroll by the clock, with the page restored', async () =
       state.contentHeight += 800
     },
   })
-  // Each step takes the dwell of 100 ms and a quiet network never comes within the 2,000 ms limit.
+  // Each step takes the dwell of 100 ms, as the network is quiet at once.
   const result = await run(page, { scrollMs: 500, maxSteps: 40 })
   assert.equal(result.stopReason, 'scroll-limit')
-  assert.ok(result.steps >= 1 && result.steps < 40, `${result.steps} steps`)
+  assert.equal(result.steps, 4)
   assert.equal(result.restored, true)
 })
 
@@ -174,13 +177,20 @@ test('a network that is never quiet waits only the step limit for each step', as
   const page = fakePage({ contentHeight: 1_600, quiet: 'never' })
   const clock = new FakeClock()
   const pending = scrollThrough(page.tab, { clock })
+  await settle()
   await clock.advance(STEP_DWELL_MS + STEP_LIMIT_MS - 1)
   assert.equal(page.wheels.length, 1)
+  // The step gives up at its limit, not later: the restore's wheel follows at once.
+  await clock.advance(1)
+  await settle()
+  assert.equal(page.wheels.length, 2)
   let finished = false
-  pending.finally(() => {
+  const finish = () => {
     finished = true
-  })
+  }
+  pending.then(finish, finish)
   for (let at = 0; !finished && at < 100; at += 1) await clock.advance(STEP_LIMIT_MS)
+  assert.ok(finished, 'scrollThrough did not finish')
   assert.equal((await pending).stopReason, 'bottom')
 })
 
@@ -189,8 +199,10 @@ test('a page that scrolls itself back to the top ends at the bound and does not 
     contentHeight: 4_000,
     onStep: (state) => {
       state.offsetY = 0
+      state.contentHeight += 10
     },
   })
+  // It grows a little each time, so it is not stuck; only the bound ends it.
   const result = await run(page, { maxSteps: 6 })
   assert.deepEqual(result, { stopReason: 'scroll-limit', steps: 6, restored: true })
 })
@@ -223,7 +235,7 @@ test('a page that will not go back reports restored: false after three tries', a
   assert.equal(page.wheels.filter((delta) => delta < 0).length, 3)
 })
 
-test('Chrome answering with sizes that are not numbers is a protocol failure', async () => {
+test('Chrome answering with sizes that are not usable ends the scroll, and nothing is sent', async () => {
   for (const rawMetrics of [
     undefined,
     {},
@@ -236,15 +248,21 @@ test('Chrome answering with sizes that are not numbers is a protocol failure', a
       cssContentSize: { height: 10 },
       cssLayoutViewport: { clientWidth: 1, clientHeight: 1, pageY: -1 },
     },
+    {
+      cssContentSize: { height: 10 },
+      cssLayoutViewport: { clientWidth: 1, clientHeight: 0, pageY: 0 },
+    },
   ]) {
     const page = fakePage({ contentHeight: 2_000, rawMetrics })
-    await assert.rejects(run(page), (error: unknown) => {
-      assert.ok(error instanceof CdpError)
-      assert.equal(error.kind, 'protocol')
-      return true
-    })
+    assert.deepEqual(await run(page), { stopReason: 'scroll-limit', steps: 0, restored: false })
     assert.deepEqual(page.wheels, [])
+    assert.deepEqual(page.focus, [true, false])
   }
+})
+
+test('a wheel that moves nothing on a page that does not grow ends the scroll as stuck', async () => {
+  const page = fakePage({ contentHeight: 4_000, afterWheel: (state) => (state.offsetY = 0) })
+  assert.deepEqual(await run(page), { stopReason: 'stuck', steps: 1, restored: true })
 })
 
 test('an abort ends the scroll with the signal reason', async () => {
@@ -283,5 +301,13 @@ test('the focus is given back after a failure too', async () => {
   const page = fakePage({ contentHeight: 2_400 })
   page.tab.table.whenQuiet = () => Promise.reject(new Error('the client closed'))
   await assert.rejects(run(page), /the client closed/)
+  assert.deepEqual(page.focus, [true, false])
+  assert.equal(page.state.offsetY, 0)
+})
+
+test('a restore that gets no answer is reported as not restored, without a failure', async () => {
+  const page = fakePage({ contentHeight: 2_400, hangOnWheel: (deltaY) => deltaY < 0 })
+  const result = await run(page)
+  assert.deepEqual(result, { stopReason: 'bottom', steps: 2, restored: false })
   assert.deepEqual(page.focus, [true, false])
 })

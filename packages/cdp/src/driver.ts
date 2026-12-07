@@ -300,6 +300,8 @@ export async function captureTopFrame(
             scrollMs,
             deadlineAt: waitDeadline(startedAt, totalMs),
             signal,
+          }).catch((error: unknown) => {
+            throw namedFailure(error)
           })
     const walk = await walkTopFrame(session, prepared, navigation, {
       ...options,

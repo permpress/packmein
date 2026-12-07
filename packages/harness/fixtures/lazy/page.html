@@ -5,8 +5,8 @@
     <title>Lazy shelf</title>
     <style>
       header { position: sticky; top: 0; background: #fff; height: 40px; }
-      .shelf { margin-top: 3000px; }
-      .shelf img { display: block; margin-bottom: 1500px; }
+      .shelf { margin-top: 9000px; }
+      .shelf img { display: block; margin-bottom: 300px; }
     </style>
   </head>
   <body>
@@ -25,6 +25,7 @@
       <img loading="lazy" src="tile-9.png" width="40" height="40" alt="Tile 9">
     </div>
     <div id="marker"></div>
+    <div style="height: 2000px"></div>
     <script>
       // A section that exists only once a reader has scrolled to its marker.
       new IntersectionObserver((entries, observer) => {

@@ -16,6 +16,8 @@ export const STEP_QUIET_MS = 250
 export const STEP_LIMIT_MS = 2_000
 /** A command that Chrome does not answer in this time ends the scroll: the page is not taking input. */
 const COMMAND_TIMEOUT_MS = STEP_LIMIT_MS
+/** How long putting the page back may take after the scroll's own time is spent. */
+const RESTORE_BUDGET_MS = 3_000
 /** Wheel events that put the page back at its first offset, before giving up. */
 const RESTORE_TRIES = 3
 /** A scroll offset within this many pixels of its target counts as there. */
@@ -26,6 +28,8 @@ export type ScrollStop =
   | 'fits'
   /** The bottom was reached and the page had stopped growing. */
   | 'bottom'
+  /** Wheel events no longer moved the page and it did not grow: something else takes them. */
+  | 'stuck'
   /** `maxSteps`, `scrollMs` or the capture's deadline ended the scroll first. */
   | 'scroll-limit'
 
@@ -62,8 +66,8 @@ interface Layout {
   offsetY: number
 }
 
-function whole(value: unknown, name: string): number {
-  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+function size(value: unknown, name: string, least = 0): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < least) {
     throw new CdpError('protocol', `Page.getLayoutMetrics answered a bad ${name}`)
   }
   return value
@@ -74,10 +78,10 @@ function layoutOf(answer: unknown): Layout {
   const metrics = (answer ?? {}) as Record<string, Record<string, unknown> | undefined>
   const viewport = metrics.cssLayoutViewport
   return {
-    contentHeight: whole(metrics.cssContentSize?.height, 'content height'),
-    viewportWidth: whole(viewport?.clientWidth, 'viewport width'),
-    viewportHeight: whole(viewport?.clientHeight, 'viewport height'),
-    offsetY: whole(viewport?.pageY, 'scroll offset'),
+    contentHeight: size(metrics.cssContentSize?.height, 'content height'),
+    viewportWidth: size(viewport?.clientWidth, 'viewport width'),
+    viewportHeight: size(viewport?.clientHeight, 'viewport height', Number.MIN_VALUE),
+    offsetY: size(viewport?.pageY, 'scroll offset'),
   }
 }
 
@@ -114,9 +118,9 @@ const atBottom = (layout: Layout) =>
  * Scrolls the top document from its first offset to its bottom in steps of one viewport, so that
  * lazy images, lazy frames and scroll-triggered content load, then scrolls back to where it began.
  * Only wheel events are sent, never a click or a key. A scroll container inside the page and a
- * frame are not scrolled: the wheel goes to the middle of the top document. The page must be
- * visible, which headless Chrome reports. Scrolling changes the page, which is why it can be
- * switched off.
+ * frame are not scrolled: the wheel goes to the middle of the top document, and a scroll that
+ * stops moving the page ends as `stuck`. Headless Chrome reports the page as visible, which a test
+ * checks. Scrolling changes the page, which is why it can be switched off.
  */
 export async function scrollThrough(
   tab: ScrollTab,
@@ -133,10 +137,6 @@ export async function scrollThrough(
     throw new PackmeinError('INVALID_INPUT', 'timeouts.scrollMs must be above 0')
   }
   const { session } = tab.page
-  const began = await readLayout(session, signal)
-  if (began.contentHeight <= began.viewportHeight) {
-    return { stopReason: 'fits', steps: 0, restored: true }
-  }
   const scrollUntil = Math.min(
     clock.now() + scrollMs,
     options.deadlineAt ?? Number.POSITIVE_INFINITY,
@@ -165,7 +165,7 @@ export async function scrollThrough(
 
   let steps = 0
 
-  async function scrollDown(): Promise<ScrollStop> {
+  async function scrollDown(began: Layout): Promise<ScrollStop> {
     let layout = began
     while (steps < maxSteps) {
       if (clock.now() >= scrollUntil) return 'scroll-limit'
@@ -174,50 +174,67 @@ export async function scrollThrough(
       await letPageReact(Math.min(STEP_LIMIT_MS, scrollUntil - clock.now()))
       const next = await readLayout(session, signal)
       const grew = next.contentHeight > layout.contentHeight
+      const moved = Math.abs(next.offsetY - layout.offsetY) > TOLERANCE_PX
       layout = next
       if (atBottom(next) && !grew) return 'bottom'
+      if (!moved && !grew) return 'stuck'
     }
     return 'scroll-limit'
   }
 
-  async function scrollBack(): Promise<boolean> {
-    try {
-      return await tryScrollBack()
-    } catch (error) {
-      // A page that does not answer cannot be put back; that is reported, not thrown.
-      if (error instanceof CdpError && error.kind === 'timeout') return false
-      throw error
-    }
-  }
-
-  async function tryScrollBack(): Promise<boolean> {
+  /** Puts the page back at `target`, within a budget that starts when the scroll's own time is spent. */
+  async function scrollBack(target: number): Promise<boolean> {
+    const restoreUntil = Math.max(scrollUntil, clock.now()) + RESTORE_BUDGET_MS
     for (let attempt = 0; attempt < RESTORE_TRIES; attempt += 1) {
       const layout = await readLayout(session, signal)
-      const distance = began.offsetY - layout.offsetY
+      const distance = target - layout.offsetY
       if (Math.abs(distance) <= TOLERANCE_PX) return true
+      if (clock.now() >= restoreUntil) return false
       await sendWheel(session, layout, distance, signal)
-      await letPageReact(STEP_LIMIT_MS)
+      await letPageReact(Math.min(STEP_LIMIT_MS, restoreUntil - clock.now()))
     }
     const last = await readLayout(session, signal)
-    return Math.abs(began.offsetY - last.offsetY) <= TOLERANCE_PX
+    return Math.abs(target - last.offsetY) <= TOLERANCE_PX
   }
 
-  // A page that is not the browser's focused one may never answer an input event.
-  await session.send('Emulation.setFocusEmulationEnabled', { enabled: true }, { signal })
+  /** A page that does not answer, or answers oddly, is copied as it stands: the scroll is a known limit (D81). */
+  const isSoftFailure = (error: unknown) =>
+    error instanceof CdpError &&
+    (error.kind === 'timeout' || error.kind === 'command' || error.kind === 'protocol')
+
+  const noMove = (stopReason: ScrollStop): ScrollResult => ({ stopReason, steps, restored: false })
+
   try {
+    // A page that is not the browser's focused one may never answer an input event.
+    await session.send(
+      'Emulation.setFocusEmulationEnabled',
+      { enabled: true },
+      { signal, timeoutMs: COMMAND_TIMEOUT_MS },
+    )
+    const began = await readLayout(session, signal)
+    if (began.contentHeight <= began.viewportHeight) {
+      return { stopReason: 'fits', steps: 0, restored: true }
+    }
     let stopReason: ScrollStop
     try {
-      stopReason = await scrollDown()
+      stopReason = await scrollDown(began)
     } catch (error) {
-      // A page that does not answer is not a failure of the capture: it is copied as it stands.
-      if (!(error instanceof CdpError && error.kind === 'timeout')) {
-        // The page is put back on a failure too, but the failure is what the caller hears about.
-        await scrollBack().catch(() => {})
+      // The page is put back on a failure too, but a failure that is not soft is what the caller hears about.
+      if (!isSoftFailure(error)) {
+        await scrollBack(began.offsetY).catch(() => {})
         throw error
       }
       stopReason = 'scroll-limit'
     }
-    return { stopReason, steps, restored: await scrollBack() }
+    try {
+      return { stopReason, steps, restored: await scrollBack(began.offsetY) }
+    } catch (error) {
+      if (!isSoftFailure(error)) throw error
+      return noMove(stopReason)
+    }
+  } catch (error) {
+    if (!isSoftFailure(error)) throw error
+    return noMove('scroll-limit')
   } finally {
     // The copy sees the page's own focus again. The page may be gone, and then there is nothing to undo.
     await session
