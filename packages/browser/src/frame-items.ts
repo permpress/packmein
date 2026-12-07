@@ -3,6 +3,7 @@ import {
   type CaptureFrame,
   type CaptureItem,
   type FrameId,
+  type NodeOp,
   PackmeinError,
   RECORD_LIMITS,
 } from '@packmein/core'
@@ -43,17 +44,25 @@ function createScope(saved: SavedGetters, request: { frame: FrameId; firstFreeFr
       if (item.kind === 'frame') {
         const own = item.frame === request.frame
         if (!own && !(isFrameId(item.frame) && item.frame >= request.firstFreeFrame)) {
-          refuse(request, `defined frame ${String(item.frame)}, which it may not`)
+          refuse(request, `defined frame ${item.frame}, which it may not`)
         }
         declared[item.frame] = true
         reserve(item.frame)
       } else if (item.kind === 'nodes' || item.kind === 'stylesheet' || item.kind === 'state') {
         if (declared[item.frame] !== true) {
-          refuse(request, `sent records for frame ${String(item.frame)} before defining it`)
+          refuse(request, `sent records for frame ${item.frame} before defining it`)
         }
       }
       if (item.kind === 'nodes') {
-        for (const op of item.ops) if (op.op === 'element') reserve(op.childFrame)
+        for (let at = 0; at < item.ops.length; at++) {
+          const op = item.ops[at] as NodeOp
+          if (op.op !== 'element' || op.childFrame === undefined) continue
+          // A frame below the free ids is the page's own, or another request's.
+          if (!isFrameId(op.childFrame) || op.childFrame < request.firstFreeFrame) {
+            refuse(request, `named frame ${op.childFrame} as a child, which it may not`)
+          }
+          reserve(op.childFrame)
+        }
       }
     },
   }

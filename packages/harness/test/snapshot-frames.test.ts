@@ -208,6 +208,19 @@ test(
   },
 )
 
+test('a frame with a relative src that has not loaded is asked of the host', BROWSER_TEST, async () => {
+  const result = await walked(
+    sessions.pageWorld,
+    `document.body.innerHTML = '<div style="height: 5000px"></div>'
+     const frame = document.createElement('iframe')
+     frame.loading = 'lazy'
+     frame.setAttribute('src', 'frame-a.html')
+     document.body.append(frame)`,
+  )
+  assert.deepEqual(frameIds(result), [0])
+  assert.deepEqual(result.frameRequests, [{ frame: 1, url: sameOrigin('frame-a.html') }])
+})
+
 test('a lazy frame that never loaded is asked of the host', BROWSER_TEST, async () => {
   const url = sameOrigin('frame-a.html')
   const result = await walked(
@@ -541,7 +554,7 @@ test(
 )
 
 test(
-  'records with a frame id that no frame record gave are refused by the packer',
+  'a hook's records for a frame that it was not given are refused',
   BROWSER_TEST,
   async () => {
     const stray = await capture(

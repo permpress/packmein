@@ -350,33 +350,19 @@ const HTTP_LETTERS = ['hH', 'tT', 'tT', 'pP']
 
 /**
  * Whether `text` starts with `http:` or `https:`, in any letter case, after leading blanks. Read by
- * index, because the page may have replaced the methods of `String`.
+ * index and always within the length, because an index past the end of a string reaches
+ * `String.prototype`, and the page may have replaced its methods.
  */
 function startsWithHttpScheme(text: string): boolean {
+  const length = text.length
   let at = 0
-  while (at < text.length && (text[at] === ' ' || text[at] === '\t' || text[at] === '\n')) at++
+  while (at < length && (text[at] === ' ' || text[at] === '\t' || text[at] === '\n')) at++
   for (let letter = 0; letter < HTTP_LETTERS.length; letter++, at++) {
     const expected = HTTP_LETTERS[letter] as string
-    if (text[at] !== expected[0] && text[at] !== expected[1]) return false
+    if (at >= length || (text[at] !== expected[0] && text[at] !== expected[1])) return false
   }
-  if (text[at] === 's' || text[at] === 'S') at++
-  return text[at] === ':'
-}
-
-/**
- * Whether the `iframe` is told to load a page over the network: its own `src` attribute (as the
- * walker read it, not as the browser resolves it) holds an `http` or `https` address. An empty
- * `src` resolves to the parent's address but loads `about:blank`, and a `javascript:` or `data:`
- * address never leaves its first document or gets another origin.
- */
-function loadsFromNetwork(element: ElementOp): boolean {
-  for (let at = 0; at < element.attributes.length; at++) {
-    const attribute = element.attributes[at] as Attribute
-    if (attribute.namespace === undefined && attribute.name === 'src') {
-      return typeof attribute.value === 'string' && startsWithHttpScheme(attribute.value)
-    }
-  }
-  return false
+  if (at < length && (text[at] === 's' || text[at] === 'S')) at++
+  return at < length && text[at] === ':'
 }
 
 /** The address that a hook is asked for: the resolved `src` when it is `http` or `https`, else none. */
@@ -387,6 +373,32 @@ function frameAddressOf(saved: SavedGetters, iframe: Element): string {
   } catch {
     return ''
   }
+}
+
+/** Whether `text` holds anything but blanks. */
+function hasContent(text: string): boolean {
+  for (let at = 0; at < text.length; at++) {
+    if (text[at] !== ' ' && text[at] !== '\t' && text[at] !== '\n') return true
+  }
+  return false
+}
+
+/**
+ * Whether the `iframe` is told to load a page over the network: its own `src` attribute (as the
+ * walker read it) is not empty, and the browser resolves it to an `http` or `https` address. An
+ * empty `src` resolves to the parent's address but loads `about:blank`, and a `javascript:` or
+ * `data:` address never leaves its first document or gets another origin.
+ */
+function loadsFromNetwork(saved: SavedGetters, iframe: Element, element: ElementOp): boolean {
+  for (let at = 0; at < element.attributes.length; at++) {
+    const attribute = element.attributes[at] as Attribute
+    // Own properties only: a plain attribute has no `namespace`, and `Object.prototype` may.
+    if (saved.ownValue(attribute, 'namespace') === undefined && attribute.name === 'src') {
+      if (typeof attribute.value !== 'string' || !hasContent(attribute.value)) return false
+      return frameAddressOf(saved, iframe) !== ''
+    }
+  }
+  return false
 }
 
 /**
@@ -405,7 +417,7 @@ function readChildFrame(
   const { saved } = reading
   const frame = reading.nextFrame
   reading.nextFrame += 1
-  const document = readableDocumentOf(saved, iframe, loadsFromNetwork(element))
+  const document = readableDocumentOf(saved, iframe, loadsFromNetwork(saved, iframe, element))
   if (document === undefined) {
     saved.append(reading.requests, { frame, url: frameAddressOf(saved, iframe) })
   } else {

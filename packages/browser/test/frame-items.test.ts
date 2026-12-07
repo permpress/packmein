@@ -189,3 +189,20 @@ test('a hook that holds more items than a capture may is refused', async () => {
   }
   await assert.rejects(itemsOf(hook), refused)
 })
+
+test('a hook may not name a frame below the free ids as a child', async () => {
+  const hook: CaptureFrame = async function* (request) {
+    yield frameRecord(request.frame)
+    const iframe: NodeOp = {
+      op: 'element',
+      id: 1,
+      parent: 0,
+      namespace: 'html',
+      name: 'iframe',
+      attributes: [],
+      childFrame: 2,
+    }
+    yield { kind: 'nodes', frame: request.frame, ops: [iframe] }
+  }
+  await assert.rejects(itemsOf(hook), refused)
+})
