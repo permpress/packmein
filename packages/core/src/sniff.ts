@@ -1,5 +1,7 @@
-/** The bytes `sniffMediaType` reads: more than the longest signature, 12 bytes (`RIFF`, a size, `WEBP`), to leave room for new ones. */
-export const SNIFF_BYTES = 16
+import { sniffIsoMediaType } from './iso-brands.ts'
+
+/** The bytes `sniffMediaType` reads: room for the 12-byte signatures and for twelve brands of an `ftyp` box. */
+export const SNIFF_BYTES = 64
 
 /** Bytes to match, with `undefined` for a byte that may be anything. */
 type Signature = readonly (number | undefined)[]
@@ -16,10 +18,6 @@ const SIGNATURES: readonly { mediaType: string; signature: Signature }[] = [
   { mediaType: 'image/gif', signature: ascii('GIF87a') },
   { mediaType: 'image/gif', signature: ascii('GIF89a') },
   { mediaType: 'image/webp', signature: [...ascii('RIFF'), ...ANY_FOUR_BYTES, ...ascii('WEBP')] },
-  { mediaType: 'image/avif', signature: [...ANY_FOUR_BYTES, ...ascii('ftypavif')] },
-  { mediaType: 'image/avif', signature: [...ANY_FOUR_BYTES, ...ascii('ftypavis')] },
-  // After the image brands above: an AVIF file is also an ISO media file.
-  { mediaType: 'video/mp4', signature: [...ANY_FOUR_BYTES, ...ascii('ftyp')] },
   { mediaType: 'audio/ogg', signature: ascii('OggS') },
   { mediaType: 'audio/wav', signature: [...ascii('RIFF'), ...ANY_FOUR_BYTES, ...ascii('WAVE')] },
   { mediaType: 'video/webm', signature: [0x1a, 0x45, 0xdf, 0xa3] },
@@ -63,7 +61,12 @@ function isMpegFrameHeader(head: Uint8Array): boolean {
  * not an image, a playable file or a font that packmein knows. Only the first `SNIFF_BYTES`
  * bytes are read. A signature says how a file starts, not that a decoder can read it safely.
  */
-export function sniffMediaType(head: Uint8Array): string | undefined {
+export function sniffMediaType(givenHead: Uint8Array): string | undefined {
+  // A caller may pass more than `SNIFF_BYTES`; later bytes must never change the answer.
+  const head = givenHead.subarray(0, SNIFF_BYTES)
+  // First: the four size bytes of an `ftyp` box may spell the start of another signature.
+  const isoType = sniffIsoMediaType(head)
+  if (isoType) return isoType
   const known = SIGNATURES.find(({ signature }) => startsWith(head, signature))
   if (known) return known.mediaType
   return isMpegFrameHeader(head) ? 'audio/mpeg' : undefined
