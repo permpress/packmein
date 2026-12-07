@@ -5,7 +5,7 @@
 | Field | Value |
 |---|---|
 | ID | `C6c` |
-| Status | `ongoing` |
+| Status | `done` |
 | Plan | [packmein v1](../../plans/packmein-v1.md), section 9.4 (C5a, C6a); decision D173 |
 | Depends on | C5a, C5b, C6a |
 | ADRs | None |
@@ -22,10 +22,10 @@ Make `packTopFrame` hand a C6a byte fetcher to `pack`, so the Chrome route embed
 
 - `packages/cdp/src/driver.ts`: `captureTopFrame` and `packTopFrame`. `pack(capture.items, {...})` passes no `fetchResource`, so every resource request is unreadable.
 - `packages/cdp/src/bytes.ts`: `createByteFetcher({ client, table, ... })`. It reads each body as its request ends, so it must exist before the navigation. Its `stop()` releases the spool. A spool the caller passes is the caller's; `stop()` discards only what the fetcher stored.
-- [C6a](../done/C6a-cdp-bytes-at-load.md): the fetcher and its reasons for a miss. [C6b](C6b-cdp-byte-fallbacks.md): content and network fallbacks for a miss; not this todo.
+- [C6a](C6a-cdp-bytes-at-load.md): the fetcher and its reasons for a miss. [C6b](../ready/C6b-cdp-byte-fallbacks.md): content and network fallbacks for a miss; not this todo.
 - The request table of the tab (`CaptureTab`) already watches every session, C5b's frames included.
-- [C5d](C5d-frame-capture-follow-ups.md) also edits `driver.ts`. Merge whichever lands second with care.
-- Fonts score 0 on both the page and Chrome routes in the same scorecard. [B12d](B12d-fonts.md) owns that, not this todo.
+- [C5d](../ready/C5d-frame-capture-follow-ups.md) also edits `driver.ts`. Merge whichever lands second with care.
+- Fonts score 0 on both the page and Chrome routes in the same scorecard. [B12d](../ready/B12d-fonts.md) owns that, not this todo.
 
 ## Scope
 
@@ -44,13 +44,13 @@ Make `packTopFrame` hand a C6a byte fetcher to `pack`, so the Chrome route embed
 
 ## Steps
 
-- [ ] Check the dependencies: `ls docs/todos/done/C5a-*.md docs/todos/done/C5b-*.md docs/todos/done/C6a-*.md` lists all three.
-- [ ] Read how `captureTopFrame` returns `release` and where `packTopFrame` calls it. Decide where the fetcher lives: the capture owns it and `release` stops it.
-- [ ] Create the fetcher before `navigate`, so that no request ends unwatched.
-- [ ] Pass the fetcher's hook to `pack` under the option that the page route uses. Read `packages/core/src/options.ts` for its name.
-- [ ] Release the fetcher on success, on failure and on abort. Test each with a scripted session that counts spool keys left.
-- [ ] Run the `image` and `srcset` fixtures through `packTopFrame` in Chrome. Score them with the harness measures and compare with the page route's numbers from the scorecard.
-- [ ] Update the README and `layout.md`.
+- [x] Check the dependencies: `ls docs/todos/done/C5a-*.md docs/todos/done/C5b-*.md docs/todos/done/C6a-*.md` lists all three.
+- [x] Read how `captureTopFrame` returns `release` and where `packTopFrame` calls it. Decide where the fetcher lives: the capture owns it and `release` stops it.
+- [x] Create the fetcher before `navigate`, so that no request ends unwatched.
+- [x] Pass the fetcher's hook to `pack` under the option that the page route uses. Read `packages/core/src/options.ts` for its name.
+- [x] Release the fetcher on success, on failure and on abort. Test each with a scripted session that counts spool keys left.
+- [x] Run the `image` and `srcset` fixtures through `packTopFrame` in Chrome. Score them with the harness measures and compare with the page route's numbers from the scorecard.
+- [x] Update the README and `layout.md`.
 
 ## Edge cases (must be covered)
 
@@ -92,10 +92,56 @@ make test
 
 ## Definition of done
 
-- [ ] Claimed: first commit moved this file `ready/` -> `ongoing/`
-- [ ] Follows the applicable guidelines
-- [ ] Both `/code-review` rounds run per `AGENTS.md`; findings and fixes in commit messages
-- [ ] `/write-readable-code` run if code changed; findings fixed or explained, listed in commit messages
-- [ ] Prose drafted with `/writing` and reviewed with `/writing-review`
-- [ ] `make check` and `make test` green
-- [ ] Moved `ongoing/` -> `done/` in the last work commit; plan updated; Implementation Record added
+- [x] Claimed: first commit moved this file `ready/` -> `ongoing/`
+- [x] Follows the applicable guidelines
+- [x] Both `/code-review` rounds run per `AGENTS.md`; findings and fixes in commit messages
+- [x] `/write-readable-code` run if code changed; findings fixed or explained, listed in commit messages
+- [x] Prose drafted with `/writing` and reviewed with `/writing-review`
+- [x] `make check` and `make test` green
+- [x] Moved `ongoing/` -> `done/` in the last work commit; plan updated; Implementation Record added
+
+## Implementation Record (2026-12-07)
+
+### What was built
+
+- `captureTopFrame` makes the byte fetcher before it navigates, from the tab's client and request table, with `limits.resourceBytes` and the caller's `spool` (a new `TopFrameOptions.spool`). `release()` stops it, and so does every error and abort path.
+- The walk of each frame already listed the resources its records name (`resourceRequests`), but the driver dropped them. `checkedWalk` now keeps and checks them, `readChildFrames` renumbers their frames, and `src/resource-items.ts` turns them into resource records and chunks. `TopFrameCapture.items` gives the records first and these items after them, as the page route does.
+- `packTopFrame` gives `pack` a spool whose release waits, stops the fetcher, and then releases the caller's spool. A failure of that cleanup is reported only when the capture itself succeeded.
+- `shownAddress` is exported from `@packmein/browser`, so a record names its address without credentials. The injected bundle is unchanged.
+- The fetcher's spool keys start with a NUL character, so they cannot meet the packer's keys (addresses) in a shared spool.
+
+### Scores on the Chrome route (scorecard, one fixture at a time, before and after)
+
+| Fixture | Before | After |
+|---|---|---|
+| `image` | `partial`, `resource-unreadable`, resources 0, boxes 0.67, placed 0.33 | `complete`, no loss, every score 1 |
+| `srcset` | `partial`, `resource-unreadable`, resources 0, boxes 0.65, placed 0.29 | `complete`, no loss, every score 1 |
+| `lazy` | `resource-unreadable` among its losses; pixels 0.9752 | that loss is gone; pixels 0.9521 (it still fails on style and boxes, as before) |
+| `frames`, `stylesheet`, `font`, `text`, `state` | as recorded 2026-12-07 | unchanged |
+
+### Deviations
+
+- The todo says to pass the fetcher's hook to `pack`. `pack` has no such option: the page route yields resource items after its records, so the Chrome route does the same.
+- A resource request found in a frame is fetched like the top frame's. The todo names the top frame only.
+- Tests: 7 unit cases for the items, 3 scripted captures that fail or abort after a body was read, and 6 Chrome cases in `cdp-capture-resources.test.ts`. The todo asks for a scripted success case. The success path is covered by the Chrome case with a caller spool only, which Bun skips.
+- `collect` in the harness helpers drops chunks, and `cdp-scroll.test.ts` uses it, because `items` now carries them.
+
+### Reviews
+
+- Opus round 1 (source). Fixed: the fetcher's keys could meet the packer's in a shared spool; an address that one frame showed loaded and another not stayed failed; items read after `release` marked every image failed; `release` hid its failures.
+- Opus round 2 (independent). Fixed: `pack` released the caller's spool while the fetcher still wrote to it; a release error could replace the capture's own; the fetcher's stream order was checked less strictly than the page route's.
+- Readability: a fresh Opus subagent given the diff and the skill; its findings are in their own commit.
+- Prose: drafted with the writing rules and reviewed with `writing-review` as a self-review, not an independent one.
+
+### Checks
+
+Locally: `pnpm run check-code`; the whole core, browser and cdp suites (1,417 cases); and the Chrome files `cdp-capture-resources`, `cdp-capture-text`, `cdp-capture-frames`, `cdp-scroll` and `cdp-bytes`, one at a time. The sharded GitHub run, Bun included, is the gate and is named in the PR. No changeset (D23).
+
+### Open
+
+- Two frames may give one handle to two addresses that differ only by credentials or `data:` heads. The second frame then points at the first one's bytes.
+- No running `totalBytes` guard as on the page route: `pack` checks at the end. Each loaded body sits in the fetcher's spool and again in the packer's, until C9a.
+- The table finds a request by a linear scan per address (`byUrl`); a page with tens of thousands of addresses is slow.
+- The fetcher goes on reading loads that end while `pack` runs.
+- An image whose `loadingFinished` has not arrived when its item is asked for is `failed`; C6b may rescue it.
+- `lazy` pixels fell from 0.9752 to 0.9521 now that its images are embedded: owner question below.

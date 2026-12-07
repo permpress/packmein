@@ -165,4 +165,4 @@ make ci
 - D126: 'Yes (Recommended)'. For one address requested twice, any request that gave bytes serves.
 - D127: 'Internal, carried by losses (Recommended)'. The miss reasons stay internal; [C9b](../ready/C9b-node-capture.md) writes the losses.
 - D128: 'C10/C13 measure it (Recommended)'. [C10](../ready/C10-chrome-verification-of-large-output.md) and [C13](../ready/C13-stated-page-sizes.md) measure the memory of the 24 MiB image.
-- Answered 2026-12-07 (D173): [C6c](../ready/C6c-wire-byte-fetcher-into-chrome-capture.md) wires the fetcher into `packTopFrame`.
+- Answered 2026-12-07 (D173): [C6c](C6c-wire-byte-fetcher-into-chrome-capture.md) wires the fetcher into `packTopFrame`.
