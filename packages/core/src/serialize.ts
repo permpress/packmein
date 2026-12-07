@@ -432,12 +432,6 @@ function writeChild(writer: Writer, child: SourceChild, parent: TreeElement): vo
     writer.log.note('invalid-nesting-dropped', child.op.name)
     return
   }
-  // The walk wrote the image the browser chose as the `img`'s `src`, so the sources lose nothing.
-  const isPictureSource =
-    child.op.namespace === 'html' && child.op.name === 'source' && parent.name === 'picture'
-  if (isPictureSource && child.children.length === 0) {
-    return
-  }
   const fate = judgeElement(child.op)
   if (fate.action === 'drop') {
     if (fate.lossCode) writer.log.note(fate.lossCode, fate.lossName)
@@ -456,7 +450,37 @@ function writeChild(writer: Writer, child: SourceChild, parent: TreeElement): vo
 /** The shadow root of `source` first, as a parser reads it, then its light children. */
 function writeContent(writer: Writer, source: SourceElement, element: TreeElement): void {
   if (source.shadow) writeShadowRoot(writer, source.shadow, element)
-  for (const child of source.children) writeChild(writer, child, element)
+  const isPicture = source.op.namespace === 'html' && source.op.name === 'picture'
+  const hasChosenImage = isPicture && source.children.some(isImageWithSrc)
+  for (const child of source.children) {
+    if (isPicture && isHtmlSource(child)) {
+      writePictureSource(writer, child, hasChosenImage)
+      continue
+    }
+    writeChild(writer, child, element)
+  }
+}
+
+const isHtmlSource = (child: SourceChild): child is SourceElement =>
+  isElement(child) && child.op.namespace === 'html' && child.op.name === 'source'
+
+const isImageWithSrc = (child: SourceChild): boolean =>
+  isElement(child) &&
+  child.op.namespace === 'html' &&
+  child.op.name === 'img' &&
+  child.op.attributes.some(({ name }) => name === 'src')
+
+/**
+ * A `source` of a `picture` is left out. The walk wrote the image the browser chose as the `src` of
+ * the `img` and kept no `srcset` on the source, so nothing is lost. A source that still holds a
+ * candidate list, children or a shadow root, or a picture with no image to show, loses its candidates.
+ */
+function writePictureSource(writer: Writer, source: SourceElement, hasChosenImage: boolean): void {
+  const holdsCandidates =
+    source.children.length > 0 ||
+    source.shadow !== undefined ||
+    source.op.attributes.some(({ name }) => name === 'srcset')
+  if (holdsCandidates || !hasChosenImage) writer.log.note('reference-dropped', 'srcset')
 }
 
 /**

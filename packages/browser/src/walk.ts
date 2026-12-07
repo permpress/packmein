@@ -302,15 +302,17 @@ function readAttributes(
     )
   }
   if (isImage && !hasSrc) {
-    // The `src` written here is one attribute more than the element had.
-    if (attributes.length >= RECORD_LIMITS.attributesPerElement) {
-      refuseOverLimit(
-        `element ${id} would hold over attributesPerElement (${RECORD_LIMITS.attributesPerElement}) attributes with the chosen image`,
-        `an element with ${length} attributes, over attributesPerElement (${RECORD_LIMITS.attributesPerElement}) once its image is named`,
-      )
-    }
     const handle = claimChosen(element, srcset)
-    if (handle !== undefined) saved.append(attributes, { name: 'src', value: { resource: handle } })
+    if (handle !== undefined) {
+      // The `src` written here is one attribute more than the element had.
+      if (attributes.length >= RECORD_LIMITS.attributesPerElement) {
+        refuseOverLimit(
+          `element ${id} would hold over attributesPerElement (${RECORD_LIMITS.attributesPerElement}) attributes with the chosen image`,
+          `an element with ${length} attributes, over attributesPerElement (${RECORD_LIMITS.attributesPerElement}) once its image is named`,
+        )
+      }
+      saved.append(attributes, { name: 'src', value: { resource: handle } })
+    }
   }
   return attributes
 }

@@ -735,18 +735,33 @@ for (const { name, page, code } of DROP_SITES) {
   })
 }
 
-test('a source inside a picture is left out with no loss, and the img keeps its own attributes', () => {
+test('a source inside a picture with a chosen image is left out with no loss', () => {
   const result = serializePage([
     h(
       'picture',
       {},
-      h('source', { media: '(min-width: 1px)', srcset: 'a.png 1x' }),
-      h('source', { type: 'image/avif', srcset: { resource: 'r1' } }),
-      h('img', { alt: 'x' }),
+      h('source', { media: '(min-width: 1px)' }),
+      h('source', { type: 'image/avif' }),
+      h('img', { src: { resource: 'r1' }, alt: 'x' }),
     ),
   ])
   assert.equal(bodyHtml(result), '<picture><img alt="x"></picture>')
-  assert.deepEqual(result.losses, [])
+  assert.deepEqual(
+    result.losses.map(({ code }) => code),
+    ['resource-unreadable'],
+  )
+})
+
+test('a source that still holds a srcset is a reference-dropped loss', () => {
+  const result = serializePage([
+    h('picture', {}, h('source', { srcset: 'a.png 1x' }), h('img', { src: { resource: 'r1' } })),
+  ])
+  assert.ok(result.losses.some(({ code }) => code === 'reference-dropped'))
+})
+
+test('a picture with no image to show loses its sources', () => {
+  const result = serializePage([h('picture', {}, h('source', {}), h('img'))])
+  assert.deepEqual(result.losses, [{ code: 'reference-dropped', detail: 'srcset (1)' }])
 })
 
 test('a source inside a video stays, since only a picture is chosen by the walk', () => {
@@ -783,7 +798,12 @@ test('a source in a picture that holds text is not dropped quietly', () => {
 
 test('a picture inside a shadow root drops its sources too', () => {
   const result = serializePage([
-    withShadow(h('div', {}), [h('picture', {}, h('source', { srcset: 'a.png' }), h('img'))]),
+    withShadow(h('div', {}), [
+      h('picture', {}, h('source', {}), h('img', { src: { resource: 'r1' } })),
+    ]),
   ])
-  assert.deepEqual(result.losses, [])
+  assert.equal(
+    result.losses.some(({ code }) => code === 'reference-dropped'),
+    false,
+  )
 })
