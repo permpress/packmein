@@ -14,7 +14,7 @@
 | Branch | `feat/c9a-node-spool-and-sinks` |
 | PR title | `feat(node): add a file spool and file and stream sinks for packed output` |
 | Size | M (planned 300 lines with tests) |
-| PR | — |
+| PR | [#116](https://github.com/permpress/packmein/pull/116) |
 
 ## Goal
 
