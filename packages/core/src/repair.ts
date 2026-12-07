@@ -303,6 +303,12 @@ function withoutId(attributes: TreeElement['attributes']): TreeElement['attribut
   return attributes.filter(([name]) => name !== 'id')
 }
 
+function holdsDataAddress(element: TreeElement, attributeName: string): boolean {
+  return element.attributes.some(
+    ([name, value]) => name === attributeName && value.includes('base64,'),
+  )
+}
+
 /** Closes the parent before the node and opens a copy after it. The copy is left out when empty and has no `id`. */
 function split(doc: TreeDocument, { hops }: Defect): Repaired | null {
   const hop = hops.at(-1) as Hop
@@ -316,6 +322,8 @@ function split(doc: TreeDocument, { hops }: Defect): Repaired | null {
   // An empty first half stays only to carry the `id` that links may point at; any other empty
   // half would show as an empty bullet, option, heading or button.
   const keepsFirst = before.length > 0 || parent.attributes.some(([name]) => name === 'id')
+  // Both halves would write the style's data address, and its token may stand only once.
+  if (keepsFirst && after.length > 0 && holdsDataAddress(parent, 'style')) return null
   const parts: TreeNode[] = [
     ...(keepsFirst ? [{ ...parent, children: before }] : []),
     nodes[hop.index] as TreeNode,

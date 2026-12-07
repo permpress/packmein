@@ -549,3 +549,18 @@ test('segments: a handle whose context does not fit its position is neutralized 
   assert.deepEqual(rewriteSegments(['a{background:', image, '}']).neutralized, [])
   assert.deepEqual(rewriteSegments(['@font-face{src:', font, '}']).neutralized, [])
 })
+
+test('a declaration list removes a legacy loader at its top level, as a rule block does', () => {
+  const options = { isDeclarationList: true }
+  const written = (css: string) => textOf(rewriteCss(css, options))
+  assert.equal(written('behavior:url(x.htc);color:red'), 'color:red')
+  assert.equal(written('color:red;-moz-binding:url(y.xml);margin:0'), 'color:red;margin:0')
+  assert.equal(written('a{behavior:url(x.htc)}'), 'a{}')
+  assert.deepEqual(rewriteSegments(['behavior:url(x)'], options).neutralized, [
+    { what: 'removed', name: 'behavior' },
+  ])
+})
+
+test('without the declaration list option, top-level text is a rule and a name there is left', () => {
+  assert.equal(textOf(rewriteCss('behavior:url(x.htc)')), `behavior:${NEUTRAL}`)
+})

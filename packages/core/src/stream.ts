@@ -11,7 +11,9 @@ import {
 import type { CaptureOptions } from './options.ts'
 import type {
   Attribute,
+  AttributeValue,
   CaptureItem,
+  CssSegment,
   FrameId,
   FrameRecord,
   NodeOp,
@@ -108,12 +110,26 @@ interface ReaderEnvironment {
 /** The most UTF-16 code units of page text, names, values and addresses the reader holds, as many as the serializer writes. */
 const MAX_HELD_UNITS = 2 ** 27
 
+/** What a list of segments costs the reader: each slot, and the text or the written handle. */
+function segmentUnits(segments: readonly CssSegment[]): number {
+  return segments.reduce(
+    (units, segment) =>
+      units +
+      SEGMENT_UNITS +
+      (typeof segment === 'string' ? segment.length : HANDLE_WRITTEN_LENGTH),
+    0,
+  )
+}
+
+function valueUnits(value: AttributeValue): number {
+  if (typeof value === 'string') return value.length
+  return 'css' in value ? segmentUnits(value.css) : value.resource.length
+}
+
 function attributeUnits(attributes: readonly Attribute[]): number {
   let units = 0
   for (const attribute of attributes) {
-    units += attribute.name.length
-    units +=
-      typeof attribute.value === 'string' ? attribute.value.length : attribute.value.resource.length
+    units += attribute.name.length + valueUnits(attribute.value)
   }
   return units
 }
@@ -135,14 +151,7 @@ function stateUnits(item: StateRecord): number {
 }
 
 function stylesheetUnits(record: StylesheetRecord): number {
-  const segments = record.segments.reduce(
-    (units, segment) =>
-      units +
-      SEGMENT_UNITS +
-      (typeof segment === 'string' ? segment.length : HANDLE_WRITTEN_LENGTH),
-    0,
-  )
-  return segments + (record.media?.length ?? 0)
+  return segmentUnits(record.segments) + (record.media?.length ?? 0)
 }
 
 /** What an item adds to the text the reader holds. */

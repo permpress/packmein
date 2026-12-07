@@ -356,7 +356,8 @@ export const RESOURCES: HostileCase[] = [
     {
       losses: ['reference-dropped'],
       absent: [
-        /data:[a-z]+\/[a-z]/,
+        // The one data address that may stay is the rewriter's neutral value, written for the style row.
+        /data:(?!image\/png;base64,iVBORw0KGgo=)[a-z]+\/[a-z]/,
         /hostile\.invalid/,
         /javascript:/,
         /<script/,

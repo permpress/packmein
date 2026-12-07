@@ -5,7 +5,13 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
-import type { CaptureItem, CssSegment, StylesheetRecord, TreeNode } from '@packmein/core'
+import type {
+  CaptureItem,
+  CssSegment,
+  StylesheetRecord,
+  TreeElement,
+  TreeNode,
+} from '@packmein/core'
 import { readLiveBoxes, readSavedBoxes } from '../src/boxes.ts'
 import { compare, compareBoxes, comparePixels, compareResources } from '../src/compare.ts'
 import { type ChromeSession, chromeVerify } from '../src/in-chrome.ts'
@@ -26,7 +32,7 @@ import {
 } from '../src/thresholds.ts'
 import { documentOf, el, records, resourceItems } from './hostile-build.ts'
 import { type Outcome, runPack, skeletonOf } from './hostile-run.ts'
-import { BROWSER_TEST, scratchPages } from './offline-helpers.ts'
+import { BROWSER_TEST, POLICY, page, scratchPages } from './offline-helpers.ts'
 import { FILE_SESSION_LIMIT_MS, openLimitedSession } from './step-limit.ts'
 
 /** Makes the same edit in the first `style` element of the tree that the test makes in the file. */
@@ -221,5 +227,118 @@ test(
     assert.equal(outcome.report?.status, 'complete')
     assert.ok(html.includes(css))
     assert.deepEqual(await check(html), [])
+  },
+)
+
+// Inline styles: the styles measure reads sheets only, so boxes and pixels against a hand-written
+// page, with the image as a data address, are what prove a `style` attribute.
+const readPng = () => readFile(join(FIXTURES_ROOT, 'image', 'quarters.png'))
+const image = { resource: 'quarters', context: 'image' as const }
+
+/** The page as a hand would write it: the same styles, with the image as a data address. */
+function handWritten(png: Uint8Array): string {
+  const address = `data:image/png;base64,${Buffer.from(png).toString('base64')}`
+  return page(
+    [
+      '<p style="font-size:28px;color:rgb(180, 0, 0);margin:8px">A large red line</p>',
+      `<div style="width:160px;height:120px;background:url(&quot;${address}&quot;) no-repeat;background-size:100% 100%"></div>`,
+      '<p style="margin:8px;padding:12px;border:3px solid rgb(0, 0, 160)">A bordered line</p>',
+    ].join(''),
+    POLICY,
+  )
+}
+
+async function packedPage(png: Uint8Array) {
+  assert.ok(session)
+  const body = [
+    el('p', { style: 'font-size:28px;color:rgb(180, 0, 0);margin:8px' }, 'A large red line'),
+    el('div', {
+      style: {
+        css: [
+          'width:160px;height:120px;background:',
+          image,
+          ' no-repeat;background-size:100% 100%',
+        ],
+      },
+    }),
+    el(
+      'p',
+      { style: 'margin:8px;padding:12px;border:3px solid rgb(0, 0, 160)' },
+      'A bordered line',
+    ),
+  ]
+  return runPack(session, [
+    ...records(documentOf(body)),
+    ...resourceItems('quarters', 'image/png', png),
+  ])
+}
+
+test(
+  'inline styles pack to a complete file with the boxes and pixels of the hand-written page',
+  BROWSER_TEST,
+  async () => {
+    const png = await readPng()
+    const outcome = await packedPage(png)
+    assert.equal(outcome.error, undefined, outcome.error?.message)
+    assert.ok(outcome.bytes)
+    assert.equal(outcome.report?.status, 'complete')
+    assert.deepEqual(outcome.report?.losses, [])
+    const packed = await write(new TextDecoder().decode(outcome.bytes))
+    const reference = await write(handWritten(png))
+    assert.deepEqual(await checkOffline(packed), [])
+
+    const boxes = compareBoxes(
+      await readSavedBoxes(reference),
+      await readSavedBoxes(packed),
+      FIXTURE_BOX_LIMIT_PX,
+    )
+    assert.deepEqual(failedScores(boxes, FIXTURE_BOX_THRESHOLDS), [])
+    const pixels = comparePixels(
+      await readSavedPixels(reference),
+      await readSavedPixels(packed),
+      FIXTURE_PIXEL_TOLERANCE,
+    )
+    assert.deepEqual(failedScores(pixels, fixturePixelThresholds('image')), [])
+  },
+)
+
+test(
+  'a style attribute that holds a remote reference is neutralized and the file asks for nothing',
+  BROWSER_TEST,
+  async () => {
+    assert.ok(session)
+    const body = [el('p', { style: 'color:red;background:url(http://hostile.invalid/a.png)' }, 'x')]
+    const outcome = await runPack(session, records(documentOf(body)))
+    assert.ok(outcome.bytes, outcome.error?.message)
+    const html = new TextDecoder().decode(outcome.bytes)
+    assert.equal(outcome.report?.status, 'partial')
+    assert.doesNotMatch(html, /hostile\.invalid/)
+    assert.deepEqual(await check(html), [])
+  },
+)
+
+test(
+  'a token moved out of its data address in a style attribute is refused by the verifier',
+  BROWSER_TEST,
+  async () => {
+    assert.ok(session)
+    const page = documentOf([el('p', { style: { css: ['background:', image] } }, 'x')])
+    const skeleton = await skeletonOf([
+      ...records(page),
+      ...resourceItems('quarters', 'image/png', await readPng()),
+    ])
+    const inAddress = /data:image\/png;base64,(pm[0-9a-f]{32}[0-9a-z]{8})/
+    const moved = skeleton.html.replace(inAddress, '$1')
+    assert.notEqual(moved, skeleton.html)
+    // The tree is edited the same way, so that only the check of the attribute can refuse the file.
+    const tree = structuredClone(skeleton.tree)
+    const body = tree.root.children[1] as TreeElement
+    const paragraph = body.children[0] as TreeElement
+    const attribute = paragraph.attributes.find(([name]) => name === 'style')
+    assert.ok(attribute)
+    attribute[1] = attribute[1].replace(inAddress, '$1')
+    const verdict = await chromeVerify(session)(new TextEncoder().encode(moved), tree)
+    assert.equal(verdict.ok, false)
+    assert.equal(verdict.ok === false && verdict.reason, 'violation')
   },
 )
