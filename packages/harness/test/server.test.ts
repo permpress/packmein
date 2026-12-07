@@ -121,6 +121,7 @@ test('both origins serve every declared page and resource of every fixture', () 
         'shadow',
         'shadow-closed',
         'shadow-plain',
+        'srcset',
         'state',
         'stylesheet',
         'text',

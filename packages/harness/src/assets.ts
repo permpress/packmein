@@ -300,6 +300,11 @@ export function fixtureAssets(): Record<string, Buffer> {
     'font/boxes.ttf': font(),
     'image/quarters.png': png(40, 40, (x, y) => (x < 20 === y < 20 ? BLUE : SAND)),
     'image/stripes.png': png(60, 20, (x) => (x % 20 < 10 ? SAND : BLUE)),
+    // The srcset fixture: one image per size, so the chosen one shows in the page's resources.
+    'srcset/small.png': png(40, 40, (x, y) => (x < 20 === y < 20 ? SAND : BLUE)),
+    'srcset/large.png': png(80, 80, (x, y) => (x < 40 === y < 40 ? BLUE : SAND)),
+    'srcset/wide.png': png(60, 20, (x) => (x % 20 < 10 ? BLUE : SAND)),
+    'srcset/narrow.png': png(30, 10, (x) => (x % 10 < 5 ? SAND : BLUE)),
   }
 }
 

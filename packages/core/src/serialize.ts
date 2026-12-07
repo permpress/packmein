@@ -426,7 +426,10 @@ function keptAttributes(
 ): [string, string][] {
   const kept: [string, string][] = []
   const keptNames = new Set<string>()
+  // `sizes` only weighs the candidates of a `srcset`, and no file keeps a `srcset`.
+  const dropsSizes = SRCSET_ELEMENTS.has(elementName)
   for (const attribute of attributes) {
+    if (dropsSizes && attribute.name === 'sizes') continue
     // A parser keeps the first of two attributes with one name. Checked before the value is
     // judged, because judging a resource takes a token.
     if (keptNames.has(attribute.name)) {
@@ -440,6 +443,9 @@ function keptAttributes(
   }
   return kept
 }
+
+/** The elements whose `sizes` attribute belongs to a `srcset`, in a `picture` or not. */
+const SRCSET_ELEMENTS: ReadonlySet<string> = new Set(['img', 'source'])
 
 /** `lossCode: undefined` drops the element without a loss. `lossName` is what the loss lists. */
 type ElementFate =
@@ -618,7 +624,41 @@ function writeChild(writer: Writer, child: SourceChild, parent: TreeElement): vo
 /** The shadow root of `source` first, as a parser reads it, then its light children. */
 function writeContent(writer: Writer, source: SourceElement, element: TreeElement): void {
   if (source.shadow) writeShadowRoot(writer, source.shadow, element)
-  for (const child of source.children) writeChild(writer, child, element)
+  const isPicture = source.op.namespace === 'html' && source.op.name === 'picture'
+  const hasChosenImage = isPicture && source.children.some(isImageWithSrc)
+  for (const child of source.children) {
+    if (isPicture && isHtmlSource(child)) {
+      noteLostPictureSource(writer, child, hasChosenImage)
+      continue
+    }
+    writeChild(writer, child, element)
+  }
+}
+
+const isHtmlSource = (child: SourceChild): child is SourceElement =>
+  isElement(child) && child.op.namespace === 'html' && child.op.name === 'source'
+
+const isImageWithSrc = (child: SourceChild): boolean =>
+  isElement(child) &&
+  child.op.namespace === 'html' &&
+  child.op.name === 'img' &&
+  child.op.attributes.some(({ name }) => name === 'src')
+
+/**
+ * A `source` of a `picture` is left out. The walk wrote the image the browser chose as the `src` of
+ * the `img` and kept no `srcset` on the source, so nothing is lost. A source that still holds a
+ * candidate list, children or a shadow root, or a picture with no image to show, loses its candidates.
+ */
+function noteLostPictureSource(
+  writer: Writer,
+  source: SourceElement,
+  hasChosenImage: boolean,
+): void {
+  const hasContentToLose =
+    source.children.length > 0 ||
+    source.shadow !== undefined ||
+    source.op.attributes.some(({ name }) => name === 'srcset')
+  if (hasContentToLose || !hasChosenImage) writer.log.note('reference-dropped', 'srcset')
 }
 
 /**

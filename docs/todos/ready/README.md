@@ -21,7 +21,6 @@ Todos that can be claimed once everything in their `Depends on` is in `done/`. C
 | [B11g](B11g-oversized-sheet-is-dropped-alone.md) | A stylesheet that grows past the limit after escaping is dropped alone with `style-dropped` (D164) |
 | [B11h](B11h-fragment-url-in-svg-reference-properties-only.md) | A fragment-only `url()` is kept only in SVG reference properties (D165) |
 | [B11i](B11i-e8-css-spike-cases-as-test-rows.md) | The 14 CSS cases of the E8 spike as test rows |
-| [B12c](B12c-srcset-and-picture.md) | `srcset` and `picture` |
 | [B12h](B12h-page-fetch-follow-ups.md) | Page fetch: a 30 s deadline per resource, prefixed handles, a hardened fetch stage (D166, D170) |
 | [B12d](B12d-fonts.md) | Fonts: embed, local, omit; hoist out of shadow trees |
 | [B12e](B12e-media-option.md) | Video and audio by the `media` option; a video's current frame as its poster |
