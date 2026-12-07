@@ -20,7 +20,6 @@ Todos that can be claimed once everything in their `Depends on` is in `done/`. C
 | [B12d](B12d-fonts.md) | Fonts: embed, local, omit; hoist out of shadow trees |
 | [B12e](B12e-media-option.md) | Video and audio by the `media` option; a video's current frame as its poster |
 | [B12f](B12f-list-refused-and-empty-resources.md) | Refused and empty resources appear in `Report.resources` with computed bytes and hash; a header hash must be 64 lowercase hex or `INVALID_INPUT` (D106, D109) |
-| [B12g](B12g-avif-and-heic-brand-sniffing.md) | AVIF and HEIC told apart from MP4 by their compatible brands, with a longer head (D108) |
 | [B13](B13-shadow-trees.md) | Open and closed shadow roots |
 | [B14](B14-frames.md) | Readable frames and the `captureFrame` hook |
 | [B15a](B15a-secret-fields-in-markup.md) | Remove secrets from form markup |
