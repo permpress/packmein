@@ -12,7 +12,7 @@
 | Branch | `fix/b10g-sinkhole-followups` |
 | PR title | `fix(harness): list an unreadable request at once and check the sinkhole's wait` |
 | Size | S (under 100 changed lines in `src`, under 150 in tests) |
-| PR | — |
+| PR | [#99](https://github.com/permpress/packmein/pull/99) |
 
 ## Goal
 
