@@ -1,6 +1,6 @@
 # E13: Find out why `Page.crash` on a frame's session shows no crash on Linux
 
-> Research first. [C5b](C5b-cdp-frames.md) needs this result before it chooses how a capture notices a frame that crashed on Linux.
+> Research first. [C5b](../done/C5b-cdp-frames.md) needs this result before it chooses how a capture notices a frame that crashed on Linux.
 
 | Field | Value |
 |---|---|
@@ -22,7 +22,7 @@ Answer two questions. On the Linux CI runner, why did `Page.crash` on a frame's 
 
 - [C1b](../done/C1b-cdp-targets.md), Implementation Record: "On Linux in CI, `Page.crash` on a frame's session neither set `crashed` nor ended the session within 20 s, though it works on macOS." The real-Chrome crash test therefore runs on macOS only (`CRASH_TEST` in `packages/harness/test/cdp-targets.test.ts`), and the fake-connection tests cover the handling everywhere. The owner chose 'Yes, a research todo (Recommended)' on 2026-12-06 (D90). The finding came with C1b's pull request, #70.
 - `packages/cdp/src/targets.ts`: the tree enables `Inspector` on the page and on each frame, and marks a target crashed on `Inspector.targetCrashed`. A worker's session has no such domain.
-- [C5b](C5b-cdp-frames.md): a frame that crashes is `frame-unreadable` and the other frames are kept. Today it counts on a time limit per frame read, because the crash event may never come.
+- [C5b](../done/C5b-cdp-frames.md): a frame that crashes is `frame-unreadable` and the other frames are kept. Today it counts on a time limit per frame read, because the crash event may never come.
 - The CI image, the Chrome build and the way the runner starts Chrome (sandbox, zygote, `/dev/shm`) are the first suspects. Nothing here is measured yet.
 
 ## Scope
@@ -94,7 +94,7 @@ make check-docs
 
 ## Docs to update
 
-`docs/research/capture-engine/README.md` index, the plan's section 9.1 row for E13 (record the result), [C5b](C5b-cdp-frames.md)'s crash row and risks (mark a recommendation as 'recommended, awaiting owner'; never rewrite owner decisions), and the `@packmein/cdp` README line on crashes.
+`docs/research/capture-engine/README.md` index, the plan's section 9.1 row for E13 (record the result), [C5b](../done/C5b-cdp-frames.md)'s crash row and risks (mark a recommendation as 'recommended, awaiting owner'; never rewrite owner decisions), and the `@packmein/cdp` README line on crashes.
 
 ## Risks and open questions
 

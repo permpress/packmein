@@ -123,13 +123,22 @@ export async function applyPageSettings(
     await session.send('Emulation.setScriptExecutionDisabled', { value: true })
   }
   await session.send('Emulation.setUserAgentOverride', { userAgent: settings.userAgent })
-  if (target.kind === 'page') {
-    const { width, height, scale } = settings.viewport
-    await session.send('Emulation.setDeviceMetricsOverride', {
-      width,
-      height,
-      deviceScaleFactor: scale,
-      mobile: false,
-    })
-  }
+  if (target.kind === 'page') await applyViewport(target, settings)
+}
+
+/**
+ * Sets the viewport of a page. A prerendered page takes it when it becomes the page on show, as
+ * `TargetTreeOptions.onPrerenderShown` reports, because it is set up as a frame, which has none.
+ */
+export async function applyViewport(
+  target: Pick<SettingsTarget, 'session'>,
+  settings: PageSettings,
+): Promise<void> {
+  const { width, height, scale } = settings.viewport
+  await target.session.send('Emulation.setDeviceMetricsOverride', {
+    width,
+    height,
+    deviceScaleFactor: scale,
+    mobile: false,
+  })
 }
