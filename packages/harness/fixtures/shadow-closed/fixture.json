@@ -16,7 +16,7 @@
         "Text inside a closed root in an open root."
       ],
       "resources": [],
-      "losses": ["element-dropped-by-policy"]
+      "losses": ["shadow-root-dropped", "element-dropped-by-policy"]
     },
     "static": {
       "text": [

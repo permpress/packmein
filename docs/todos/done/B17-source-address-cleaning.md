@@ -172,3 +172,4 @@ RFC 6749 and 6750 gave `access_token`, `refresh_token`, `client_secret` and `pas
 ### Checks
 
 - `pnpm run check-code` passes. Core and browser suites in full on Node (1,066) and Bun. `hostile-topics-3.test.ts` (with the new topic) passed alone on Node with Chrome 158. No other Chrome file was touched. GitHub's checks are the gate.
+- Answered 2026-12-07 (D176): [B17a](../ready/B17a-address-cleaning-follow-ups.md) takes the four names, nested addresses, stream-fault handles and the base URL Chrome test.

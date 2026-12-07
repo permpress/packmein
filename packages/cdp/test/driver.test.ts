@@ -10,6 +10,7 @@ import {
 import type { CaptureTab } from '../src/navigate.ts'
 import { readText, TEXT_END, TEXT_START } from '../src/walk-read.ts'
 import { newCaptureNames, walkSource } from '../src/world.ts'
+import { startTable } from './fake-network.ts'
 import { contextGone, type VmSession, vmSession } from './vm-session.ts'
 
 const URL_A = 'https://a.test/'
@@ -20,6 +21,7 @@ const WALK = {
   getters: 'isolated',
   shadowRoots: 'open-only',
   flags: [],
+  resourceRequests: [],
   frameRequests: [],
   firstFreeFrame: 1,
   ownerPlaces: [],
@@ -256,7 +258,19 @@ test('the signal of the caller stops the walk with its own reason', async () => 
 })
 
 test('an answer that is not a walk is a protocol failure', async () => {
-  for (const walk of [null, 7, { url: URL_A }, { ...WALK, records: 'no' }, { ...WALK, url: 3 }]) {
+  const request = { handle: 'h', url: 'u', frame: 0, kind: 'image', loaded: true }
+  const walks = [
+    null,
+    7,
+    { url: URL_A },
+    { ...WALK, records: 'no' },
+    { ...WALK, url: 3 },
+    { ...WALK, resourceRequests: undefined },
+    { ...WALK, resourceRequests: [{ ...request, kind: 'video' }] },
+    { ...WALK, resourceRequests: [{ ...request, loaded: 'yes' }] },
+    { ...WALK, resourceRequests: [{ ...request, frame: -1 }] },
+  ]
+  for (const walk of walks) {
     const { page, prepared } = pageWith(walk)
     await assert.rejects(walkTopFrame(page.session, prepared, EXPECTED), { kind: 'protocol' })
   }
@@ -352,7 +366,8 @@ test('a time limit for frames that is not a whole number of milliseconds is refu
 
 test('a capture that fails after the early script was registered removes it', async () => {
   const { session, sent } = recordingPage()
-  const tab = { page: { session } } as unknown as CaptureTab
+  const net = await startTable()
+  const tab = { client: net.client, table: net.table, page: { session } } as unknown as CaptureTab
   await assert.rejects(captureTopFrame(tab, 'ftp://a.test/'), { code: 'INVALID_INPUT' })
   assert.equal(
     sent.filter(({ method }) => method === 'Page.removeScriptToEvaluateOnNewDocument').length,
