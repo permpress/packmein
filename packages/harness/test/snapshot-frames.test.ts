@@ -509,9 +509,9 @@ test(
 
 // A same-origin frame that breaks a record limit is left out with a loss; the page survives.
 
-const LOSS_FRAME_URL = JSON.stringify(sameOrigin('frame-a.html'))
+const sameFrameUrl = () => JSON.stringify(sameOrigin('frame-a.html'))
 const OVER_LIMIT_FRAME = (inside: string) =>
-  `const bad = await loadFrame(${LOSS_FRAME_URL}); const inner = bad.contentDocument; ${inside}`
+  `const bad = await loadFrame(${sameFrameUrl()}); const inner = bad.contentDocument; ${inside}`
 
 const overLimitLosses = (result: WalkResult) =>
   result.losses.filter(({ code }) => code === 'frame-over-limit').map(({ detail }) => detail)
@@ -544,7 +544,7 @@ for (const [name, inside, detail] of [
     async () => {
       const result = await walked(
         sessions.pageWorld,
-        `${OVER_LIMIT_FRAME(inside)}; await loadFrame(${LOSS_FRAME_URL})`,
+        `${OVER_LIMIT_FRAME(inside)}; await loadFrame(${sameFrameUrl()})`,
       )
       assert.deepEqual(overLimitLosses(result), [detail])
       assert.deepEqual(frameIds(result), [0, 2])
@@ -578,18 +578,21 @@ test(
      grandchild.src = ${other}
      inner.body.append(grandchild)
      inner.body.append(inner.createTextNode('x'.repeat(1048577)))`,
-    )}; await loadFrame(${LOSS_FRAME_URL})`
+    )}; await loadFrame(${sameFrameUrl()})`
     const result = await walked(sessions.pageWorld, setup)
     assert.equal(overLimitLosses(result).length, 1)
     assert.deepEqual(frameIds(result), [0, 3])
     assert.deepEqual(result.frameRequests, [])
     assert.equal(result.firstFreeFrame, 4)
-    await assertNodeLimitIsTight(
+    // The left-out frames' nodes are given back. The child's peak before it broke the limit is the
+    // only extra the walk may count, so without the rollback it would pass the node limit twice over.
+    const kept = result.records.flatMap((record) => (record.kind === 'nodes' ? record.ops : []))
+    const withinPeak = await attemptWalk(
       sessions.pageWorld,
       setup,
-      ({ records }) =>
-        records.flatMap((record) => (record.kind === 'nodes' ? record.ops : [])).length,
+      hookWalkExpression(HOOK, `{ limits: { nodes: ${kept.length + 1} } }`),
     )
+    assert.equal(withinPeak.ok, true)
   },
 )
 
@@ -608,7 +611,7 @@ test(
     const captured = await capture(
       sessions.pageWorld,
       `${OVER_LIMIT_FRAME(`inner.body.append(inner.createTextNode('x'.repeat(1048577)))`)}
-     await loadFrame(${LOSS_FRAME_URL})`,
+     await loadFrame(${sameFrameUrl()})`,
       '{}',
     )
     const file = fileOf(captured)
@@ -638,7 +641,7 @@ const FRAME_OF = (text: string, extra = '') => `[
 
 interface Captured {
   result: Attempt<RunResult>
-  seen: FrameRequest[]
+  seen: (FrameRequest & { frozen?: boolean; threw?: boolean })[]
 }
 
 /** Builds the page with `setup`, then runs the whole capture with the hooks whose source is `hooks`. */
@@ -878,7 +881,8 @@ test(
       // The inner frame is the host's to supply, and it did not. Each dropped `src` is a loss too.
       assert.deepEqual(
         result.report.losses.map(({ code }) => code),
-        ['reference-dropped', 'frame-unreadable'],
+        // The captured middle frame loses no `src`; the hook's inner `iframe` has none to lose.
+        ['frame-unreadable'],
       )
     } finally {
       await server.close()

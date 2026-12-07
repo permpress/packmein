@@ -226,7 +226,7 @@ test('the parent and index of a request come from the walk, never from a hook it
   const seen: [number, number][] = []
   const hook: CaptureFrame = async function* (request) {
     seen.push([request.parent, request.index])
-    yield { ...frameRecord(request.frame), parent: 7, index: 9 } as CaptureItem
+    yield { ...frameRecord(request.frame), parent: 7, index: 9 } as unknown as CaptureItem
   }
   await itemsOf(hook)
   assert.deepEqual(seen, [
