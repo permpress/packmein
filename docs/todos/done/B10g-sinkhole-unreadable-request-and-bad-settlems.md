@@ -105,20 +105,20 @@ make ci
 
 ## Implementation Record (2026-12-07)
 
-Three fixes are built as the todo says, with no deviation. Three points stay open for the owner.
+Three fixes are built as the todo says, with one addition the owner asked for after review: the loss message names earlier refusals. Two small points stay open.
 
 - **Built, unreadable request (D139):** `sinkhole.ts` reads the bytes so far as a message, `INCOMPLETE` (more bytes could still make a valid message) or `UNREADABLE` (none could). A first byte that is not the SOCKS5 version, or an address type other than a name, is unreadable. The sinkhole lists an unreadable connection as `an unreadable request`, removes it from the silent set and ends the waits that held on it. Its socket stays open, as before, and later bytes are dropped.
 - **Built, lost page (D140):** `refusedConnections(sinkhole, lost)` in `in-chrome.ts` waits through `unlessAborted(lost, sinkhole.settled())`, so a loss during the wait rejects with the loss. All three callers pass `lost`. The function is exported so that `sinkhole.test.ts` can test it without Chrome.
 - **Built, `settleMs` (D141):** `startSinkhole` rejects with a `RangeError` for a value above 2^31-1, not finite or below 0, before it listens. 0 stays valid.
 - **Tests:** 11 new cases in `sinkhole.test.ts` use raw sockets and a fake `lost` signal (32 in the file). They cover each row of the edge-case table, plus a request sent one byte at a time and a `settleMs` of 0 with a silent connection. No Chrome test was added (D142).
-- **Deviations:** none. The todo does not say how to treat a command other than CONNECT with a name address. The sinkhole still parses and lists it by destination, because it was already out of the silent set.
+- **Deviations:** none from the todo. The todo does not say how to treat a command other than CONNECT with a name address. The sinkhole still parses and lists it by destination, because it was already out of the silent set.
 - **Reviews:**
   - The first Opus review found no blocking bug. It led to four changes: `setNoDelay` so that the split tests split; byte-at-a-time and zero-wait tests; a `RangeError` test that fails clearly if a sinkhole starts; and corrections to three untrue comments.
   - A readability review, done as a cold read by one agent, named the read outcomes and callbacks, added braces on the guards and clarified test names. These changes sit in their own commit.
   - A second, independent Opus review found one real bug: the `RangeError` message printed `null` for `NaN` and infinity. We fixed it, and the test now checks the message.
   - The writing review of this record was a fresh agent's, not the author's.
 - **Open:**
-  - Decision for the owner: should the loss message carry the named refusals? A page lost before `refusedConnections` runs now reports the loss, not a refusal naming a destination, because `unlessAborted` rejects at once on an aborted signal. The run fails either way, so D119 holds, and the todo says the lost-page error wins.
+  - A page lost before `refusedConnections` runs reports the loss, because `unlessAborted` rejects at once on an aborted signal. The owner chose that the loss wins and that its message also names the refusals made before it, so the message ends `; refused before the loss: name:port`. Silent and unreadable entries are not named there, since the loss may have caused them.
   - The sinkhole does not close an unreadable connection, so a non-SOCKS5 client waits until it gives up.
-  - The two lost-page tests sit in `sinkhole.test.ts`, not in a test file of `in-chrome.ts`.
-- **make ci:** not run locally as a whole. The harness package's tests and `pnpm run check-code` ran locally. GitHub's `code` job (full `make ci` with Bun) is the gate; the pull request says which run it was.
+  - The two lost-page tests stay in `sinkhole.test.ts`, as the owner chose.
+- **make ci:** not run locally as a whole. `pnpm run check-code` and `sinkhole.test.ts` ran locally. The whole harness suite was stopped at the owner's request because the machine's load passed 500; GitHub runs it. GitHub's `code` job (full `make ci` with Bun) is the gate; the pull request says which run it was.

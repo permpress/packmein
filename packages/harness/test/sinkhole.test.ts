@@ -357,6 +357,24 @@ test('a page lost during the wait is reported as lost, not as a refusal', {
   }
 })
 
+test('a page lost during the wait carries the refusals that named a destination', {
+  timeout: 5000,
+}, async () => {
+  const sinkhole = await startSinkhole([], { settleMs: 10_000 })
+  try {
+    await openSilent(sinkhole)
+    const refusing = await openSilent(sinkhole)
+    refusing.write(socksBytes(CONNECT, 9))
+    const pageLost = new AbortController()
+    const waiting = refusedConnections(sinkhole, pageLost.signal)
+    await pause(50)
+    pageLost.abort(new Error('the page crashed'))
+    await assert.rejects(waiting, /the page crashed; refused before the loss: 127\.0\.0\.1:9$/)
+  } finally {
+    await sinkhole.close()
+  }
+})
+
 test('a page lost after the wait ends does not change the refusals', {
   timeout: 5000,
 }, async () => {

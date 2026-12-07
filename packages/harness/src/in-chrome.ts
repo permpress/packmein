@@ -103,12 +103,21 @@ interface Evaluated {
 
 // A silent connection, one that has not named its destination, can still be in its handshake. This
 // waits for it, at most the sinkhole's `settleMs`, before it counts the connection as refused. A page
-// lost during the wait rejects with the loss, not with a refusal that the loss may have caused.
+// lost during the wait rejects with the loss, not with a refusal that the loss may have caused. A
+// refusal that names its destination was made before the loss, so the loss message carries it.
 export async function refusedConnections(
   sinkhole: Sinkhole,
   lost: AbortSignal,
 ): Promise<Error | undefined> {
-  await unlessAborted(lost, sinkhole.settled())
+  try {
+    await unlessAborted(lost, sinkhole.settled())
+  } catch (loss) {
+    const namedRefusals = sinkhole.notPassedOn().filter((entry) => entry.includes(':'))
+    if (namedRefusals.length === 0 || !(loss instanceof Error)) throw loss
+    throw new Error(`${loss.message}; refused before the loss: ${namedRefusals.join(', ')}`, {
+      cause: loss,
+    })
+  }
   const refused = sinkhole.notPassedOn()
   if (refused.length === 0) return undefined
   return new Error(`the page asked for more than the local origins: ${refused.join(', ')}`)
