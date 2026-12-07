@@ -28,6 +28,8 @@ const ACCEPTED: [string, string][] = [
   ['a url inside a comment', `/* url(http://h.invalid/x) @import "x" */a{color:red}`],
   ['a url inside a string', 'a::after{content:"url(http://h.invalid/x)"}'],
   ['a name that ends in url', 'a{--curl:1;background:red}'],
+  ['a fragment url after an @font-face block', '@font-face{font-family:f}a{fill:url(#a)}'],
+  ['a unicode-range descriptor', '@font-face{unicode-range:u+0025-00ff,u+4??}'],
   ['a hash that looks like a function', '#url(x){}'],
   ['a unit that looks like a function', 'a{width:1url(x)}'],
   ['numbers with exponents', 'a{width:1e3px;margin:-.5em +2e-1px}'],
@@ -90,6 +92,13 @@ const REFUSED: [string, string][] = [
   ['behavior', 'a{behavior:url(x.htc)}'],
   ['-moz-binding', 'a{-moz-binding:url(x.xml)}'],
   ['an escaped property name', 'a{-moz-\\62 inding:red}'],
+  ['a fragment url in @font-face', '@font-face{font-family:a;src:url(#a)}'],
+  ['a quoted fragment url in @font-face', '@font-face{src:url("#a")}'],
+  ['a fragment url in @font-face inside @supports', '@supports (a:b){@font-face{src:url(#a)}}'],
+  ['a function name with a no-break space', 'a{background:\u00a0url(http://h.invalid/x)}'],
+  ['a function name with a non-ASCII letter', 'a{background:\u00b7url(http://h.invalid/x)}'],
+  ['a url after a unicode-range token', 'a{x:u+abcdefurl(//h.invalid/)}'],
+  ['a NUL before a fragment', 'a{background:url("\0#a")}'],
   ['a literal <', 'a::after{content:"</style>"}'],
   ['a literal < in a comment', '/* < */a{color:red}'],
   ['a comment that is not closed', 'a{color:red}/* x'],
@@ -115,8 +124,8 @@ test('text at the limit passes', () => {
 })
 
 test('a lone surrogate and a NUL do not throw', () => {
-  assert.equal(cssViolation('a{content:"\ud800"}\0'), undefined)
-  assert.equal(typeof cssViolation('a{background:url(\0)}'), 'string')
+  assert.equal(cssViolation('a{content:"\ud800"}'), undefined)
+  assert.equal(typeof cssViolation('a{content:"x"}\0'), 'string')
 })
 
 // Seeded mutations of an accepted sheet: a refused construct put between two rules is always

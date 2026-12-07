@@ -123,6 +123,13 @@ test('a style element inside select is refused', () => {
   assert.match(result.detail, /inside <select>/)
 })
 
+test('a raw-text element directly inside select is refused', () => {
+  for (const name of ['xmp', 'noembed', 'noframes', 'iframe', 'textarea', 'title', 'plaintext']) {
+    const result = refusal(page([], el('select', [], el(name, [], '<style>'))))
+    assert.match(result.detail, /raw-text element inside <select>/)
+  }
+})
+
 test('a style element in a shadow template and in a frame is checked', () => {
   const template = (css: string) =>
     ({

@@ -149,14 +149,25 @@ function styleElementProblem(element: TreeElement): string | undefined {
   return cssProblem('style element', texts.join(''))
 }
 
-/** A `style` inside these is read by a parser as it sees fit, so the scan does not accept it. */
+/** Inside these, Chrome's parser may keep what an older parser reads as a `style` or another raw-text element. */
 const SELECT_ELEMENTS: ReadonlySet<string> = new Set(['select', 'optgroup', 'option'])
+const TEXT_PARSED_ELEMENTS: ReadonlySet<string> = new Set([
+  'style',
+  'xmp',
+  'noembed',
+  'noframes',
+  'iframe',
+  'textarea',
+  'title',
+  'plaintext',
+])
 
-function holdsStyleElement(element: TreeElement): boolean {
+function holdsTextParsedElement(element: TreeElement): boolean {
   return (
     SELECT_ELEMENTS.has(element.name) &&
     element.children.some(
-      (child) => typeof child === 'object' && !isComment(child) && child.name === 'style',
+      (child) =>
+        typeof child === 'object' && !isComment(child) && TEXT_PARSED_ELEMENTS.has(child.name),
     )
   )
 }
@@ -167,7 +178,7 @@ function elementProblem(element: TreeElement): string | undefined {
   const name = element.name.toLowerCase()
   if (BANNED_ELEMENTS.has(name)) return `<${name}> is not allowed`
   if (name === 'style') return styleElementProblem(element)
-  if (holdsStyleElement(element)) return `a <style> inside <${name}>`
+  if (holdsTextParsedElement(element)) return `a raw-text element inside <${name}>`
   if (name === 'meta') {
     const httpEquiv = attributeOf(element, 'http-equiv')
     const scaffoldContent = httpEquiv === undefined ? undefined : ALLOWED_HTTP_EQUIV.get(httpEquiv)

@@ -198,12 +198,38 @@ function strippedAddress(address: string): string {
   return address.slice(start, end)
 }
 
+/** Where the reader stands: a font face loads bytes, so a fragment there is no reference to an element. */
+interface Scope {
+  depth: number
+  /** Set by `@font-face`, until its block opens or a `;` ends the rule. */
+  isFontFacePending: boolean
+  /** The depth of the open `@font-face` block, if there is one. */
+  fontFaceDepth: number | undefined
+}
+
+function newScope(): Scope {
+  return { depth: 0, isFontFacePending: false, fontFaceDepth: undefined }
+}
+
+function trackBlocks(char: string, scope: Scope): void {
+  if (char === '{') {
+    scope.depth += 1
+    if (scope.isFontFacePending) scope.fontFaceDepth = scope.depth
+    scope.isFontFacePending = false
+  } else if (char === '}') {
+    if (scope.depth === scope.fontFaceDepth) scope.fontFaceDepth = undefined
+    scope.depth = Math.max(0, scope.depth - 1)
+  } else if (char === ';') {
+    scope.isFontFacePending = false
+  }
+}
+
 /**
  * Reads the argument of a `url(` whose parenthesis ends at `at` and returns where the call ends.
  * Allowed: a fragment (it names a place in the document and loads nothing) in any spelling, and a
  * base64 `data:` address of an allowed type in double quotes, as the serializer writes it.
  */
-function readUrl(text: string, at: number): number {
+function readUrl(text: string, at: number, scope: Scope): number {
   const start = skipWhitespace(text, at)
   const quote = text[start]
   const isQuoted = quote === '"' || quote === "'"
@@ -214,7 +240,11 @@ function readUrl(text: string, at: number): number {
     if (text[end] !== ')') refuse('a url( with more than one argument')
     end += 1
   }
-  if (strippedAddress(address.value).startsWith('#')) return end
+  if (strippedAddress(address.value).startsWith('#')) {
+    if (scope.fontFaceDepth !== undefined)
+      refuse('a fragment url( in @font-face, which loads bytes')
+    return end
+  }
   if (quote !== '"') refuse('a url( that is not a fragment or a double-quoted data: address')
   const mediaType = DATA_ADDRESS.exec(address.value)?.[1]
   if (mediaType === undefined || !ALLOWED_DATA_TYPES.has(mediaType)) {
@@ -224,11 +254,27 @@ function readUrl(text: string, at: number): number {
 }
 
 /** Judges a function whose name ends just before `at`, and returns where to go on. */
-function readFunction(text: string, name: string, at: number): number {
+function readFunction(text: string, name: string, at: number, scope: Scope): number {
   const lower = lowerAscii(name)
-  if (lower === 'url') return readUrl(text, at)
+  // A parser may split a name at a non-ASCII character that this reader keeps in it.
+  if (/[\u0080-\uffff]/.test(name)) refuse('a function name with a non-ASCII character')
+  if (lower === 'url') return readUrl(text, at, scope)
   if (BANNED_FUNCTIONS.has(lower.replace(VENDOR_PREFIX, ''))) refuse(`${lower}( is not allowed`)
   return at
+}
+
+/** `u+` and the hex digits after it: an older parser ends this token after six digits, even when a name follows. */
+function isUnicodeRangeStart(text: string, name: Read<string>): boolean {
+  return (
+    lowerAscii(name.value) === 'u' &&
+    text[name.end] === '+' &&
+    /[0-9a-fA-F?]/.test(text[name.end + 1] ?? '')
+  )
+}
+
+function skipUnicodeRange(text: string, at: number): number {
+  const range = /^[0-9a-fA-F?]{1,6}(-[0-9a-fA-F]{1,6})?/.exec(text.slice(at, at + 14))
+  return at + (range?.[0].length ?? 0)
 }
 
 function skipNumber(text: string, at: number): number {
@@ -252,7 +298,7 @@ function skipNumber(text: string, at: number): number {
 }
 
 /** Looks at the token that starts at `at` and returns where the next one starts. */
-function readToken(text: string, at: number): number {
+function readToken(text: string, at: number, scope: Scope): number {
   const char = text[at] as string
   if (char === '/' && text[at + 1] === '*') {
     const end = text.indexOf('*/', at + 2)
@@ -264,6 +310,7 @@ function readToken(text: string, at: number): number {
     const name = readName(text, at + 1)
     if (BANNED_AT_RULES.has(lowerAscii(name.value)))
       refuse(`@${lowerAscii(name.value)} is not allowed`)
+    scope.isFontFacePending = lowerAscii(name.value) === 'font-face'
     return name.end
   }
   if (char === '#' && isNameChar(text[at + 1])) return readName(text, at + 1).end
@@ -271,8 +318,10 @@ function readToken(text: string, at: number): number {
   if (startsName(text, at)) {
     const name = readName(text, at)
     if (BANNED_NAMES.has(lowerAscii(name.value))) refuse(`${lowerAscii(name.value)} is not allowed`)
-    return text[name.end] === '(' ? readFunction(text, name.value, name.end + 1) : name.end
+    if (text[name.end] === '(') return readFunction(text, name.value, name.end + 1, scope)
+    return isUnicodeRangeStart(text, name) ? skipUnicodeRange(text, name.end + 1) : name.end
   }
+  trackBlocks(char, scope)
   return at + 1
 }
 
@@ -280,7 +329,7 @@ function readToken(text: string, at: number): number {
  * Says why style text may not be released, or returns `undefined` when it passes. The text is
  * read by token with escapes decoded, so `u\72l(` is read as `url(`. The allowlist: no `<`;
  * no `@import`, `@namespace` or `@charset`; every `url(` holds a fragment or a double-quoted
- * base64 `data:` address of an allowed type; no `image-set()`, `src()`, `cross-fade()`, `image()`,
+ * base64 `data:` address of an allowed type; no fragment `url()` in `@font-face`; no non-ASCII character in a function name; no NUL; no `image-set()`, `src()`, `cross-fade()`, `image()`,
  * `expression()`, `behavior` or `-moz-binding`; text longer than one text node may be, or text
  * that cannot be read to its end, is refused.
  */
@@ -288,9 +337,12 @@ export function cssViolation(text: string): string | undefined {
   if (text.length > RECORD_LIMITS.textLength)
     return `text over ${RECORD_LIMITS.textLength} code units`
   if (text.includes('<')) return 'a literal <'
+  // A parser turns NUL into U+FFFD, so it would not be stripped from the start of an address.
+  if (text.includes('\0')) return 'a NUL character'
   try {
+    const scope = newScope()
     let at = 0
-    while (at < text.length) at = readToken(text, at)
+    while (at < text.length) at = readToken(text, at, scope)
     return undefined
   } catch (thrown) {
     if (thrown instanceof Refusal) return thrown.reason

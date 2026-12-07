@@ -16,7 +16,7 @@
 
 ## Goal
 
-Stop dropping the `style` attribute. An element's inline declarations pass through `rewriteCss`, take tokens for their resources, and are written as a `style` attribute that the verifier ([B11c](B11c-verifier-checks-css.md)) accepts.
+Stop dropping the `style` attribute. An element's inline declarations pass through `rewriteCss`, take tokens for their resources, and are written as a `style` attribute that the verifier ([B11c](../done/B11c-verifier-checks-css.md)) accepts.
 
 ## Context
 
