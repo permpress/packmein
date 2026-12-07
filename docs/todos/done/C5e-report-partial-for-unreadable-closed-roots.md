@@ -132,7 +132,9 @@ make test
 
 - The todo names `driver.ts` and `frames.ts`. Only `driver.ts` changed: the count runs once per capture over the target tree, not once per child frame read.
 - A host that a future C5c reads gets no special case yet. The loss counts every closed host whenever the final `shadowRoots` is `open-only`, so C5c must lower the count or drop the loss for the hosts it reads (noted in its Context).
-- A page whose protocol document is larger than `maxMessageChars` (96 MiB) now fails the capture where it succeeded before. Such a page is far past the node limit.
+- The count runs on every Chrome capture today, because the Chrome route never reports `tracked`. A page whose protocol document is larger than `maxMessageChars` (96 MiB) closes the client where it was captured before. The node limit (100,000 nodes) does not rule that out when attributes are large. This is not measured: owner question 1 in the PR.
+- The review found that a hung or detaching frame must not fail the capture, that the deadline must apply, and that `DOM.getDocument` leaves DOM tracking on. The count now tolerates failing frame targets, limits each command by the capture's deadline plus one second, maps failures through `namedFailure` and sends `DOM.disable`.
+- The count also includes frames that were never shown (prerender), frames past `frameDepth` that share a process, and roots that the page made after the walk. Left as is, to be decided with C5c.
 - Frames that could not be read (`frame-unreadable`) are counted too if their process holds a closed root. The loss then repeats what the other loss says.
-- Not tested: a frame target that crashes while the count runs.
+- Tested with scripted sessions: a failing frame target, a failing page, `DOM.disable` after each count, and an abort. Not tested in Chrome: a frame that hangs or crashes while the count runs, and a page whose answer is very large or 100,000 levels deep.
 - `make ci` result: see the PR.

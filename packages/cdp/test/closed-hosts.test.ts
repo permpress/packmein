@@ -15,6 +15,7 @@ function sessionAnswering(document: unknown) {
     on: () => () => {},
     async send(method, params) {
       asked.push({ method, params })
+      if (method === 'DOM.disable') return {} as never
       if (document instanceof Error) throw document
       return { root: document } as never
     },
@@ -145,5 +146,43 @@ test('a failing command, or an answer that is not a document, fails the count', 
   await assert.rejects(
     countClosedHosts(odd.session),
     (error: unknown) => error instanceof CdpError && error.kind === 'protocol',
+  )
+})
+
+test('a frame whose command fails costs only itself; a failing page ends the capture', async () => {
+  const page = sessionAnswering(element({ shadowRoots: [root('closed')] }))
+  const broken = sessionAnswering(new CdpError('timeout', 'did not answer'))
+  const losses = await closedRootLosses(
+    treeOf({ session: page.session, kind: 'page' }, { session: broken.session }),
+  )
+  assert.equal(losses[0]?.detail, 'shadow roots that could not be read, on 1 closed host')
+  await assert.rejects(
+    closedRootLosses(treeOf({ session: broken.session, kind: 'page' }, { session: page.session })),
+    (error: unknown) => error instanceof CdpError && error.kind === 'timeout',
+  )
+})
+
+test('the DOM agent is switched off after each count, also when the count failed', async () => {
+  const counted = sessionAnswering(element())
+  const failing = sessionAnswering(new CdpError('command', 'no'))
+  await closedRootLosses(
+    treeOf({ session: counted.session, kind: 'page' }, { session: failing.session }),
+  )
+  for (const { asked } of [counted, failing]) {
+    assert.deepEqual(
+      asked.map(({ method }) => method),
+      ['DOM.getDocument', 'DOM.disable'],
+    )
+  }
+})
+
+test("an abort ends the count with the signal's reason", async () => {
+  const page = sessionAnswering(element())
+  const reason = new Error('stopped')
+  await assert.rejects(
+    closedRootLosses(treeOf({ session: page.session, kind: 'page' }), {
+      signal: AbortSignal.abort(reason),
+    }),
+    (error: unknown) => error === reason,
   )
 })

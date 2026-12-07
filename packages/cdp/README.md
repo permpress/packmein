@@ -97,9 +97,10 @@ The walk runs in an isolated world and cannot see a closed shadow root, so its `
 
 - **One command per process.** A frame that shares its parent's process is counted by the parent's command, which pierces into its document; a frame in a process of its own is counted by its own session; a target that is gone is not asked.
 - **Nested roots.** A closed root inside a closed root or inside an open root is counted as far as the protocol shows it, each host once.
-- **Failure.** A command that fails, or an answer that is not a document, ends the capture like any other protocol failure. The answer holds the whole tree of the page, so it is bounded by the client's `maxMessageChars`.
+- **Failure.** A frame whose command fails, times out or is gone costs only itself, and the count goes on without it. A failure on the capture's own page, or an answer that is not a document, ends the capture like any other protocol failure (`NAVIGATION` for a lost page, a timeout past the capture's deadline). Each command is limited by the time the capture has left, plus one second. After each count the driver sends `DOM.disable`, because `DOM.getDocument` switches DOM tracking on and a changing page would then send an event for every change.
+- **Size.** The answer holds every node of the process, with attribute values, so a page with very large attributes can exceed the client's `maxMessageChars`, which closes the client. This is an open risk, not a measured one.
 - **Stopgap.** This count stands in until closed roots are read through the protocol and handed to the walker. When that lands, keep the loss only for hosts that were not read.
-- **No loss when the walk followed every root.** If the walk's `shadowRoots` is `tracked`, no command is sent.
+- **When it runs.** Only while the walk's `shadowRoots` is not `tracked`. Today the Chrome route never reports `tracked`, so it runs on every capture. `tracked` is no proof that every closed root was found, so the todo that reads roots should subtract the hosts it read instead of relying on this skip.
 
 ## Scrolling loads lazy content before the copy
 

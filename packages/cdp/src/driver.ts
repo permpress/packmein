@@ -404,7 +404,14 @@ export async function captureTopFrame(
     const shadowRoots = children.shadowRoots === 'open-only' ? 'open-only' : walk.shadowRoots
     // `open-only` means the isolated world could not see closed roots, so they are counted.
     const walkFollowedEveryRoot = shadowRoots === 'tracked'
-    const closedRootLoss = walkFollowedEveryRoot ? [] : await closedRootLosses(tab.tree, signal)
+    const closedRootLoss = walkFollowedEveryRoot
+      ? []
+      : await closedRootLosses(tab.tree, {
+          signal,
+          timeoutMs: Math.max(1, Math.ceil(deadlineAt - performance.now())) + DEADLINE_SLACK_MS,
+        }).catch((error: unknown) => {
+          throw namedFailure(error)
+        })
     const resourceRequests = [...walk.resourceRequests, ...children.resourceRequests]
     return {
       items: itemsOf(
