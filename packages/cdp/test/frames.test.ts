@@ -408,6 +408,19 @@ test("Chrome's error page in a frame is not copied", async () => {
   assert.deepEqual(records, [])
 })
 
+test('a frame that shows only its first empty document, though it has an address, is not copied', async () => {
+  const empty = fakeSession('empty', { walk: walkOf({ url: 'about:blank' }) })
+  const top = topOf([[{ parent: 0, index: 0 }, frameOn(empty.session)]])
+  const withAddress = { ...top.walk.frameRequests[0], url: 'https://slow.test/' }
+  const { records, losses } = await readChildFrames(
+    { ...top, walk: { ...top.walk, frameRequests: [withAddress as never] } },
+    { env: environment() },
+  )
+  assert.equal(codes(losses).join(), 'frame-unreadable')
+  assert.match(losses[0]?.detail ?? '', /had not loaded/)
+  assert.deepEqual(records, [])
+})
+
 test('a frame is walked with the nodes and the depth that the capture has left', async () => {
   const child = fakeSession('child', { walk: walkOf({}, 'text') })
   const top = topOf([[{ parent: 0, index: 0 }, frameOn(child.session, { level: 3 })]])

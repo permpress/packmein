@@ -18,7 +18,13 @@ import { type CaptureTab, navigate } from './navigate.ts'
 import { type ScrollResult, scrollThrough } from './scroll.ts'
 import type { Target, TargetTree } from './targets.ts'
 import { chromeVerifier } from './verifier.ts'
-import { resolveTimeouts, restoreDeadline, type Timeouts, waitDeadline } from './wait.ts'
+import {
+  MAX_TIMER_MS,
+  resolveTimeouts,
+  restoreDeadline,
+  type Timeouts,
+  waitDeadline,
+} from './wait.ts'
 import { type CaptureNames, HOOK_MISSING_MARK, installSource, newCaptureNames } from './world.ts'
 
 export interface TopFrameOptions {
@@ -132,8 +138,16 @@ export async function prepareTopFrame(
       if (target.kind !== 'frame') return
       if (!target.waitingForDebugger) lateTargets.add(target.targetId)
       // Chrome runs a registered script only for a session whose page domain is on.
-      await target.session.send('Page.enable')
-      await register(target.session)
+      try {
+        await target.session.send('Page.enable')
+        await register(target.session)
+      } catch (error) {
+        // A frame whose script could not be registered is read with the hook installed late,
+        // which costs that frame and not the tree: a failed setup would leave later frames paused.
+        if (target.gone.aborted) return
+        if (error instanceof PackmeinError) throw error
+        lateTargets.add(target.targetId)
+      }
     },
     async release() {
       if (released) return
@@ -296,6 +310,16 @@ export async function captureTopFrame(
   const { signal } = options
   const { session } = tab.page
   throwIfAborted(signal)
+  const { frameReadMs } = options
+  if (
+    frameReadMs !== undefined &&
+    !(Number.isInteger(frameReadMs) && frameReadMs > 0 && frameReadMs <= MAX_TIMER_MS)
+  ) {
+    throw new PackmeinError(
+      'INVALID_INPUT',
+      `frameReadMs must be a whole number above 0 and at most ${MAX_TIMER_MS}`,
+    )
+  }
   if (options.scroll !== undefined && typeof options.scroll !== 'boolean') {
     throw new PackmeinError('INVALID_INPUT', 'scroll must be true or false')
   }

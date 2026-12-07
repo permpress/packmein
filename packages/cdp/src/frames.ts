@@ -265,6 +265,12 @@ export interface ChildFrames {
 const globalDetail = (detail: string, toGlobal: (local: FrameId) => FrameId): string =>
   detail.replace(/^frame (\d+): /, (_, local: string) => `frame ${toGlobal(Number(local))}: `)
 
+const COMMAND_SLACK_MS = 1_000
+
+/** A frame that still shows its first `about:blank` although the page gave it an address. */
+const isNeverLoaded = (shown: string, requested: string): boolean =>
+  shown === 'about:blank' && requested !== '' && requested !== 'about:blank'
+
 const placeKey = (place: FramePlace) => `${place.parent}:${place.index}`
 
 function countNodes(records: readonly CaptureRecord[]): number {
@@ -342,7 +348,7 @@ class ChildReader {
         this.#lose('frame-unreadable', id, 'no frame of the browser holds this iframe')
         continue
       }
-      await this.#read(frame, id)
+      await this.#read(frame, id, request.url)
     }
   }
 
@@ -350,7 +356,7 @@ class ChildReader {
     this.losses.push({ code, detail: `frame ${frame}: ${reason}` })
   }
 
-  async #read(frame: BrowserFrame, id: FrameId): Promise<void> {
+  async #read(frame: BrowserFrame, id: FrameId, requestedUrl: string): Promise<void> {
     const { signal } = this.#options
     if (this.#deadline?.aborted) return this.#loseToDeadline(id)
     const timer = AbortSignal.timeout(this.#frameReadMs)
@@ -369,7 +375,7 @@ class ChildReader {
       )
       return
     }
-    await this.#keep(walked, frame, id)
+    await this.#keep(walked, frame, id, requestedUrl)
   }
 
   /**
@@ -378,7 +384,13 @@ class ChildReader {
    * are still clean, and the frame is reported as set up late.
    */
   async #walk(frame: BrowserFrame, signal: AbortSignal): Promise<WalkedFrame> {
-    const request = { optionsJson: this.#optionsJsonFor(frame), askReadyState: true, signal }
+    const request = {
+      optionsJson: this.#optionsJsonFor(frame),
+      askReadyState: true,
+      signal,
+      // The frame's own time limit ends a slow read, not the client's default for one command.
+      timeoutMs: this.#frameReadMs + COMMAND_SLACK_MS,
+    }
     try {
       return await walkFrame(frame, this.#options.env, request)
     } catch (error) {
@@ -402,13 +414,26 @@ class ChildReader {
     })
   }
 
-  async #keep(walked: WalkedFrame, frame: BrowserFrame, id: FrameId): Promise<void> {
+  async #keep(
+    walked: WalkedFrame,
+    frame: BrowserFrame,
+    id: FrameId,
+    requestedUrl: string,
+  ): Promise<void> {
     const { walk } = walked
     if (walk.url.startsWith(CHROME_ERROR_SCHEME)) {
       this.#lose(
         'frame-unreadable',
         id,
         'it failed to load, and Chrome shows its own error page there',
+      )
+      return
+    }
+    if (isNeverLoaded(walk.url, requestedUrl)) {
+      this.#lose(
+        'frame-unreadable',
+        id,
+        'it had not loaded: only its first empty document was there',
       )
       return
     }

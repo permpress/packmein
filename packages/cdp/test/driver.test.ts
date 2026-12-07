@@ -339,6 +339,17 @@ test('a signal that aborts while Chrome registers the script does not leave the 
   assert.ok(sent.includes('Page.removeScriptToEvaluateOnNewDocument'))
 })
 
+test('a time limit for frames that is not a whole number of milliseconds is refused', async () => {
+  const { session } = recordingPage()
+  const tab = { page: { session } } as unknown as CaptureTab
+  for (const frameReadMs of [0, -1, 0.5, Number.NaN, 2 ** 32]) {
+    await assert.rejects(captureTopFrame(tab, 'https://a.test/', { frameReadMs }), {
+      code: 'INVALID_INPUT',
+      message: /frameReadMs/,
+    })
+  }
+})
+
 test('a capture that fails after the early script was registered removes it', async () => {
   const { session, sent } = recordingPage()
   const tab = { page: { session } } as unknown as CaptureTab
