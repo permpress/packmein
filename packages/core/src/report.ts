@@ -104,4 +104,5 @@ export const LOSS_CODES = [
   'getters-unverified',
   'control-character-replaced',
   'wait-timed-out',
+  'address-cleaned',
 ] as const

@@ -101,7 +101,7 @@ Plan sections 5.1 and 9.2; `docs/agents/layout.md`; `packages/browser/README.md`
 
 - **A cooperating cross-origin frame** could post its records to the parent. Not built; the plan gives cross-origin frames to the host.
 - **Frames the early hook never covered** (`srcdoc`, `document.write`) run in realms the page may have tampered; the parent's getters read them, but a Proxy trick between realms was only tried in E10's one case.
-- **Frame `url`** may hold credentials or tokens. The host needs the real address, so only what reaches the file or the report is cleaned ([B17](../ready/B17-source-address-cleaning.md)).
+- **Frame `url`** may hold credentials or tokens. The host needs the real address, so only what reaches the file or the report is cleaned ([B17](../done/B17-source-address-cleaning.md)).
 - **Not decided:** whether a not-loaded frame should wait; waiting is the Chrome step's (timeouts are unsupported in a page).
 
 ## Definition of done

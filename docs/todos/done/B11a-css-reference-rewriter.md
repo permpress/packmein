@@ -177,3 +177,4 @@ make ci
 - Decided (D43): keep `url(#id)` as written (it loads nothing). Follow-up needed: today it is resolved against `baseUrl` and neutralized when no handle comes, which breaks SVG filters, clip-paths and gradients styled from CSS.
 - No changeset (D23): the owner decides when core's surface ships.
 - `make ci`: see the pull request.
+- Changed 2026-12-07 (D164): a sheet over the limit only after the rewrite is dropped alone, not refused. [B11g](../ready/B11g-oversized-sheet-is-dropped-alone.md). The fragment rule of D43 is narrowed to SVG reference properties (D165, [B11h](../ready/B11h-fragment-url-in-svg-reference-properties-only.md)).

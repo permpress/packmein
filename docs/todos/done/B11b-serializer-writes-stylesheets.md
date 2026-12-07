@@ -154,3 +154,4 @@ Plan sections 5.7 and 9.2, the paragraph that says "from B9 to B10 CSS is droppe
 - [B11d](../ready/B11d-walker-reads-stylesheets.md) writes the records, [B11e](../ready/B11e-inline-style-attributes.md) handles `style` attributes and [B12d](../ready/B12d-fonts.md) supplies fonts.
 - No changeset (D23): the owner decides when core's surface ships.
 - `make ci`: see the pull request.
+- Answered 2026-12-07 (D164): drop the one sheet. [B11g](../ready/B11g-oversized-sheet-is-dropped-alone.md) builds it. Questions 3, 5 and 6 are accepted as built (D171).

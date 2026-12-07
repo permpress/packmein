@@ -148,3 +148,4 @@ make ci
 - A hostile parent that moves an `iframe` between the top walk and the child read is not tested in Chrome.
 - Activating a prerender may detach the old page target in Chrome, and the cascade would mark the shown target gone. Unverified.
 - Tests for `srcdoc` inside a cross-origin frame, and for a frame that navigates between the wait and its read, run on fakes only.
+- Answered 2026-12-07 (D167, D172): a failed tree is an error for the capture, and the late-frame losses, the 30 s limit and the unnamed cycle stay. [C5d](../ready/C5d-frame-capture-follow-ups.md) builds the error, the cheaper owner lookup and the missing Chrome tests.

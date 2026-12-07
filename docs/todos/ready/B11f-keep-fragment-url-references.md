@@ -1,5 +1,7 @@
 # B11f: Keep a CSS `url(#id)` that loads nothing
 
+> **Note, 2026-12-07 (D165).** The owner narrowed D43: a fragment-only `url()` stays only in SVG reference properties (`fill`, `filter`, `mask`, `clip-path`, `marker*`). This todo is unchanged and may be built as written; [B11h](B11h-fragment-url-in-svg-reference-properties-only.md) then limits it to those properties.
+
 | Field | Value |
 |---|---|
 | ID | `B11f` |

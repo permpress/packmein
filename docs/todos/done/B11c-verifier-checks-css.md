@@ -131,3 +131,4 @@ Plan sections 5.2 and 5.7: add a dated note after the sentence that says any `st
 - The check accepts a fragment `url()` in image slots such as `background`, as B11f keeps it. A browser may fetch the document itself from such a slot. The scaffold's CSP rule `img-src data:` is the backstop. I ask the owner in the pull request whether that is enough.
 - I ran Chrome tests one file at a time because of the machine load. GitHub's `code` job runs `make ci` with Bun. Two Bun tests in `pack-limits.test.ts` timed out under local load before this change touched them (D143).
 - No changeset (D23).
+- Answered 2026-12-07 (D165): a fragment is accepted only in SVG reference properties; [B11h](../ready/B11h-fragment-url-in-svg-reference-properties-only.md) changes the check. The 14 original E8 cases are on `origin/spike/e8-skeleton-verification` (`spikes/skeleton-verification/run-css.mjs`); [B11i](../ready/B11i-e8-css-spike-cases-as-test-rows.md) checks them in.

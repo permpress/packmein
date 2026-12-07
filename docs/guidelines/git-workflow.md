@@ -30,6 +30,7 @@ Conventional Commits: `type(scope): summary`. Summary is imperative, lowercase, 
 ## Pull requests
 
 - One PR per todo; one thing; under about 400 changed lines (the todo template's size L is the exception: split it if you can).
+- When a todo's PR passes about 900 changed lines, its Chrome end-to-end tests go to their own PR, because a review of that size misses things and the tests can follow the code (owner's rule, 2026-12-07).
 - The title is a Conventional Commit line: it becomes the squash commit.
 - Description: Summary, what changed, sources and decisions, Test plan.
 - Docs change in the same PR as the code.
