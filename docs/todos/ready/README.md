@@ -23,6 +23,7 @@ Todos that can be claimed once everything in their `Depends on` is in `done/`. C
 | [B12f](B12f-list-refused-and-empty-resources.md) | Refused and empty resources appear in `Report.resources` with computed bytes and hash; a header hash must be 64 lowercase hex or `INVALID_INPUT` (D106, D109) |
 | [B12g](B12g-avif-and-heic-brand-sniffing.md) | AVIF and HEIC told apart from MP4 by their compatible brands, with a longer head (D108) |
 | [B13a](B13a-closed-root-fallback-and-attack-pages.md) | A host `closedShadowRoot` that answers `null` falls back to the tracker, suspect getters make `shadowRoots` `open-only`, shadow-tree attack pages, and a documented `tracked` gap (D151, D153, D154, D156) |
+| [B14a](B14a-captured-frames-lose-nothing.md) | A captured frame loses nothing, a `captureFrame` request carries the frame's parent and index, and a same-origin frame over a record limit is unreadable with a loss (D160 to D162) |
 | [B15a](B15a-secret-fields-in-markup.md) | Remove secrets from form markup |
 | [B15b](B15b-write-form-state.md) | Serializer writes form and dialog state |
 | [B15c](B15c-walk-form-state.md) | Walker reads form and dialog state |
@@ -31,7 +32,7 @@ Todos that can be claimed once everything in their `Depends on` is in `done/`. C
 | [B18](B18-svg-and-mathml.md) | SVG and MathML by stages (D65); the umbrella, the first stage is B18a |
 | [B18a](B18a-sanitise-svg-images.md) | Sanitise SVG files so an `img` and a CSS image can embed them |
 | [C3a](C3a-scripts-off-empty-shell-note.md) | Chrome step: report a scripts-off page that shows an empty shell (D111) |
-| [C5b](C5b-cdp-frames.md) | On hold: child frames, cross-origin frames |
+| [C5b](C5b-cdp-frames.md) | Child frames, cross-origin frames; claim after B14a is done |
 | [C5c](C5c-cdp-closed-shadow-roots.md) | On hold: closed shadow roots resolved with the protocol |
 | [C6b](C6b-cdp-byte-fallbacks.md) | Chrome step: content and network fallbacks, possible differences flagged |
 | [C7a](C7a-cookies-isolated-and-off.md) | Chrome step: cookies `isolated` and `off` |

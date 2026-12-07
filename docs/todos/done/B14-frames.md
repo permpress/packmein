@@ -170,3 +170,10 @@ On the first CI run the `frames-same-origin` page scored 0.9918 on pixels agains
 1. Should the `src` of a frame that the file does write (its content is in `srcdoc`) stay a content loss? Today every captured frame reports `reference-dropped`, so a page with frames is `partial`. Recommended: no loss, or an informational one, for a frame that has records.
 2. How should the host tell two frames apart? A request holds only the frame id and an address, which is empty for `srcdoc` and sandboxed frames. Recommended: C5b matches by the `iframe` element's position, which the walker can add to the request.
 3. Should a same-origin child frame that breaks a record limit (a foreign namespace, text over 1 MiB) fail the capture, as the top page does, or be written unreadable with a loss? Today it fails the capture.
+
+### Owner decisions (2026-12-07)
+
+- **Question 1 (D160):** the owner chose 'No loss (Recommended)'. A frame whose content is captured loses nothing; `reference-dropped` stays for a frame whose content was not captured. [B14a](../ready/B14a-captured-frames-lose-nothing.md) builds it, and the `reference-dropped` deviation above ends with it.
+- **Question 2 (D161):** the owner chose 'Yes, add it first (Recommended)'. B14a adds `parent` and `index` to the request before C5b relies on it; 'What C5b can rely on' above describes the request without them.
+- **Question 3 (D162):** the owner chose 'Yes, unreadable with a loss (Recommended)'. B14a writes a same-origin child over a record limit as unreadable with a loss, so the 'Documented' finding of round one is built there.
+- **Pixel threshold (D163):** the owner chose 'Keep 0.99, find the cause later (Recommended)'. The 0.99 threshold of `frames-same-origin` stays. Open item: the cause of the Linux Chrome score of 0.9918 against 0.999 is unverified, and no todo exists yet.
