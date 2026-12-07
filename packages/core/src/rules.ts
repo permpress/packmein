@@ -220,6 +220,7 @@ export const FONT_MEDIA_TYPES: ReadonlySet<string> = new Set([
  */
 export const RESOURCE_SLOTS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
   ['img src', IMAGE_MEDIA_TYPES],
+  ['input src', IMAGE_MEDIA_TYPES],
   ['video poster', IMAGE_MEDIA_TYPES],
   ['video src', PLAYABLE_MEDIA_TYPES],
   ['audio src', PLAYABLE_MEDIA_TYPES],

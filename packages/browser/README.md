@@ -75,6 +75,19 @@ A frame that the walker reads through its parent has its own `attachShadow`, whi
 
 The parent's saved getters read the child's nodes, so a child's scripts cannot swap the functions it reads with. Only E10's one cross-realm trick was tried against this. A late walk's getters may already be replaced, in frames as on the top page. When the serializer writes a frame's document, it drops the frame's `src` without a loss, because `srcdoc` replaces it. A frame that was not captured keeps `reference-dropped` for its `src`.
 
+## Images: the walker names them, and the page's own `fetch` supplies the bytes
+
+The walker turns the `src` of each `img`, and of each `input` of type image, into `{ resource: handle }`. The handle is the address as the report shows it (without credentials, and a `data:` address cut to its head), numbered when two addresses show alike. An image used three times is one request and three attributes. The address is the `currentSrc` of an image that has loaded (`complete` and a `naturalWidth` above 0). Otherwise it is the resolved `src`, and the request is marked `loaded: false`: the image is reported as failed and never fetched, so the report says why it is missing. A `data:` or `blob:` address is a request like any other. `WalkResult.resourceRequests` lists every request. Raw addresses are not copied into the records.
+
+`snapshot` asks the `fetchResource` hook for each loaded request after the walker's synchronous copy of the page, one at a time, and passes its items to the packer. The hook gives one `resource` item, then its chunks. Whatever handle it names, `snapshot` replaces it with the request's own. A hook that throws before its header leaves the resource `failed`. Any other hook error ends the capture with `INVALID_INPUT`, or with `ABORTED` if the signal fired. Without a hook, `snapshot` uses the page's own `fetch` through `createPageFetcher`:
+
+- It calls `fetch(url, { credentials: 'same-origin', cache: 'force-cache', signal })`, so a login-gated image on the page's origin works, and the HTTP cache supplies bytes the page already drew. A cross-origin image gets no cookies.
+- It reads the whole body, up to `limits.resourceBytes`, before it gives the header, so a failure halfway is a `failed` header. A `Content-Length` over the limit is `oversized` before any body is read, and a body that grows past the limit is cut and `oversized`.
+- Every header says `via: 'fetch'`. The bytes can differ from what the page drew, for example when a CDN changed the file. The Chrome route's `Network` bytes are the better source, and nothing here detects a difference.
+- `fetch`, the `Response` and `Headers` readers and the stream reader are saved with the getters. A late install that finds `fetch` replaced reports `getters-replaced`, which makes the capture `partial`, and still reads through the replacement, because a library that wraps `fetch` normally forwards to the native one.
+
+A cross-origin image without CORS cannot be read by a page, so the file is `partial` with `resource-unreadable` (D66). A page whose Content Security Policy forbids `connect-src` for an address fails that address the same way. The report shows a `data:` address by its head only.
+
 ## Two scripts let a host read the page before page code runs
 
 `INSTALL_SCRIPT` and `INJECTED_SCRIPT` are strings built by `scripts/bundle.mjs` with esbuild and committed in `src/generated/injected.ts`. Run `pnpm --filter @packmein/browser bundle` after a source change; a test fails when the file is stale.

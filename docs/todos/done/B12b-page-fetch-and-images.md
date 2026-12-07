@@ -5,11 +5,11 @@
 | Field | Value |
 |---|---|
 | ID | `B12b` |
-| Status | `ready` |
+| Status | `done` |
 | Plan | [packmein v1](../../plans/packmein-v1.md), sections 5.1, 5.3, 5.4, 5.7, 7.2 and 9.2 (row 11 onward, resources) |
 | Depends on | B10, B12a |
 | ADRs | None |
-| Branch | `feat/b12b-page-fetch-and-images` |
+| Branch | `feat/b12b` |
 | PR title | `feat(browser): fetch images in the page and embed them as data` |
 | Size | L planned (about 400 lines of source, 600 of tests); expect more. If the diff passes 900 lines, move the `snapshot` hook parameter and its tests to their own pull request |
 | PR | — |
@@ -59,11 +59,11 @@ Make the `image` fixture work through the bundle. `walk` turns each `img` with a
 
 ## Steps
 
-- [ ] Save the extra getters in `getters.ts` under E10's call rules.
-- [ ] Extend `walk.ts` to emit `{ resource }` attributes and the request list in the same synchronous copy; keep headers and bytes out of it.
-- [ ] Write `fetch-in-page.ts` and test it against a local server (Node `fetch` with fixtures, harness server for the browser case).
-- [ ] Add the `hooks` parameter to `snapshot`, with the default. Whichever of this todo, [B13](../done/B13-shadow-trees.md) and [B14](../done/B14-frames.md) lands first adds the parameter; the others add their own member to `SnapshotHooks`.
-- [ ] Write the end-to-end test; make the `image` fixture pass; add a second page for broken, oversized and repeated images.
+- [x] Save the extra getters in `getters.ts` under E10's call rules.
+- [x] Extend `walk.ts` to emit `{ resource }` attributes and the request list in the same synchronous copy; keep headers and bytes out of it.
+- [x] Write `fetch-in-page.ts` and test it against a local server (Node `fetch` with fixtures, harness server for the browser case).
+- [x] Add the `hooks` parameter to `snapshot`, with the default. Whichever of this todo, [B13](../done/B13-shadow-trees.md) and [B14](../done/B14-frames.md) lands first adds the parameter; the others add their own member to `SnapshotHooks`.
+- [x] Write the end-to-end test; make the `image` fixture pass; add a second page for broken, oversized and repeated images.
 
 ## Edge cases (must be covered)
 
@@ -110,10 +110,57 @@ Plan sections 5.1, 5.4 and 9.2, `docs/agents/layout.md`, `packages/browser/READM
 
 ## Definition of done
 
-- [ ] Claimed: first commit moved this file `ready/` -> `ongoing/`
-- [ ] Follows the applicable guidelines
-- [ ] Both `/code-review` rounds run per `AGENTS.md`; findings and fixes in commit messages
-- [ ] `/write-readable-code` run if code changed; findings fixed or explained, listed in commit messages
-- [ ] Prose drafted with `/writing` and reviewed with `/writing-review`
-- [ ] `make check` and `make test` green
-- [ ] Moved `ongoing/` -> `done/` in the last work commit; plan updated; Implementation Record added
+- [x] Claimed: first commit moved this file `ready/` -> `ongoing/`
+- [x] Follows the applicable guidelines
+- [x] Both `/code-review` rounds run per `AGENTS.md`; findings and fixes in commit messages
+- [x] `/write-readable-code` run if code changed; findings fixed or explained, listed in commit messages
+- [x] Prose drafted with `/writing` and reviewed with `/writing-review`
+- [x] `make check` and `make test` green
+- [x] Moved `ongoing/` -> `done/` in the last work commit; plan updated; Implementation Record added
+
+## Implementation Record (2026-12-07)
+
+The walker now turns image `src` values into resource handles, and `snapshot` fetches the bytes through the page's saved `fetch`. The `image` fixture saves as `partial` (resources 1600/2800): D66 makes the cross-origin image a loss, so it does not score the same as `saved.html`.
+
+### What was built
+
+- `packages/browser/src/resource-requests.ts`: the walker names the `src` of each `img` and of each `input` of type image by a handle, and lists one request per address (`PageResourceRequest`: handle, address, frame, kind, `loaded`). The handle is the address as the report shows it, with a number when two addresses show alike. An image counts as loaded when `complete` is true and `naturalWidth` is above 0; its address is then `currentSrc`. Any other image is listed as not loaded, with its resolved `src`, and is never fetched. An `input` has no load state, so it counts as loaded unless its `src` attribute is empty. `walk` returns the list as `WalkResult.resourceRequests`, and the late frame comparison checks it too.
+- `packages/browser/src/fetch-in-page.ts`: `createPageFetcher({ resourceBytes, saved })`, the page's default `fetchResource` hook. It calls the saved `fetch` with every option set (`GET`, `cors`, `follow`, `same-origin`, `force-cache`) and reads the whole body up to the limit before it yields the `resource` item. Statuses: `failed` for a non-2xx answer or a network error, `oversized` for a declared length or a body over the limit. A rejected fetch is tried once more with `no-cache`. Every header says `via: 'fetch'`. Chunks are 256 KiB.
+- `packages/browser/src/resource-items.ts`: `snapshot` asks the hook for each loaded request after the copy, one at a time. It copies each item under the request's own handle, so a hook needs no convention for handles. A hook that throws before its header leaves the resource `failed`. The wrapper counts the bytes that hooks give against `totalBytes` as they come, and takes an oversized resource out of the sum.
+- `snapshot(document, options, hooks)` takes `fetchResource` as a hook member; the parameter already existed from B13 and B14. `getters.ts` saves `fetch`, the `Response` and `Headers` readers and the stream reader, and the five image getters. Both groups are optional: a page that lacks one gets failed images or no fetch, not a refused capture. A late install that finds `fetch` replaced reports `getters-replaced`, and still reads through it.
+- Core: `RESOURCE_SLOTS` gains `input src` with the image types. Harness: the server serves files under `/gated/` only with the cookie `gate=open` and under `/cors/` with `access-control-allow-origin: *`; `fixture.json` takes an optional `options` object (D67), loaded and validated in `manifest.ts`. The `image` fixture has none.
+- Tests: `fetch-in-page.test.ts` (21 cases on Node, 20 and one skip on Bun, where `Response.prototype.ok` cannot be replaced), `resource-items.test.ts` (15), and `snapshot-image.test.ts` (26 Chrome cases: walker rows, a late walk, whole captures, hostile `fetch` and `Response` replacements, and the `image` fixture through the bundle with an offline check). Plus a manifest test and a server test.
+- Planted fault: when the walker kept `src` as a plain string instead of a handle, the `image` fixture test failed on the report check (no image embedded) before it reached the score check.
+
+### Results
+
+- The `image` fixture, saved through the bundle in the page's world, reports `partial`, the loss `resource-unreadable`, `quarters.png` embedded and `stripes.png` failed, as `fixture.json` expects for the `page` route. It opens offline in Chrome. Its text score passes, and its resources score is 1600/2800, the area of the image kept. So the file does not "score the same" as the hand-written `saved.html`, which holds both images: D66 makes the cross-origin image a loss.
+- Late capture of the same page: losses `getters-unverified` and `resource-unreadable`.
+
+### Deviations and additions
+
+- **Handles.** The todo says one handle per absolute address. The handle is the address as shown, not the raw one, because `resource-unreadable` repeats the handle in the report's loss detail and a raw address could hold credentials. The wrapper replaces any handle that a hook uses, since `ResourceRequest` carries none.
+- **Signature.** `createPageFetcher` takes `{ resourceBytes, saved }` and is not exported from the package: `snapshot` builds it. The todo gave `{ resourceBytes }` only.
+- **Cache retry, abort, options.** The retry past the cache, the own `AbortController` (a host's `AbortSignalLike` is not a real `AbortSignal`) and the full option set came from review.
+- **Byte guard.** The todo has none. Without it a page of many 20 MiB images fills memory before `pack` checks `totalBytes`. The guard counts bytes that `pack` will refuse by type, so it is a memory limit and not D26's rule.
+- **`createPageFetcher` reads through the page's built-ins after the walk.** Typed arrays, `Array` methods and `Promise` are the page's own once the synchronous copy is done. `new-document` mode does not protect this stage.
+- **Docs.** `snapshot` already took `hooks`, so B10's note that it takes none is out of date; its README and the layout file now describe the image path. The `Page replaced fetch` row holds as the todo says, and any page that wraps `fetch` (an error reporter, for example) is reported `late-flagged` and `partial`.
+- No changeset (D23).
+
+### Reviews
+
+- Opus, first round, browser source and hostile pages. Fixed: a host signal that is not a real `AbortSignal` failed every image; inherited `fetch` options (`method`, `body`) could change the request; the hook's items kept a prototype that a `then` could take; the hook needed a handle convention that nothing documented; nothing bounded fetched bytes; the image getters were required; the reader was not dropped on every failure; credentials in an address reached the report; regular expressions in address helpers.
+- Opus, second round, independent, on the fixed diff. Fixed: the handle held credentials, which the loss detail repeated; the byte guard counted oversized resources against D26; an empty `input` `src` was fetched as the page; a host's own `INVALID_INPUT` ended the capture; a field read twice. Added the retry past the cache.
+- Not fixed: see Open.
+- Readability: a fresh Opus subagent given the diff and the skill. Its fixes are in their own commit.
+- Prose: drafted with the writing skill; reviewed by a fresh subagent with `writing-review` (see the pull request for the result).
+
+### Open
+
+- A body that stalls holds the whole capture unless the host passes an abort signal, and `timeouts` is refused in a page. A per-resource deadline needs an agreed default in milliseconds.
+- A host that returns its own `resource` items from `captureFrame` with the same handle as a walked image makes `pack` refuse the capture. The walk's handles carry no prefix.
+- A cross-origin image that allows CORS is not tested end to end, and neither is "no cookies cross-origin" (the test server cannot record cookies). A fake `fetch` test checks that `credentials` is `same-origin`.
+- A Content Security Policy that blocks `connect-src` fails every fetch of that address.
+- Re-fetched bytes may differ from the drawn ones. Nothing detects the difference; the only signal is `via: 'fetch'` (D74).
+- An `input` of type image is requested whether or not the browser showed it; a host `fetchResource` must apply its own network policy.
+- `make ci`: the gate is GitHub's `code` job (see the pull request). Locally: `pnpm run check-code`; the whole core and browser suites on Node (802) and Bun; `snapshot-image.test.ts` (26), `server.test.ts` and `manifest.test.ts` one at a time. No local `ci-queue.sh` run: the machine's load was far above 100.

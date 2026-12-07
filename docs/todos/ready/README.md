@@ -15,7 +15,6 @@ Todos that can be claimed once everything in their `Depends on` is in `done/`. C
 | [B11e](B11e-inline-style-attributes.md) | Inline `style` attributes |
 | [B11d](B11d-walker-reads-stylesheets.md) | Walker reads stylesheets |
 | [B11f](B11f-keep-fragment-url-references.md) | Keep a CSS `url(#id)` that loads nothing |
-| [B12b](B12b-page-fetch-and-images.md) | Fetch in the page; embed images |
 | [B12c](B12c-srcset-and-picture.md) | `srcset` and `picture` |
 | [B12d](B12d-fonts.md) | Fonts: embed, local, omit; hoist out of shadow trees |
 | [B12e](B12e-media-option.md) | Video and audio by the `media` option; a video's current frame as its poster |

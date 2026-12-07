@@ -8,6 +8,7 @@ export const FIXTURES_ROOT = fileURLToPath(new URL('../fixtures/', import.meta.u
 const MANIFEST_FILE = 'fixture.json'
 const PLACEHOLDERS = ['{{ORIGIN_A}}', '{{ORIGIN_B}}'] as const
 const FIXTURE_FIELDS = ['entry', 'routes'] as const
+const OPTIONAL_FIXTURE_FIELDS = ['options'] as const
 const EXPECTATION_FIELDS = ['text', 'resources', 'losses'] as const
 
 // In a web page, driving Chrome, and without a browser: the routes differ in what they can keep.
@@ -30,6 +31,8 @@ export interface Fixture {
   /** The page to capture, relative to the fixture folder and loaded from the first origin. */
   entry: string
   routes: Record<Route, Expectation>
+  /** The capture options a test passes for this fixture, such as `limits`; left out when the fixture needs none. */
+  options?: Record<string, unknown>
 }
 
 export function fillOrigins(text: string, origins: Origins): string {
@@ -43,13 +46,14 @@ function fields<K extends string>(
   value: unknown,
   names: readonly K[],
   where: string,
+  optional: readonly string[] = [],
 ): Record<K, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value))
     throw new Error(`${where} must be an object`)
   for (const name of names)
     if (!Object.hasOwn(value, name)) throw new Error(`${where} is missing the field "${name}"`)
   for (const name of Object.keys(value))
-    if (!(names as readonly string[]).includes(name))
+    if (!(names as readonly string[]).includes(name) && !optional.includes(name))
       throw new Error(`${where} has an unknown field "${name}"`)
   return value as Record<K, unknown>
 }
@@ -88,7 +92,8 @@ function expectation(value: unknown, where: string, served: Map<string, string>)
 
 async function read(folder: string, served: Map<string, string>): Promise<Omit<Fixture, 'name'>> {
   const json: unknown = JSON.parse(await readFile(join(folder, MANIFEST_FILE), 'utf8'))
-  const raw = fields(json, FIXTURE_FIELDS, 'the manifest')
+  const raw = fields(json, FIXTURE_FIELDS, 'the manifest', OPTIONAL_FIXTURE_FIELDS)
+  const options = (raw as Record<string, unknown>).options
   const routes = fields(raw.routes, ROUTES, 'routes')
   const { entry } = raw
   if (typeof entry !== 'string' || !(await listFiles(folder)).includes(entry))
@@ -97,7 +102,11 @@ async function read(folder: string, served: Map<string, string>): Promise<Omit<F
   const expected = ROUTES.map(
     (route) => [route, expectation(routes[route], `routes.${route}`, served)] as const,
   )
-  return { entry, routes: Object.fromEntries(expected) as Record<Route, Expectation> }
+  const routesByName = Object.fromEntries(expected) as Record<Route, Expectation>
+  if (options === undefined) return { entry, routes: routesByName }
+  if (typeof options !== 'object' || options === null || Array.isArray(options))
+    throw new Error('options must be an object')
+  return { entry, routes: routesByName, options: options as Record<string, unknown> }
 }
 
 async function load(name: string, root: string, served: Map<string, string>): Promise<Fixture> {
