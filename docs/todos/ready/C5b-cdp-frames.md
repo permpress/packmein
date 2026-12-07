@@ -1,6 +1,6 @@
 # C5b: Capture child frames, cross-origin ones included
 
-> **On hold.** This todo needs two in-page todos of plan section 9.2, rows 11 onward, which are not written yet (the frames todo). It fixes how the walker marks an `iframe` element with its frame number. When they exist, add them to `Depends on` below and replace this banner with a line that names them. Until then `Depends on` is incomplete, and this banner overrides it (see the [todos README](../README.md)).
+> **B14 is done; B14a must merge first.** [B14](../done/B14-frames.md) built the in-page frame walk and its `captureFrame` hook. [B14a](B14a-captured-frames-lose-nothing.md) adds the frame identity (`parent` and `index`) to the request, which this todo uses, and settles the `src` loss and the over-limit frame. Do not claim C5b until B14a is in `done/`. The step on linking frames below changes with it.
 
 > **Decided 2026-12-06 (D113).** The owner chose 'Fold into C5b (Recommended)': a prerendered page that becomes the shown document gets the viewport in this todo (see the step on prerendered pages), as C3's record left open.
 
@@ -9,7 +9,7 @@
 | ID | `C5b` |
 | Status | `ready` |
 | Plan | [packmein v1](../../plans/packmein-v1.md), sections 5.1, 7.1 and 9.4 (row C5b) |
-| Depends on | C5a, C1b |
+| Depends on | C5a, C1b, B14, B14a |
 | ADRs | None |
 | Branch | `feat/c5b-cdp-frames` |
 | PR title | `feat(cdp): capture child frames, cross-origin ones included` |
@@ -50,7 +50,8 @@ Make the Chrome route capture every child frame, including frames of other origi
 - [ ] `waitingForDebugger` (D89): add `waitingForDebugger: boolean` to `Target` in `packages/cdp/src/targets.ts`. It is the value of `attachedToTarget.waitingForDebugger` when the target is added, and `false` once the tree has sent `Runtime.runIfWaitingForDebugger` for it. A target that attaches with `false` was not paused, so its first scripts may have run before the setup; the frame's entry in the report says "set up late" in its detail. Tests in `packages/cdp/test/targets.test.ts` (fake connection, also on Bun): the field is `true` at attach and `false` after the resume, and `false` from the start for a target that attached unpaused.
 - [ ] Build the frame tree from `Page.getFrameTree` and from `Page.frameAttached` and `Page.frameDetached`; number frames in document order from 0 (the top). A frame in another process also has a session (C1b); a frame in the same process is read in its parent's session and its own context.
 - [ ] For each frame, run the install script and the walk in that frame's own isolated world, as C5a does for the top. For a cross-origin frame this is a different session; the driver must never evaluate a frame's code in its parent.
-- [ ] Link frames to elements. Proposal: ask CDP which element owns each frame (`DOM.getFrameOwner`), resolve it to an object in the parent's world, and ask the walker's registry for its node number. This needs the walker to keep an element-to-number map. The frames todo of row 11 settles whether the walker marks `childFrame` itself; adapt to it.
+- [ ] Link frames to elements with the frame identity of B14a. A request for the walk's frame `N` carries `parent` (the frame that holds the `iframe`) and `index` (its place among that frame's `iframe` elements, in the walker's visit order, shadow roots first). Ask CDP which element owns each Chrome frame (`DOM.getFrameOwner`), resolve it to an object in the parent's world, and compute the same index there with the walker's count, not a page query, so that the two agree for an `iframe` inside a shadow root. Match on `(parent, index)`; never on the address, which is empty for `srcdoc` and sandboxed frames and equal for twin frames. Test two `iframe` elements with the same `src`, and one `iframe` inside a shadow root.
+- [ ] Owner lookup. Proposal: ask CDP which element owns each frame (`DOM.getFrameOwner`), resolve it to an object in the parent's world, and ask the walker's registry for its node number. B14 already marks `childFrame` in the walker's records, so no element-to-number map is needed; the lookup only has to find the index.
 - [ ] Depth and cycles: stop at `limits.frameDepth` (default 8, D25 and D31); a frame past it is `frame-unreadable` with the loss, and the packer's own depth check is the second line. A frame list over 100,000 is a limit of core and not retested here.
 - [ ] A frame whose session is gone, crashed or navigating when its turn comes is `frame-unreadable` with a loss `detail`; the capture goes on. A frame that finishes loading after the quiet wait is read as it stands, and C3's wait is not extended for it (stated, not silent: `detail` says "loaded late").
 - [ ] Prerendered page (D113): when a prerendered page becomes the shown document, set the viewport on it, as C3's `applyPageSettings` does for the top page. C3 sets scripts off and the user agent on it (it is a `frame` target) but not the viewport. Test with a fake connection that a prerendered target gets the viewport command once it is shown.
@@ -95,7 +96,7 @@ make ci
 ## Risks and open questions
 
 - **Crashes on Linux (D90).** C1b saw no crash event on Linux CI. Until [E13](E13-page-crash-on-linux.md) reports, count on a time limit per frame read, not on `Inspector.targetCrashed`. If E13 finds a reliable signal, use it and keep the limit as the second line.
-- **Dependency on unwritten todos.** Named in the banner. If the frames todo makes the walker emit `childFrame` links itself, the element-owner step above is not needed.
+- **Dependency on B14a.** The identity of a request is B14a's. If B14a changes its field names in review, adapt the linking step here.
 
 ## Definition of done
 
