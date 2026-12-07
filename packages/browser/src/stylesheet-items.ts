@@ -159,6 +159,7 @@ function hasNamespace(attribute: Attribute): boolean {
   return Object.hasOwn(attribute, 'namespace') && attribute.namespace !== undefined
 }
 
+/** A cheap filter: a `style` attribute can name an address only with a `url(`. */
 function hasParenthesis(value: string): boolean {
   for (let at = 0; at < value.length; at++) if (value[at] === '(') return true
   return false

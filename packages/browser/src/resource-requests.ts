@@ -93,7 +93,10 @@ function uniqueHandle(requests: ResourceRequests, url: string): ResourceHandle {
   const shown = shownAddress(url)
   let handle = shown
   let number = requests.nextNumber[shown] ?? 2
-  while (requests.handles[handle] === true) handle = `${shown} (${number++})`
+  while (requests.handles[handle] === true) {
+    handle = `${shown} (${number})`
+    number += 1
+  }
   requests.nextNumber[shown] = number
   requests.handles[handle] = true
   return handle

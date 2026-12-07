@@ -187,10 +187,12 @@ export async function snapshotWith(
   // The copy is done. Each sheet's references become handles now, which is later than the copy so that no tokenizer runs inside it.
   const sheets = resolveStylesheets(installed.saved, copied.records, copied.resourceRequests)
   const losses: Loss[] = []
-  for (let at = 0; at < copied.losses.length; at++)
+  for (let at = 0; at < copied.losses.length; at++) {
     installed.saved.append(losses, copied.losses[at])
-  for (let at = 0; at < sheets.losses.length; at++)
+  }
+  for (let at = 0; at < sheets.losses.length; at++) {
     installed.saved.append(losses, sheets.losses[at])
+  }
   const walked: WalkResult = {
     ...copied,
     records: sheets.records,

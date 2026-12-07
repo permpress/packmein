@@ -143,7 +143,7 @@ test('a sheet that grows past the limit once escaped is emptied alone, with a lo
   assert.ok(result.losses.some(({ detail }) => detail === 'sheet too long once rewritten'))
 })
 
-test('records that are not unresolved sheets pass through untouched', () => {
+test('records that are split or base-less sheets pass through pass through untouched', () => {
   const nodes: CaptureRecord = { kind: 'nodes', frame: 0, ops: [] }
   const split: StylesheetRecord = { ...sheet('a{}', 'https://x.test/'), segments: ['a', 'b{}'] }
   const result = resolve([nodes, split])

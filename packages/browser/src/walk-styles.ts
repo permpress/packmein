@@ -12,6 +12,7 @@ import type { SavedGetters } from './getters.ts'
 
 /** `CSSRule.type` of an `@import` rule. The property is legacy, but every engine still has it. */
 const IMPORT_RULE = 3
+/** The `type` of a `CSSNamespaceRule`. */
 const NAMESPACE_RULE = 10
 /** The most rule text that the sheets of one capture may add up to, as a page can read one sheet many times. */
 const MAX_TOTAL_TEXT = 16 * RECORD_LIMITS.textLength
@@ -160,7 +161,11 @@ interface Context {
 }
 
 /** `value` when it fits an address or a media condition; else the capture or the frame is refused. */
-function bounded<T extends string | undefined | null>(context: Context, value: T, what: string): T {
+function refuseIfTooLong<T extends string | undefined | null>(
+  context: Context,
+  value: T,
+  what: string,
+): T {
   if (value !== undefined && value !== null && value.length > RECORD_LIMITS.attributeLength) {
     context.reading.refuseOver(
       `${what} is longer than attributeLength (${RECORD_LIMITS.attributeLength}) code units`,
@@ -171,7 +176,11 @@ function bounded<T extends string | undefined | null>(context: Context, value: T
 }
 
 /** `list` with `more` after it, built without the page's array iterator. */
-function added(context: Context, list: readonly string[], more: readonly string[]): string[] {
+function concatenated(
+  context: Context,
+  list: readonly string[],
+  more: readonly string[],
+): string[] {
   const { append } = context.reading.saved
   const joined: string[] = []
   for (let at = 0; at < list.length; at++) append(joined, list[at])
@@ -181,7 +190,7 @@ function added(context: Context, list: readonly string[], more: readonly string[
 
 function mediaOf(context: Context, list: MediaList): string | undefined {
   const text = context.reading.saved.call(context.tools.mediaText, list)
-  return text === '' ? undefined : bounded(context, text, 'a media condition')
+  return text === '' ? undefined : refuseIfTooLong(context, text, 'a media condition')
 }
 
 /** What the rules of one sheet say, or `undefined` when the page may not read them. */
@@ -194,7 +203,7 @@ function readRules(context: Context, sheet: CSSStyleSheet): CSSRuleList | undefi
     const href = call(context.tools.sheetHref, sheet)
     saved.append(context.reading.losses, {
       code: 'resource-unreadable',
-      detail: `stylesheet ${href === null ? '(inline)' : shownAddress(bounded(context, href, 'a sheet address'))} could not be read by the page`,
+      detail: `stylesheet ${href === null ? '(inline)' : shownAddress(refuseIfTooLong(context, href, 'a sheet address'))} could not be read by the page`,
     })
     return undefined
   }
@@ -208,11 +217,14 @@ function conditionsOf(context: Context, rule: CSSRule): string[] {
   const supports = importSupportsText === undefined ? null : call(importSupportsText, rule)
   // The text comes without its parentheses; a second pair does no harm around a full condition.
   if (typeof supports === 'string' && supports !== '') {
-    append(found, `@supports (${bounded(context, supports, 'an import condition')})`)
+    append(found, `@supports (${refuseIfTooLong(context, supports, 'an import condition')})`)
   }
   const layer = importLayerName === undefined ? null : call(importLayerName, rule)
   if (typeof layer === 'string') {
-    append(found, layer === '' ? '@layer' : `@layer ${bounded(context, layer, 'a layer name')}`)
+    append(
+      found,
+      layer === '' ? '@layer' : `@layer ${refuseIfTooLong(context, layer, 'a layer name')}`,
+    )
   }
   return found
 }
@@ -283,7 +295,8 @@ function readSheet(
   reading.countSheet()
   const { head, text, imports } = splitRules(context, rules)
   // What this sheet's own media means for the sheets it imports.
-  const own = media === undefined ? inherited : added(context, inherited, [`@media ${media}`])
+  const wrappersForImports =
+    media === undefined ? inherited : concatenated(context, inherited, [`@media ${media}`])
   const tooDeep = depth + 1 > MAX_IMPORT_DEPTH
   if (tooDeep && imports.length > 0) {
     append(reading.losses, {
@@ -293,9 +306,9 @@ function readSheet(
   }
   for (let at = 0; !tooDeep && at < imports.length; at++) {
     const entry = imports[at] as Import
-    const href = bounded(context, call(tools.sheetHref, entry.sheet), 'a sheet address')
+    const href = refuseIfTooLong(context, call(tools.sheetHref, entry.sheet), 'a sheet address')
     // The record's own `media` is the import's; the importer's media and the import's layer and supports wrap the text.
-    const wrappers = added(context, own, entry.wrappers)
+    const wrappers = concatenated(context, wrappersForImports, entry.wrappers)
     readSheet(context, entry.sheet, place, href ?? base, entry.media, wrappers, depth + 1)
   }
   // An import that failed to load still has a sheet, with no rules; it adds nothing to write.
@@ -323,13 +336,13 @@ function readSheet(
 }
 
 /** A sheet that the page applies: not disabled, as a script or the user may have switched it off. */
-function readWhole(context: Context, sheet: CSSStyleSheet, place: Place): void {
+function readAppliedSheet(context: Context, sheet: CSSStyleSheet, place: Place): void {
   const { call } = context.reading.saved
   const { tools } = context
   if (call(tools.sheetDisabled, sheet) === true) return
   const media = mediaOf(context, call(tools.sheetMedia, sheet))
   // A linked sheet resolves against its own address; a `style` element and an adopted sheet have none.
-  const href = bounded(context, call(tools.sheetHref, sheet), 'a sheet address')
+  const href = refuseIfTooLong(context, call(tools.sheetHref, sheet), 'a sheet address')
   readSheet(context, sheet, place, href ?? context.documentBase(), media, [], 0)
 }
 
@@ -360,7 +373,7 @@ export function createSheetReader(
     reading,
     tools,
     documentBase: () => {
-      base ??= bounded(context, call(tools.baseURI, document), 'the document address')
+      base ??= refuseIfTooLong(context, call(tools.baseURI, document), 'the document address')
       return base
     },
   }
@@ -377,7 +390,7 @@ export function createSheetReader(
       // An alternate sheet reports itself enabled, but the page does not apply it.
       const rel = plainValue(saved, op.attributes, 'rel')
       if (op.name === 'link' && rel !== undefined && listsAlternate(rel)) return
-      readWhole(context, sheet, placeOf(saved, scope, op.id))
+      readAppliedSheet(context, sheet, placeOf(saved, scope, op.id))
     },
     readAdopted(root, scope) {
       const getter = scope === 0 ? saved.documentAdopted : saved.rootAdopted
@@ -386,7 +399,7 @@ export function createSheetReader(
       const length = adopted.length
       for (let at = 0; at < length; at++) {
         const sheet = adopted[at]
-        if (sheet !== undefined) readWhole(context, sheet, placeOf(saved, scope, undefined))
+        if (sheet !== undefined) readAppliedSheet(context, sheet, placeOf(saved, scope, undefined))
       }
     },
   }
