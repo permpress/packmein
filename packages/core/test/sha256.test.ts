@@ -96,7 +96,7 @@ test('a view into a larger buffer is hashed by its own bytes', () => {
   assert.equal(hashOf(buffer.subarray(10, 90)), nodeDigest(buffer.slice(10, 90)))
 })
 
-test('200 MiB in 800 pieces matches node:crypto', () => {
+test('200 MiB in 800 pieces matches node:crypto', { timeout: 30_000 }, () => {
   const piece = patterned(262_144)
   const independent = createHash('sha256')
   const hash = createSha256()
