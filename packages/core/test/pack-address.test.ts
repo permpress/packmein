@@ -117,7 +117,7 @@ test('tokenParameters adds names for links and for the report, by name only', as
   )
   assert.ok(html.includes('href="https://h.test/?state=keep"'))
   assert.equal(report.url, 'https://h.test/')
-  assert.deepEqual(report.losses, [{ code: 'address-cleaned', detail: 'key (2), code (1)' }])
+  assert.deepEqual(report.losses, [{ code: 'address-cleaned', detail: 'code (1), key (2)' }])
 })
 
 test('without tokenParameters, code, key and state stay', async () => {
@@ -208,4 +208,14 @@ test('a link in a child frame is cleaned too', async () => {
   ])
   assertNoSecret(html)
   assert.ok(html.includes('https://h.test/'))
+})
+
+test('the loss for a cleaned report address comes after the serializer losses', async () => {
+  const { report } = await packText(pageOf(h('a', { href: '#x', onclick: 'f()' }, 'x')), {
+    url: 'https://user:pw-secret@h.test/',
+  })
+  assert.deepEqual(
+    report.losses.map((loss) => loss.code),
+    ['attribute-dropped-by-policy', 'address-cleaned'],
+  )
 })

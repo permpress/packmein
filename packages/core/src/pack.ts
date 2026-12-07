@@ -154,19 +154,21 @@ function refusalMessage(failure: Extract<VerifyResult, { ok: false }>): string {
 
 /**
  * An address as the report shows it, or `undefined` for text that is not an address. A caller's
- * `url` that is no string is refused, because the report would hold it as it came.
+ * `url` that is no string is refused, because the report would hold it as it came. The removals
+ * go into `removed`; they are noted once the serializer's own losses are in the log.
  */
 function reportedAddress(
   value: unknown,
   field: string,
   cleaning: AddressCleaning,
+  removed: string[],
 ): string | undefined {
   if (value === undefined) return undefined
   if (typeof value !== 'string')
     throw new PackmeinError('INVALID_INPUT', `${field} is not a string`)
   const cleaned = cleanAddress(value, cleaning.names)
   if (cleaned === undefined) return undefined
-  for (const name of cleaned.removed) cleaning.log.note('address-cleaned', name)
+  removed.push(...cleaned.removed)
   return cleaned.address
 }
 
@@ -180,13 +182,17 @@ function cleanedForReport(text: string, cleaning: AddressCleaning): string {
 interface ReportAddresses {
   url: string | undefined
   finalUrl: string | undefined
+  /** What cleaning took out of both, to be noted as losses. */
+  removed: string[]
 }
 
 /** Read before the stream, so a bad `url` is refused before anything is written. */
 function reportAddresses(setup: PackOptions, cleaning: AddressCleaning): ReportAddresses {
+  const removed: string[] = []
   return {
-    url: reportedAddress(setup.url, 'url', cleaning),
-    finalUrl: reportedAddress(setup.finalUrl, 'finalUrl', cleaning),
+    url: reportedAddress(setup.url, 'url', cleaning, removed),
+    finalUrl: reportedAddress(setup.finalUrl, 'finalUrl', cleaning, removed),
+    removed,
   }
 }
 
@@ -207,7 +213,6 @@ function reportedResources(
         ? undefined
         : record.status
     if (outcome === undefined) continue
-    // A host's name for a resource that is no address (a relative one) is shown as it came.
     const url = cleanedForReport(record.url, cleaning)
     const resource: ReportResource = { url, outcome }
     if (record.bytes !== undefined) resource.bytes = record.bytes
@@ -245,8 +250,9 @@ function buildReport(
   skeleton: Skeleton,
   repairs: readonly Loss[],
   cleaning: AddressCleaning,
-  { url, finalUrl }: ReportAddresses,
+  { url, finalUrl, removed }: ReportAddresses,
 ): Report {
+  for (const name of removed) cleaning.log.note('address-cleaned', name)
   const resources = reportedResources(capture, skeleton, cleaning)
   // The log holds the serializer's losses and the removals above; `serialized.losses` was read
   // before the report's addresses were cleaned.

@@ -181,7 +181,7 @@ const LINK_SCHEMES: ReadonlySet<string> = new Set(['http', 'https', 'mailto', 't
  * Query, fragment and path parameters whose value is a credential, so an address does not repeat
  * them. Ours, from the names in OAuth 2.0 (RFC 6749, 6750), AWS Signature Version 4 query
  * authentication, Google Cloud signed URLs, Azure shared access signatures, Java servlet
- * sessions and the request-forgery fields of Rails and Laravel. `code`, `key` and `state` are too
+ * sessions and the request-forgery fields of Laravel. `code`, `key` and `state` are too
  * common to list; a caller adds them with `PackOptions.tokenParameters` (D57). Lower case.
  */
 export const TOKEN_PARAMETERS: readonly string[] = [

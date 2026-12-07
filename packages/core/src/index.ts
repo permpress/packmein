@@ -1,4 +1,3 @@
-export { type CleanedAddress, cleanAddress } from './address.ts'
 export { base64Chunks, encodeUtf8 } from './bytes.ts'
 export {
   type CssReference,

@@ -53,12 +53,13 @@ export function tokenNames(extra: unknown): TokenNames {
   return names
 }
 
+/** Percent-escapes of ASCII characters decoded one by one, so a bad escape elsewhere does not stop the rest, as in PHP. */
 function decoded(name: string): string {
-  try {
-    return decodeURIComponent(name)
-  } catch {
-    return name
-  }
+  return name
+    .replace(/\+/g, ' ')
+    .replace(/%([0-7][0-9a-f])/gi, (_, hex: string) =>
+      String.fromCharCode(Number.parseInt(hex, 16)),
+    )
 }
 
 /**
