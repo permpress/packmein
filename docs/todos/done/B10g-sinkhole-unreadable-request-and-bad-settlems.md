@@ -5,14 +5,14 @@
 | Field | Value |
 |---|---|
 | ID | `B10g` |
-| Status | `ready` |
+| Status | `done` |
 | Plan | [packmein v1](../../plans/packmein-v1.md), section 9.2 (follow-up to row 10); decisions D139, D140 and D141 |
 | Depends on | B10f |
 | ADRs | None |
-| Branch | `fix/b10g-sinkhole-unreadable-request` |
+| Branch | `fix/b10g-sinkhole-followups` |
 | PR title | `fix(harness): list an unreadable request at once and check the sinkhole's wait` |
 | Size | S (under 100 changed lines in `src`, under 150 in tests) |
-| PR | — |
+| PR | [#99](https://github.com/permpress/packmein/pull/99) |
 
 ## Goal
 
@@ -46,11 +46,11 @@ Close three gaps that B10f's record lists as open. A connection that sends bytes
 
 ## Steps
 
-- [ ] Read B10f's record and `sinkhole.ts`. Find where `parseRequest` is called and what the sinkhole does today with `undefined`: it must keep waiting for more bytes while the bytes so far could still become a valid request, and give up only when they cannot.
-- [ ] Decide, in the code and in a comment, what "cannot be parsed" means: a first byte that is not the SOCKS5 version, a command or address type the sinkhole does not read, or a request that is complete but malformed. A short read is not unreadable; it is still silent.
-- [ ] On an unreadable request, set the connection's entry in `notPassedOn` to `an unreadable request`, remove it from `silent` and resolve the waiters if the set empties. Keep the socket handling as it is.
-- [ ] In `refusedConnections`, race `sinkhole.settled()` against `lost`. When `lost` fires first, stop waiting and let the caller's own lost-page error win; do not read the list as a refusal. Pass `lost` from the three callers.
-- [ ] In `startSinkhole`, throw `RangeError` when `settleMs` is greater than 2147483647, is `NaN` or infinite, or is below 0. The message names the option and the limit, and does not start a server. A `settleMs` of 0 stays valid.
+- [x] Read B10f's record and `sinkhole.ts`. Find where `parseRequest` is called and what the sinkhole does today with `undefined`: it must keep waiting for more bytes while the bytes so far could still become a valid request, and give up only when they cannot.
+- [x] Decide, in the code and in a comment, what "cannot be parsed" means: a first byte that is not the SOCKS5 version, a command or address type the sinkhole does not read, or a request that is complete but malformed. A short read is not unreadable; it is still silent.
+- [x] On an unreadable request, set the connection's entry in `notPassedOn` to `an unreadable request`, remove it from `silent` and resolve the waiters if the set empties. Keep the socket handling as it is.
+- [x] In `refusedConnections`, race `sinkhole.settled()` against `lost`. When `lost` fires first, stop waiting and let the caller's own lost-page error win; do not read the list as a refusal. Pass `lost` from the three callers.
+- [x] In `startSinkhole`, throw `RangeError` when `settleMs` is greater than 2147483647, is `NaN` or infinite, or is below 0. The message names the option and the limit, and does not start a server. A `settleMs` of 0 stays valid.
 
 ## Edge cases (must be covered)
 
@@ -95,10 +95,30 @@ make ci
 
 ## Definition of done
 
-- [ ] Claimed: first commit moved this file `ready/` -> `ongoing/`
-- [ ] Follows the applicable guidelines
-- [ ] Both `/code-review` rounds run per `AGENTS.md`; findings and fixes in commit messages
-- [ ] `/write-readable-code` run on the diff and its findings fixed in a separate commit
-- [ ] Prose drafted with `/writing` and reviewed with `/writing-review`
-- [ ] `make check` and `make test` green
-- [ ] Moved `ongoing/` -> `done/` in the last work commit; plan updated; Implementation Record added
+- [x] Claimed: first commit moved this file `ready/` -> `ongoing/`
+- [x] Follows the applicable guidelines
+- [x] Both `/code-review` rounds run per `AGENTS.md`; findings and fixes in commit messages
+- [x] `/write-readable-code` run on the diff and its findings fixed in a separate commit
+- [x] Prose drafted with `/writing` and reviewed with `/writing-review`
+- [x] `make check` and `make test` green
+- [x] Moved `ongoing/` -> `done/` in the last work commit; plan updated; Implementation Record added
+
+## Implementation Record (2026-12-07)
+
+Three fixes are built as the todo says, with one addition the owner asked for after review: the loss message names earlier refusals. Two small points stay open.
+
+- **Built, unreadable request (D139):** `sinkhole.ts` reads the bytes so far as a message, `INCOMPLETE` (more bytes could still make a valid message) or `UNREADABLE` (none could). A first byte that is not the SOCKS5 version, or an address type other than a name, is unreadable. The sinkhole lists an unreadable connection as `an unreadable request`, removes it from the silent set and ends the waits that held on it. Its socket stays open, as before, and later bytes are dropped.
+- **Built, lost page (D140):** `refusedConnections(sinkhole, lost)` in `in-chrome.ts` waits through `unlessAborted(lost, sinkhole.settled())`, so a loss during the wait rejects with the loss. All three callers pass `lost`. The function is exported so that `sinkhole.test.ts` can test it without Chrome.
+- **Built, `settleMs` (D141):** `startSinkhole` rejects with a `RangeError` for a value above 2^31-1, not finite or below 0, before it listens. 0 stays valid.
+- **Tests:** 11 new cases in `sinkhole.test.ts` use raw sockets and a fake `lost` signal (32 in the file). They cover each row of the edge-case table, plus a request sent one byte at a time and a `settleMs` of 0 with a silent connection. No Chrome test was added (D142).
+- **Deviations:** none from the todo. The todo does not say how to treat a command other than CONNECT with a name address. The sinkhole still parses and lists it by destination, because it was already out of the silent set.
+- **Reviews:**
+  - The first Opus review found no blocking bug. It led to four changes: `setNoDelay` so that the split tests split; byte-at-a-time and zero-wait tests; a `RangeError` test that fails clearly if a sinkhole starts; and corrections to three untrue comments.
+  - A readability review, done as a cold read by one agent, named the read outcomes and callbacks, added braces on the guards and clarified test names. These changes sit in their own commit.
+  - A second, independent Opus review found one real bug: the `RangeError` message printed `null` for `NaN` and infinity. We fixed it, and the test now checks the message.
+  - The writing review of this record was a fresh agent's, not the author's.
+- **Open:**
+  - A page lost before `refusedConnections` runs reports the loss, because `unlessAborted` rejects at once on an aborted signal. The owner chose that the loss wins and that its message also names the refusals made before it, so the message ends `; refused before the loss: name:port`. Silent and unreadable entries are not named there, since the loss may have caused them.
+  - The sinkhole does not close an unreadable connection, so a non-SOCKS5 client waits until it gives up.
+  - The two lost-page tests stay in `sinkhole.test.ts`, as the owner chose.
+- **make ci:** not run locally as a whole. `pnpm run check-code` and `sinkhole.test.ts` ran locally. The whole harness suite was stopped at the owner's request because the machine's load passed 500; GitHub runs it. GitHub's `code` job (full `make ci` with Bun) is the gate; the pull request says which run it was.
