@@ -17,6 +17,12 @@ export interface ClosedRoots {
   readonly lookup: ClosedShadowRootOf
   /** False once the page replaced the wrapper, after which a closed root may have been missed. */
   readonly isIntact: () => boolean
+  /**
+   * Whether `lookup` also knows the closed roots of frames inside the page. The tracker does not: a
+   * frame has its own `attachShadow`, which the page's tracker never wrapped. A host's lookup answers
+   * for any element it is asked about.
+   */
+  readonly coversFrames: boolean
 }
 
 /**
@@ -71,5 +77,5 @@ export function trackClosedRoots(
     // Own data property only: an accessor's `value` would be read from `Object.prototype`.
     return saved.ownValue(prototype, 'attachShadow') === wrapper
   }
-  return freeze({ lookup: freeze(lookup), isIntact: freeze(isIntact) })
+  return freeze({ lookup: freeze(lookup), isIntact: freeze(isIntact), coversFrames: false })
 }

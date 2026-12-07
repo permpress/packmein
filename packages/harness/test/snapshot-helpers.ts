@@ -33,8 +33,9 @@ export const walkExpression = (hook: string, options = '{}'): string =>
 export const hookWalkExpression = (hook: string, options = '{}'): string =>
   `window[${JSON.stringify(hook)}].walk(document, ${options})`
 
-export const runExpression = (hook: string, options = '{}'): string =>
-  `(${injectedExpression(hook)}).run(${JSON.stringify(options)})`
+/** The whole capture; `hooks` is the source of an object of host hooks, which live in the page. */
+export const runExpression = (hook: string, options = '{}', hooks = 'undefined'): string =>
+  `(${injectedExpression(hook)}).run(${JSON.stringify(options)}, ${hooks})`
 
 export interface RunResult {
   chunks: string[]
@@ -43,12 +44,15 @@ export interface RunResult {
 
 export const bytesOf = ({ chunks }: RunResult): Buffer => Buffer.from(chunks.join(''), 'base64')
 
-const isOp = (record: CaptureRecord): record is Extract<CaptureRecord, { kind: 'nodes' }> =>
-  record.kind === 'nodes'
+/** A `nodes` record of the top frame: the tree that `treeOfRecords` describes has no frame inside it. */
+const isTopFrameNodes = (
+  record: CaptureRecord,
+): record is Extract<CaptureRecord, { kind: 'nodes' }> =>
+  record.kind === 'nodes' && record.frame === 0
 
 /** The light tree that records describe, in the shape of `readTrueTree`. */
 export function treeOfRecords(records: readonly CaptureRecord[]): TrueElement {
-  const ops: NodeOp[] = records.filter(isOp).flatMap(({ ops: batch }) => batch)
+  const ops: NodeOp[] = records.filter(isTopFrameNodes).flatMap(({ ops: batch }) => batch)
   const nodes = new Map<number, TrueNode>()
   // The light tree has no shadow root: the root, and everything below it, is left out.
   const inShadow = new Set<number>()

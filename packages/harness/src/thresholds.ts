@@ -43,6 +43,20 @@ export const REAL_PAGE_PIXEL_TOLERANCE = 8
 /** At most one pixel in a thousand of a fixture may differ. */
 export const FIXTURE_PIXEL_THRESHOLDS: Thresholds<PixelScores> = { pixels: 0.999 }
 
+/**
+ * A fixture whose frames the file writes sandboxed. On Linux (CI) Chrome smooths the text of those frames
+ * another way than the live page's: 0.82% of the pixels of `frames-same-origin`, the same on every run, and
+ * none on macOS. The text, box and state scores still hold such a fixture to the live page exactly.
+ */
+const SANDBOXED_FRAMES_PIXEL_THRESHOLDS: Thresholds<PixelScores> = { pixels: 0.99 }
+
+/** The pixel thresholds of the fixture called `name`. */
+export function fixturePixelThresholds(name: string): Thresholds<PixelScores> {
+  return name === 'frames-same-origin'
+    ? SANDBOXED_FRAMES_PIXEL_THRESHOLDS
+    : FIXTURE_PIXEL_THRESHOLDS
+}
+
 /** A real page passes with at most 1% of its pixels differing. */
 const REAL_PAGE_PIXEL_THRESHOLDS: Thresholds<PixelScores> = { pixels: 0.99 }
 

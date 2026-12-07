@@ -4,7 +4,8 @@
 // The call and storage rules keep a hostile page from changing a read. A saved function is called only through the
 // saved `Reflect.apply`, never `.call`, and the walker keeps its state in null-prototype objects,
 // because a setter on `Object.prototype` or `Array.prototype` swallows `list.push(x)` and
-// `list[0] = x`. No code in the read path uses `for...of`, spread, `Map`, `JSON` or recursion.
+// `list[0] = x`. No code in the read path uses `for...of`, spread, `Map` or `JSON`, and the only recursion is one call per frame level, which
+// `limits.frameDepth` bounds.
 
 /** A saved native function: the walker never calls it directly, only through `SavedGetters.call`. */
 type SavedFunction<Result = unknown> = (this: never, ...args: never[]) => Result
@@ -35,6 +36,8 @@ export interface SavedGetters extends FrameTools {
   readonly contentType: SavedFunction<string>
   readonly url: SavedFunction<string>
   readonly compatMode: SavedFunction<string>
+  /** `loading` while the parser has not finished the document. */
+  readonly readyState: SavedFunction<string>
   readonly nodeType: SavedFunction<number>
   readonly firstChild: SavedFunction<Node | null>
   readonly nextSibling: SavedFunction<Node | null>
@@ -52,6 +55,12 @@ export interface SavedGetters extends FrameTools {
   readonly data: SavedFunction<string>
   readonly anchorHref: SavedFunction<string>
   readonly areaHref: SavedFunction<string>
+  /** The document of an `iframe` that the page can read, or `null` when it cannot. */
+  readonly contentDocument: SavedFunction<Document | null>
+  /** The resolved `src` of an `iframe`, or an empty string when it has none. */
+  readonly iframeSrc: SavedFunction<string>
+  /** The `srcdoc` of an `iframe`: empty when the attribute is missing or empty. */
+  readonly iframeSrcdoc: SavedFunction<string>
 }
 
 export interface ReadGetters {
@@ -71,6 +80,7 @@ const WALK_SOURCES: readonly Source[] = [
   ['contentType', 'Document', 'contentType', 'getter'],
   ['url', 'Document', 'URL', 'getter'],
   ['compatMode', 'Document', 'compatMode', 'getter'],
+  ['readyState', 'Document', 'readyState', 'getter'],
   ['nodeType', 'Node', 'nodeType', 'getter'],
   ['firstChild', 'Node', 'firstChild', 'getter'],
   ['nextSibling', 'Node', 'nextSibling', 'getter'],
@@ -87,6 +97,9 @@ const WALK_SOURCES: readonly Source[] = [
   ['data', 'CharacterData', 'data', 'getter'],
   ['anchorHref', 'HTMLAnchorElement', 'href', 'getter'],
   ['areaHref', 'HTMLAreaElement', 'href', 'getter'],
+  ['contentDocument', 'HTMLIFrameElement', 'contentDocument', 'getter'],
+  ['iframeSrc', 'HTMLIFrameElement', 'src', 'getter'],
+  ['iframeSrcdoc', 'HTMLIFrameElement', 'srcdoc', 'getter'],
 ]
 
 const FRAME_SOURCES: readonly Source[] = [
