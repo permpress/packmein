@@ -13,7 +13,6 @@ Todos that can be claimed once everything in their `Depends on` is in `done/`. C
 | [B10g](B10g-sinkhole-unreadable-request-and-bad-settlems.md) | The sinkhole lists an unreadable request at once, `refusedConnections` races its wait against a lost page, and `settleMs` is range-checked (D139 to D141) |
 | [B13b](B13b-closed-root-fallback-order-and-this.md) | The closed-root fallback order tested on Node, the hook called with `this` undefined (D168) |
 | [C5d](C5d-frame-capture-follow-ups.md) | A failed target tree is an error, cheaper owner lookup, four Chrome tests that ran on fakes (D167, D172) |
-| [R4](R4-fix-two-flaky-tests.md) | Find the causes of two flaky tests and fix both without weakening them |
 | [R5](R5-split-hostile-topics-2-and-refresh-slow-tests.md) | Split `hostile-topics-2.test.ts` and re-measure `SLOW_TESTS` |
 | [B11e](B11e-inline-style-attributes.md) | Inline `style` attributes |
 | [B11d](B11d-walker-reads-stylesheets.md) | Walker reads stylesheets |

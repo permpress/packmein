@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | ID | `R4` |
-| Status | `ready` |
+| Status | `ongoing` |
 | Plan | [packmein v1](../../plans/packmein-v1.md), section 9.2 (CI follow-up) |
 | Depends on | R3 |
 | ADRs | None |
