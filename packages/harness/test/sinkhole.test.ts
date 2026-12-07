@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { type AddressInfo, connect, createServer, type Socket } from 'node:net'
 import { test } from 'node:test'
+import { refusedConnections } from '../src/in-chrome.ts'
 import { type Sinkhole, type SinkholeOptions, startSinkhole } from '../src/sinkhole.ts'
 
 const CONNECT = 1
@@ -248,4 +249,134 @@ test('only the connection that stays silent is listed when another names itself'
     },
     { settleMs: 1000 },
   )
+})
+
+const UNREADABLE = 'an unreadable request'
+
+test('a connection that is not SOCKS5 is listed at once and does not hold the wait', {
+  timeout: 5000,
+}, async () => {
+  const sinkhole = await startSinkhole([], { settleMs: 10_000 })
+  try {
+    const socket = await openSilent(sinkhole)
+    socket.write('GET / HTTP/1.1\r\n\r\n')
+    assert.ok((await timeSettled(sinkhole)) < 2000)
+    assert.deepEqual(sinkhole.notPassedOn(), [UNREADABLE])
+  } finally {
+    await sinkhole.close()
+  }
+})
+
+test('a request for an address in numbers is listed as unreadable without a wait', {
+  timeout: 5000,
+}, async () => {
+  const sinkhole = await startSinkhole([], { settleMs: 10_000 })
+  try {
+    const socket = await openSilent(sinkhole)
+    // Address type 1 is an IPv4 address in four bytes.
+    socket.write(Buffer.from([5, 1, 0, 5, 1, 0, 1, 127, 0, 0, 1, 0, 80]))
+    assert.ok((await timeSettled(sinkhole)) < 2000)
+    assert.deepEqual(sinkhole.notPassedOn(), [UNREADABLE])
+  } finally {
+    await sinkhole.close()
+  }
+})
+
+test('a greeting sent in two pieces is a short read, not an unreadable request', {
+  timeout: 8000,
+}, async () => {
+  await withNamedServer(
+    async (sinkhole, port) => {
+      const socket = await openSilent(sinkhole)
+      const bytes = socksBytes(CONNECT, port)
+      socket.write(bytes.subarray(0, 1))
+      await pause(100)
+      socket.write(bytes.subarray(1, GREETING_LENGTH))
+      await pause(100)
+      // Half of the request's header is still a short read.
+      socket.write(bytes.subarray(GREETING_LENGTH, GREETING_LENGTH + 2))
+      await pause(100)
+      assert.deepEqual(sinkhole.notPassedOn(), [SILENT])
+      socket.write(bytes.subarray(GREETING_LENGTH + 2))
+      await timeSettled(sinkhole)
+      assert.deepEqual(sinkhole.notPassedOn(), [])
+    },
+    { settleMs: 10_000 },
+  )
+})
+
+test('an unreadable connection is listed, and the wait ends when the silent one names itself', {
+  timeout: 8000,
+}, async () => {
+  await withNamedServer(
+    async (sinkhole, port) => {
+      const unreadable = await openSilent(sinkhole)
+      unreadable.write('GET / HTTP/1.1\r\n\r\n')
+      const naming = await openSilent(sinkhole)
+      const waiting = timeSettled(sinkhole)
+      await pause(100)
+      naming.write(socksBytes(CONNECT, port))
+      assert.ok((await waiting) < 5000)
+      assert.deepEqual(sinkhole.notPassedOn(), [UNREADABLE])
+    },
+    { settleMs: 10_000 },
+  )
+})
+
+test('an unreadable connection that then closes is listed once', { timeout: 5000 }, async () => {
+  const sinkhole = await startSinkhole([], { settleMs: 10_000 })
+  try {
+    const socket = await openSilent(sinkhole)
+    socket.write('GET / HTTP/1.1\r\n\r\n')
+    await timeSettled(sinkhole)
+    socket.end()
+    await pause(100)
+    assert.deepEqual(sinkhole.notPassedOn(), [UNREADABLE])
+  } finally {
+    await sinkhole.close()
+  }
+})
+
+test('a page lost during the wait is reported as lost, not as a refusal', {
+  timeout: 5000,
+}, async () => {
+  const sinkhole = await startSinkhole([], { settleMs: 10_000 })
+  try {
+    await openSilent(sinkhole)
+    const pageLost = new AbortController()
+    const refusing = refusedConnections(sinkhole, pageLost.signal)
+    await pause(50)
+    pageLost.abort(new Error('the page crashed'))
+    await assert.rejects(refusing, /the page crashed/)
+  } finally {
+    await sinkhole.close()
+  }
+})
+
+test('a page lost after the wait ends does not change the refusals', {
+  timeout: 5000,
+}, async () => {
+  const sinkhole = await startSinkhole([], { settleMs: 10_000 })
+  try {
+    const socket = await openSilent(sinkhole)
+    socket.write(socksBytes(CONNECT, 9))
+    const pageLost = new AbortController()
+    const refused = await refusedConnections(sinkhole, pageLost.signal)
+    pageLost.abort(new Error('the page crashed'))
+    assert.match(String(refused?.message), /127\.0\.0\.1:9/)
+  } finally {
+    await sinkhole.close()
+  }
+})
+
+test('a settleMs of 2147483647 or 0 is accepted', { timeout: 5000 }, async () => {
+  for (const settleMs of [2_147_483_647, 0]) {
+    const sinkhole = await startSinkhole([], { settleMs })
+    await sinkhole.close()
+  }
+})
+
+test('a settleMs that a timer cannot honour is a RangeError', { timeout: 5000 }, async () => {
+  for (const settleMs of [2_147_483_648, Number.NaN, Number.POSITIVE_INFINITY, -1])
+    await assert.rejects(startSinkhole([], { settleMs }), RangeError)
 })
