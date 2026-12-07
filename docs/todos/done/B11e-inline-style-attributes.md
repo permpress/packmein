@@ -120,6 +120,7 @@ Plan sections 5.2 and 5.7: a dated note, as in B11c, and `packages/core/README.m
 - `split` in the nesting repair refuses a parent whose `style` holds a token, because both halves would repeat it. The pack then fails with `output refused`, not with `UNSAFE_OUTPUT` from the token check.
 - A fragment `url(#id)` in a style string is neutralized like any other reference, because no base address is given (D43, B11f and D165 own the change).
 - The `state` fixture's `saved.html` idea (a background in `style`) is covered by a page with the `image` fixture's PNG instead of the fixture itself, because the fixture needs canvas state (B16).
+- Three expectations from earlier todos assumed that every `style` attribute is dropped, and the first CI run found them. The hostile-fuzz oracle no longer lists `style` among the attributes the packer never writes: it accepts a `style` that holds no markup, no at-rule and no `url()` but an image or font data address, and its self-test plants loading, markup and at-rule styles. The `body-handler-and-style-attributes` row now expects the neutralized style and `reference-dropped`. The `snapshot-walk` test expects the attribute kept and only the `style` element dropped.
 - `copyAttribute` read `.resource` twice, which let a getter smuggle a non-string past the reader's counter. It now reads it once.
 
 ### Reviews

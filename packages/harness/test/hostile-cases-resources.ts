@@ -454,7 +454,11 @@ export const PAGE_HEADS: HostileCase[] = [
         el('body', { onload: PWN, style: `background:url(${REMOTE}/)`, class: 'a' }, 'x'),
       ],
     },
-    { losses: ['attribute-dropped-by-policy'], absent: [/onload/, / style=/, /hostile\.invalid/] },
+    {
+      // The style stays, with its remote address neutralized.
+      losses: ['attribute-dropped-by-policy', 'reference-dropped'],
+      absent: [/onload/, /hostile\.invalid/],
+    },
   ),
   headCase(
     'root-handlers',
