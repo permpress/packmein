@@ -510,12 +510,14 @@ function frameLabel(frame: string): string {
   return frame === '' ? 'top document' : `frame ${frame.slice(0, MAX_FRAME_PATH_SHOWN)}`
 }
 
+const STYLE_WARNING = 'style rules may no longer match'
+
 /**
  * One `nesting-repaired` loss per frame that was repaired, in the order the frames first appear.
  * A loss log merges equal names into counts and shortens long ones, which keeps a long list of
  * repairs to one line.
  */
-export function repairLosses(steps: readonly RepairStep[]): Loss[] {
+export function repairLosses(steps: readonly RepairStep[], repaired?: TreeDocument): Loss[] {
   const logs = new Map<string, ReturnType<typeof createLossLog>>()
   const droppedLinks = new Map<string, number>()
   for (const step of steps) {
@@ -526,18 +528,38 @@ export function repairLosses(steps: readonly RepairStep[]): Loss[] {
     if (step.droppedHref) droppedLinks.set(frame, (droppedLinks.get(frame) ?? 0) + 1)
   }
   return [...logs].flatMap(([frame, log]) => {
-    const repaired = {
+    const warning =
+      repaired && holdsStyle(documentOfFrame(repaired, frame)) ? `; ${STYLE_WARNING}` : ''
+    const repair = {
       code: 'nesting-repaired',
-      detail: `${frameLabel(frame)}: ${log.losses()[0]?.detail}`,
+      detail: `${frameLabel(frame)}: ${log.losses()[0]?.detail}${warning}`,
     }
     const links = droppedLinks.get(frame)
     // A link without its address is content lost, unlike the repair itself.
-    if (links === undefined) return [repaired]
-    return [
-      repaired,
-      { code: 'reference-dropped', detail: `${frameLabel(frame)}: href (${links})` },
-    ]
+    if (links === undefined) return [repair]
+    return [repair, { code: 'reference-dropped', detail: `${frameLabel(frame)}: href (${links})` }]
   })
+}
+
+/** The document of the frame whose iframe stands at `framePath`, or `undefined` when the path fits no iframe. */
+function documentOfFrame(doc: TreeDocument, framePath: string): TreeDocument | undefined {
+  if (framePath === '') return doc
+  const hops = locate(doc, framePath)
+  const last = hops?.at(-1)
+  const node = last && nodesOf(last)[last.index]
+  return isElement(node) ? node.srcdoc : undefined
+}
+
+/** Whether the document holds a `style` element outside its nested frames. */
+function holdsStyle(doc: TreeDocument | undefined): boolean {
+  const pending: TreeElement[] = doc ? [doc.root] : []
+  for (let element = pending.pop(); element; element = pending.pop()) {
+    if (element.namespace === 'html' && element.name === 'style') return true
+    for (const child of [...element.children, ...(element.content ?? [])]) {
+      if (isElement(child)) pending.push(child)
+    }
+  }
+  return false
 }
 
 /** The path of the iframe whose document the step is in; empty for the top document. */

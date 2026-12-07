@@ -34,7 +34,9 @@ export const LOSS_DROPS_CONTENT: Readonly<Record<LossCode, boolean>> = {
   'foreign-content-dropped': true,
   // A node that HTML cannot hold is gone.
   'invalid-nesting-dropped': true,
-  // CSS is dropped by design until the styles step (D24).
+  // Style that is gone while the text and images stay: a sheet or attribute that was not written, or
+  // a part of a sheet that the rewriter removed. The page's look may differ, so the file stays
+  // complete (D63). A `url()` that the rewriter neutralized is `reference-dropped` and content.
   'style-dropped': false,
   // The serializer writes no element state yet, whatever `formText` says. This also covers a canvas
   // image. It counts as content until state is written (D33). When the forms and element-state todo

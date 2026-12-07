@@ -17,11 +17,13 @@ import {
  * - `verifier`: the serializer wrote the input and the browser's parse refused it;
  * - `serializer`: the serializer dropped it, with a loss, before any check ran, so the case
  *   proves its drop rule and not the verifier;
+ * - `rewriter`: a stylesheet's reference, `@import` or legacy loader was neutralized or removed, with a
+ *   loss, before the sheet was written, so the verifier's CSS check and the offline scan saw only the neutral text;
  * - `token-check`: the packer's own token check stopped it before the verifier was asked;
  * - `escaping`: the serializer kept it as text or as an attribute value, written so that it stays
  *   text; the verifier's tree match is what proves that a browser reads it as text.
  */
-type Layer = 'verifier' | 'token-check' | 'serializer' | 'repair' | 'escaping'
+type Layer = 'verifier' | 'token-check' | 'serializer' | 'rewriter' | 'repair' | 'escaping'
 
 export interface HostileCase {
   topic: string
@@ -37,7 +39,7 @@ export interface HostileCase {
   present?: string[]
   /** Patterns that must not occur in the report, written as JSON. */
   absentFromReport?: RegExp[]
-  /** Loss codes that the report must hold (a `serializer` case holds at least one). */
+  /** Loss codes that the report must hold (a `serializer` or `rewriter` case holds at least one). */
   losses?: string[]
   /** For a rejection: the refusal's reason (the verifier's) or a pattern for the packer's message. */
   reason?: VerifyFailure

@@ -1,4 +1,4 @@
-import { LEADING_NEWLINE_ELEMENTS, VOID_ELEMENTS } from './rules.ts'
+import { LEADING_NEWLINE_ELEMENTS, UNESCAPED_TEXT_ELEMENTS, VOID_ELEMENTS } from './rules.ts'
 import { escapeAttribute, escapeText } from './text.ts'
 
 /** One element as a correct HTML parser must read it. */
@@ -57,6 +57,7 @@ export function endTag(name: string): string {
 
 /** A parser drops one newline right after some start tags, so a first text that starts with one needs another. */
 export function writtenText(parentName: string, text: string, isFirstChild: boolean): string {
+  if (UNESCAPED_TEXT_ELEMENTS.has(parentName)) return text
   const needsExtraNewline =
     isFirstChild && LEADING_NEWLINE_ELEMENTS.has(parentName) && text.startsWith('\n')
   return (needsExtraNewline ? '\n' : '') + escapeText(text)

@@ -3,7 +3,7 @@ import { RECORD_LIMITS } from './limits.ts'
 import type { CssResourceSegment, CssSegment } from './records.ts'
 
 export interface NeutralizedPart {
-  what: 'reference' | 'import' | 'removed'
+  what: 'reference' | 'import' | 'removed' | 'misplaced'
   name: string
 }
 

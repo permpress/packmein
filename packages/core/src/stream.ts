@@ -21,6 +21,7 @@ import type {
   StateRecord,
   StylesheetRecord,
 } from './records.ts'
+import { HANDLE_WRITTEN_LENGTH, SEGMENT_UNITS } from './sheets.ts'
 import { isRecordObject } from './source.ts'
 import type { Spool } from './spool.ts'
 
@@ -71,7 +72,10 @@ export function readLimits(options: CaptureOptions | undefined): PackLimits {
 interface FrameState {
   frame: FrameRecord
   ops: NodeOp[]
-  ignored: (StylesheetRecord | StateRecord)[]
+  /** In stream order, which is the cascade order. */
+  stylesheets: StylesheetRecord[]
+  /** State records, which the serializer counts and does not write yet. */
+  ignored: StateRecord[]
 }
 
 interface ResourceEntry {
@@ -130,7 +134,18 @@ function stateUnits(item: StateRecord): number {
   return state.type === 'canvas' ? state.image.length : 0
 }
 
-/** What an item adds to the text the reader holds. Stylesheets hold none. */
+function stylesheetUnits(record: StylesheetRecord): number {
+  const segments = record.segments.reduce(
+    (units, segment) =>
+      units +
+      SEGMENT_UNITS +
+      (typeof segment === 'string' ? segment.length : HANDLE_WRITTEN_LENGTH),
+    0,
+  )
+  return segments + (record.media?.length ?? 0)
+}
+
+/** What an item adds to the text the reader holds. */
 function heldUnits(item: CaptureItem): number {
   switch (item.kind) {
     case 'frame':
@@ -141,6 +156,8 @@ function heldUnits(item: CaptureItem): number {
       return item.ops.reduce((units, op) => units + opUnits(op), 0)
     case 'state':
       return stateUnits(item)
+    case 'stylesheet':
+      return stylesheetUnits(item)
     default:
       return 0
   }
@@ -214,7 +231,7 @@ function createReader(environment: ReaderEnvironment) {
   function acceptFrame(record: FrameRecord): void {
     if (capture.frames.has(record.frame)) refuse(`frame ${record.frame} has two frame records`)
     countFramesResourcesChunks(1)
-    capture.frames.set(record.frame, { frame: record, ops: [], ignored: [] })
+    capture.frames.set(record.frame, { frame: record, ops: [], stylesheets: [], ignored: [] })
   }
 
   function acceptNodes(frame: FrameState, ops: NodeOp[]): void {
@@ -279,10 +296,13 @@ function createReader(environment: ReaderEnvironment) {
       case 'nodes':
         return acceptNodes(frameOf(item.frame), item.ops)
       case 'stylesheet':
-      case 'state':
+      case 'state': {
         chargeSerializerBudget(1)
-        frameOf(item.frame).ignored.push(item)
+        const frame = frameOf(item.frame)
+        if (item.kind === 'stylesheet') frame.stylesheets.push(item)
+        else frame.ignored.push(item)
         return
+      }
       case 'resource':
         return acceptResource(item)
       case 'chunk':
