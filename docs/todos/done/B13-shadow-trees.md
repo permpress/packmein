@@ -174,3 +174,11 @@ Plan sections 5.1 and 9.2, B10's note about the page-world hook, `docs/agents/la
 ### Open
 
 - The owner questions are in the PR and the hand-back report.
+
+### Owner decisions (2026-12-07, D151 to D156)
+
+- **`tracked` stays as built (D151).** It means that the lookup was installed. The gap is documented, with no rename and no wider wrapping.
+- **The lookup stays off the hook object (D152).** A frame gets closed roots only through a host-supplied `closedShadowRoot`.
+- **A `null` from the host falls back to the tracker (D153), and suspect getters make `shadowRoots` `open-only` (D154).** [B13a](../ready/B13a-closed-root-fallback-and-attack-pages.md) builds both.
+- **The detail text is confirmed (D155).** `shadow-root-dropped` says 'shadow roots that could not be read'.
+- **The attack pages and the hook test move to B13a (D156).** The two items that the round-two review left undone are now in that todo.

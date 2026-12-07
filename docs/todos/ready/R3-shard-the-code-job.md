@@ -1,6 +1,6 @@
 # R3: Shard the `code` job so a pull request's CI takes 6 to 8 minutes
 
-> Proposed, awaiting the owner. Do not claim this todo until the owner has said yes. No decision number exists yet; the owner's answer to the open questions at the end becomes one.
+> **Approved 2026-12-07 (D148 to D150).** The owner chose 'Approve (Recommended)' for the todo and its 50% more Linux Actions minutes, 'Three, then measure (Recommended)' for N, and 'Yes to both (Recommended)' for the spike-branch measurement and for splitting `hostile.test.ts` first if it takes over about 5 minutes alone. An agent builds it now.
 
 | Field | Value |
 |---|---|
@@ -150,7 +150,7 @@ gh pr checks <number> --watch
 - A split by file cannot beat the longest file. If `hostile.test.ts` dominates, the target needs a file split first.
 - Setup is repeated per shard, about 90 seconds each; a cache miss on the pnpm store or on the Playwright browsers costs more.
 - A hand-kept heavy-file list goes stale. The `--check` keeps coverage whole but not balance; the todo accepts that and checks balance in the acceptance run.
-- Open questions for the owner: (1) Is 50 percent more total minutes acceptable? (2) N = 3, or 4? (3) May the first step run the measurement on a spike branch? (4) Should `hostile.test.ts` be split first?
+- Answered 2026-12-07 (D148 to D150): (1) yes, (2) three, then measure, (3) yes, (4) yes, split first if it takes over about 5 minutes alone. The questions were: (1) Is 50 percent more total minutes acceptable? (2) N = 3, or 4? (3) May the first step run the measurement on a spike branch? (4) Should `hostile.test.ts` be split first?
 
 ## Definition of done
 
