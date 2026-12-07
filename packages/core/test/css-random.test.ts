@@ -242,3 +242,6 @@ test(`${SEEDS} seeded sheets of token soup with handles survive rewriteSegments 
     )
   }
 })
+
+import { test as plantedTest } from 'node:test'
+plantedTest('planted failure R3 (css-random)', () => { throw new Error('planted') })

@@ -32,3 +32,6 @@ test('encodeUtf8 agrees with TextEncoder on 500 seeded strings', () => {
 test('encodeUtf8 of nothing is empty', () => {
   assert.equal(encodeUtf8('').length, 0)
 })
+
+import { test as plantedTest } from 'node:test'
+plantedTest('planted failure R3 (bytes)', () => { throw new Error('planted') })

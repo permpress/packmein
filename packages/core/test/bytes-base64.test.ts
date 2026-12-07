@@ -43,3 +43,6 @@ test('base64Chunks writes every one of the 64 symbols and both padding forms', a
   assert.equal(await encode(chunked(Uint8Array.of(0xfb, 0xff), 1)), '+/8=')
   assert.equal(await encode(chunked(Uint8Array.of(0xff), 1)), '/w==')
 })
+
+import { test as plantedTest } from 'node:test'
+plantedTest('planted failure R3 (bytes-base64)', () => { throw new Error('planted') })
