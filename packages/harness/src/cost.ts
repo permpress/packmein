@@ -65,27 +65,43 @@ export interface Measured<T> {
    * when it could not be read.
    */
   peakMemoryBytes: number | undefined
+  /** What the reads of the process list came to, to say why the memory is missing. */
+  reads: ReadSummary
+}
+
+/** How the reads of the process list went: how many were tried, and what each that failed said. */
+interface ReadSummary {
+  tried: number
+  /** Each kind of failure with its count, such as "ps did not answer in 2000 ms: 3". */
+  problems: string[]
 }
 
 /** How often the memory of the browser is sampled, in milliseconds. */
 const SAMPLE_EVERY_MS = 50
 
-/** The kilobytes of resident memory that `ps` lists for each process whose command names `marker`. */
-async function residentKilobytes(marker: string, ps: string): Promise<number | undefined> {
+/** The kilobytes of resident memory that `ps` lists for each process whose command names `marker`, or what went wrong. */
+async function residentKilobytes(
+  marker: string,
+  ps: string,
+): Promise<{ kilobytes: number } | { problem: string }> {
+  let stdout: string
   try {
-    const { stdout } = await run(ps, ['-axo', 'rss=,command='], {
+    ;({ stdout } = await run(ps, ['-axo', 'rss=,command='], {
       maxBuffer: 64 * 1024 * 1024,
       timeout: 2000,
-    })
-    const sizes = stdout
-      .split('\n')
-      .filter((line) => line.includes(marker))
-      .map((line) => Number.parseInt(line.trim(), 10))
-      .filter((size) => Number.isFinite(size))
-    return sizes.length === 0 ? undefined : sizes.reduce((sum, size) => sum + size, 0)
-  } catch {
-    return undefined
+    }))
+  } catch (error) {
+    const { killed, code } = error as { killed?: boolean; code?: unknown }
+    return { problem: killed ? 'ps did not answer in 2000 ms' : `ps failed (${String(code)})` }
   }
+  const lines = stdout.split('\n')
+  const sizes = lines
+    .filter((line) => line.includes(marker))
+    .map((line) => Number.parseInt(line.trim(), 10))
+    .filter((size) => Number.isFinite(size))
+  if (sizes.length === 0)
+    return { problem: `no process named the marker among ${lines.length} lines` }
+  return { kilobytes: sizes.reduce((sum, size) => sum + size, 0) }
 }
 
 /**
@@ -101,10 +117,14 @@ export async function measured<T>(
 ): Promise<Measured<T>> {
   let peak: number | undefined
   let sampling = true
+  const reads: ReadSummary = { tried: 0, problems: [] }
+  const problemCounts = new Map<string, number>()
   const sampler = (async () => {
     while (sampling) {
       const now = await residentKilobytes(marker, ps)
-      if (now !== undefined) peak = Math.max(peak ?? 0, now)
+      reads.tried += 1
+      if ('kilobytes' in now) peak = Math.max(peak ?? 0, now.kilobytes)
+      else problemCounts.set(now.problem, (problemCounts.get(now.problem) ?? 0) + 1)
       await new Promise((done) => setTimeout(done, SAMPLE_EVERY_MS))
     }
   })()
@@ -115,9 +135,11 @@ export async function measured<T>(
       result,
       milliseconds: performance.now() - started,
       peakMemoryBytes: peak === undefined ? undefined : peak * 1024,
+      reads,
     }
   } finally {
     sampling = false
     await sampler
+    reads.problems = [...problemCounts].map(([problem, count]) => `${problem}: ${count}`)
   }
 }

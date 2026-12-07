@@ -103,7 +103,10 @@ test('time and peak memory of opening each fixture are recorded', BROWSER_TEST, 
       // The memory may be unreadable where `ps` differs; then it must say so and not read as zero.
       // Where `ps` is known to work, the memory must be read: a quiet failure would record nothing.
       if (process.platform === 'darwin' || process.platform === 'linux')
-        assert.ok((run.peakMemoryBytes ?? 0) > 1_000_000, `${name}: no memory was read`)
+        assert.ok(
+          (run.peakMemoryBytes ?? 0) > 1_000_000,
+          `${name}: no memory was read in ${run.reads.tried} tries: ${run.reads.problems.join('; ')}`,
+        )
       const megabytes =
         run.peakMemoryBytes === undefined
           ? 'missing'
