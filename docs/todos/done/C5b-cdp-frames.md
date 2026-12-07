@@ -117,7 +117,7 @@ make ci
 - The host asks Chrome for the owner element of each frame (`DOM.getFrameOwner`, `DOM.resolveNode`), hands the elements to the walk, and matches each request to a frame by `parent:index`. It never matches on an address.
 - Frame ids are renumbered into one space. The nodes and depth that the capture has left go to each child walk. A frame that cannot be read, or that breaks a limit, costs only itself.
 - `Target` carries `waitingForDebugger` and `parentFrameId`. `TargetTree.addSetup` adds a setup that runs after `onTarget`. `onPrerenderShown` applies the viewport when a prerendered page becomes the page on show (D113, `applyViewport`).
-- `prepareTopFrame` registers the early script in each frame target through `addSetup`. A frame that attached unpaused is a late target and reports `getters-unverified`.
+- `prepareTopFrame` registers the early script in each frame target through `addSetup`. A frame that attached without being held is a late target and reports `getters-unverified`.
 - `CaptureTab.tree` is now required. `captureTopFrame` and `packTopFrame` accept `frameReadMs` (30 s by default, a proposal until E13 reports).
 - Tests: 18 unit tests on scripted sessions (`frames.test.ts`), 8 new tree tests, one walker test, and 15 Chrome tests in `cdp-capture-frames.test.ts`. They cover the `frames` fixture (exact score), numbering, twins, a shadow-root iframe, a sandboxed frame, a same-site frame, nesting to the depth limit, a self-loop, a hostile frame, a node budget, an error page, a slow frame, `<object>` and a crash.
 - Planted fault, run once and removed: reading a cross-origin frame through the parent's session made the test for a chain of other origins fail.
@@ -136,9 +136,9 @@ make ci
 ### Reviews
 
 - Opus first round, three areas (host reading, tree, walker and tests). Fixed: a deadline threw away the top frame, same-process frames had no crash signal, child losses named the wrong frame, owner objects leaked on error paths, a removed setup could still run, a script registered during release was never removed, a throwing prerender callback escaped the tree, and places of frames left out were not cleared. Tests were made stricter and the crash test now names its reason.
-- Opus second round, independent. Fixed: an array method in the walker that a hostile page could replace, `frameReadMs` was not validated, child commands were capped at the client's default, and a frame that never loaded was copied empty. Not fixed, listed below.
+- Opus second round, independent. Fixed: an array method in the walker that a hostile page could replace, `frameReadMs` was not validated, child commands were capped at the client's default, and a frame that never loaded was copied empty. One finding was not fixed. It is the first item under Open.
 - Readability: a fresh subagent, ten findings, in their own commit.
-- Prose: see the PR for the `writing-review` status.
+- Prose: drafted with the writing guidelines, then reviewed by an independent fresh subagent with `writing-review`. Its fixes were applied (long sentences split, one word for each idea).
 
 ### Open
 
