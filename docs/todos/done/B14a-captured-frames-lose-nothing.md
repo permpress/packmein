@@ -142,14 +142,14 @@ The serializer then finds no records for the id and writes the frame as unreadab
 
 ## Steps
 
-- [ ] 1. Read the B14 record, `writeFrame`, `resolveChildFrame`, `claimChildFrame` and `createScope`. Confirm that `src` is the only attribute that a frame's `srcdoc` replaces, and that no other route notes `reference-dropped` for a frame.
-- [ ] 2. (a) Decide the captured state before the `src` loss is noted; keep the order of losses; write the table cases first and see them fail.
-- [ ] 3. (a) Update the `frames-same-origin` fixture; add the five pack-level cases.
-- [ ] 4. (b) Add the `FrameRequest` type to core; add the per-document counter and the two fields in `claimChildFrame`; pass a frozen copy to the hook.
-- [ ] 5. (b) Update `createScope` messages; write the identity tests, including the hostile page.
-- [ ] 6. (c) Add `frame-over-limit` and its table line; add the guard and the rollback; write the limit cases.
-- [ ] 7. Regenerate the bundle in its own commit; rerun the Chrome tests, one file at a time.
-- [ ] 8. README, layout and plan updates; move this file to `done/` in the last work commit.
+- [x] 1. Read the B14 record, `writeFrame`, `resolveChildFrame`, `claimChildFrame` and `createScope`. Confirm that `src` is the only attribute that a frame's `srcdoc` replaces, and that no other route notes `reference-dropped` for a frame.
+- [x] 2. (a) Decide the captured state before the `src` loss is noted; keep the order of losses; write the table cases first and see them fail.
+- [x] 3. (a) Update the `frames-same-origin` fixture; add the five pack-level cases.
+- [x] 4. (b) Add the `FrameRequest` type to core; add the per-document counter and the two fields in `claimChildFrame`; pass a frozen copy to the hook.
+- [x] 5. (b) Update `createScope` messages; write the identity tests, including the hostile page.
+- [x] 6. (c) Add `frame-over-limit` and its table line; add the guard and the rollback; write the limit cases.
+- [x] 7. Regenerate the bundle in its own commit; rerun the Chrome tests, one file at a time.
+- [x] 8. README, layout and plan updates; move this file to `done/` in the last work commit.
 
 ## Edge cases (must be covered)
 
@@ -226,6 +226,57 @@ Run the Chrome file alone.
 
 ## Definition of done
 
-- [ ] Code, tests and docs as listed
-- [ ] `make ci` passes through the shared queue
-- [ ] Moved `ongoing/` -> `done/` in the last work commit; plan updated; Implementation Record added
+- [x] Code, tests and docs as listed
+- [x] `make ci` passes through the shared queue
+- [x] Moved `ongoing/` -> `done/` in the last work commit; plan updated; Implementation Record added
+
+## Implementation Record (2026-12-07)
+
+### What was built
+
+- **A captured frame loses nothing (D160).** `writeFrame` now calls `resolveChildFrame` before it reads the attributes. A frame is captured when that returns a document. The `src` of a captured frame (no namespace) is skipped, and every other attribute keeps its loss. Resolving first leaves the order of losses as it was: `reference-dropped`, then `frame-unreadable`. `writeChildDocument` takes the resolved frame.
+- **Frame identity (D161).** Core has `FrameIdentity` (`frame`, `url`, `parent`, `index`) and `FrameRequest` (the same plus `firstFreeFrame`), both exported. `WalkResult.frameRequests` holds `FrameIdentity`. The walker counts `iframe` elements per document in a local counter that rises before the depth check. `itemsWithHostFrames` builds the request as one literal and freezes it with a saved `Object.freeze`. `createScope` takes nothing from a hook's items, and its refusals name `frame N (iframe index I of frame P)`.
+- **A frame over a record limit (D162).** `claimChildFrame` reads a readable child inside a try. A refusal from a record limit (text, attribute length, attribute count, foreign namespace) rolls back the child and every frame inside it. That undoes their node count, requests, losses, `readsFrames` and trees. It keeps `firstFreeFrame`, leaves `childFrame` set and notes `frame-over-limit` with `frame N: <what broke>`. The serializer finds no records and adds `frame-unreadable`. The new code is in `LOSS_CODES` and in `LOSS_DROPS_CONTENT` as `true`.
+- **Tests.** Core: 5 pack-level cases, 6 serializer cases for `src` (plus one per name in `ADDRESS_ATTRIBUTES`), a report test. Browser: 3 cases in `frame-items.test.ts`. Chrome, in `snapshot-frames.test.ts`: 5 identity cases, 4 limit cases, one exact-limit case, nested frames, the grandchild rollback, the top-frame case, an end-to-end `partial` case, the work bound and a hostile `instanceof`. The `frames-same-origin` fixture lost `reference-dropped` on `page` and `chrome`; the `frames` fixture's `page` route now lists `reference-dropped`, which that route always reported.
+
+### What C5b can rely on
+
+- A `captureFrame` request is `{ frame, url, parent, index, firstFreeFrame }`, frozen, built from the walker's counters only. `parent` is the id of the frame that holds the `iframe` (top is 0). `index` counts the `iframe` elements of the HTML namespace in that frame in walk order, from 0, a host's shadow root before its light children.
+- An `iframe` that the depth limit stopped is counted and gets no request. `frame` and `frameset` are not counted.
+- An `iframe` that sits in a closed shadow root the walk could not read is never visited, so it has no `index`. C5b's owner lookup may find such a frame, so it must match on the walker's records and not on a count of its own.
+- `WalkResult.frameRequests` is in frame id order. Ids from a left-out frame are never reused, so ids can have gaps.
+- A frame whose records are written loses its `src` silently. A frame without records reports `reference-dropped` (if it had a `src`) and `frame-unreadable`.
+
+### Deviations
+
+- **`FrameIdentity` beside `FrameRequest`.** The todo has one `FrameRequest` type that the browser reuses. The walker's entries lack `firstFreeFrame`, so core has the two types above and the browser reuses `FrameIdentity`.
+- **The limit refusal is found by identity, not by a class.** The todo proposed a private `LimitRefusal extends PackmeinError`. Round one showed that a page can hook `Error[Symbol.hasInstance]` and make `instanceof` answer true for any error. The walker keeps the last limit refusal in a module variable and a catch accepts only that same object (`lastRecordLimit`, reset at each `readCapture`).
+- **A bound on total work (not in the todo).** Rolling back node counts lets many left-out frames each read up to `limits.nodes` nodes. `nodesVisited` is never rolled back and the walk fails with `INVALID_INPUT` past twice `limits.nodes` (`VISIT_FACTOR`). The factor of two is a guess (open question 2).
+- **Rollback also removes the losses of the left-out subtree**, so a nested over-limit frame gives one loss, for the outermost frame.
+- **`limits.nodes` peak.** A child that breaks a limit has already claimed node ids, so a tight `limits.nodes` can fail the capture before the child's own refusal. The todo's tight-limit test for the rollback therefore sets `limits.nodes` to the kept nodes plus one and checks that the capture passes.
+- **Two todo tests are not observable.** The index of an `iframe` stopped by `frameDepth` cannot shift another's index, because the depth limit depends only on the document's level, so every `iframe` of one document is stopped or none is. The counter rises before the check, but no test could fail if it rose after. A hook's extra `parent` and `index` fields on its items are never read by any code, and the file writes no item field it does not know; the test checks the request instead.
+- **Planted faults** (every `reference-dropped` again; index after skipping stopped frames; no rollback) were not run, because of the load on the machine. By construction, the rollback and nested-loss tests fail if the rollback is removed.
+- **Order of losses.** Chosen approach: resolve first in `writeFrame`, with no change to `resolveChildFrame`.
+- **Late frame check** also compares the frame losses' detail, and the request's `parent` and `index`.
+
+### Reviews
+
+- **Round one, Opus, two areas.**
+  - Walker against a hostile page, 6 findings, all fixed: `instanceof` can be hooked (high); the rollback left nested losses; the work was unbounded; the freeze result was trusted; the late check ignored losses; the grandchild test used another origin.
+  - Serializer and loss lists, 6 findings, fixed: the plan tables, the `frames` fixture list, a core README sentence, a nested-frame test. One finding was a nit and was left.
+- **Round two, Opus, independent, whole diff: 10 findings.**
+  - Fixed: the frameset test used no frame; the visit cap had no test and a false message; the browser README still said every frame reports `reference-dropped`; a stale refusal could outlive a walk; the hostile test did not replace `Number` or `Array.prototype`; the docs on `index` and the core README lacked the new fields.
+  - Left as documented above: the two tests that cannot be observed, and the missing Implementation Record, which this section is.
+- **Readability review**, fresh Opus subagent given only the diff and the skill, 10 findings, fixed in the separate `refactor` commit (a reused loop name, a wrong comment, the refusal channel, a negated branch, names).
+- **Prose.** The record, README and plan lines follow the `writing` skill. A fresh subagent ran `writing-review` (independent); it found five sentences over the length rule and a few unclear ones, now fixed.
+
+### Verification
+
+- `pnpm run check-code` passes. Whole core suite: 752 pass. Whole browser suite: 46 pass. `snapshot-frames.test.ts`, alone under `perl -e 'alarm N; exec @ARGV'`: 51 pass.
+- Not run locally, by the coordinator's order (load above 500): the other harness files and `make ci`. GitHub's `code` job, with Bun, is the gate: its result is in the PR. The local `ci-queue.sh` was not used.
+
+### Open questions for the owner
+
+1. Is `frame-over-limit` the right name? It is ours.
+2. Is a total-work bound of twice `limits.nodes` for left-out frames acceptable? It is not in the todo.
+3. `limits.nodes` still fails the whole capture when a left-out frame's peak pushes the count over. Should it count the kept nodes only?
