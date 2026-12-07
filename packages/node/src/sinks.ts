@@ -63,7 +63,7 @@ export async function fileSink(path: string): Promise<FileSink> {
 
   const partialPath = join(folder, `${basename(path)}.${randomBytes(6).toString('hex')}.partial`)
   let opening: Promise<FileHandle> | undefined
-  // Set by `close`, by `discard` and by a failed write: the sink takes no more writes after it.
+  // Set when `close` starts, and by `discard` and a failed write: the sink takes no more writes.
   let isDone = false
 
   function requireNotDone(): void {
@@ -103,13 +103,13 @@ export async function fileSink(path: string): Promise<FileSink> {
     },
     async close() {
       requireNotDone()
+      isDone = true
       try {
         const file = await openPartial()
         await file.sync()
         await file.close()
         opening = undefined
         await rename(partialPath, path)
-        isDone = true
       } catch (error) {
         await removePartial()
         throw fileError('finish', error)
@@ -159,7 +159,11 @@ export function streamSink(writable: Writable): StreamSink {
         }
         writable.once('error', finish)
         writable.once('close', onClose)
-        writable.write(bytes, finish)
+        try {
+          writable.write(bytes, finish)
+        } catch (error) {
+          finish(error instanceof Error ? error : new Error(String(error)))
+        }
       })
     },
     detach() {

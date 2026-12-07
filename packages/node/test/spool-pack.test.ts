@@ -109,3 +109,32 @@ test('a page that fails verification leaves no file, no partial file and no spoo
   await sink.discard()
   assert.deepEqual(await readdir(folder), [])
 })
+
+test('an abort partway through leaves no file, no partial file and no spool folder', {
+  timeout: 120_000,
+}, async () => {
+  const folder = join(root, 'aborted')
+  await mkdir(folder)
+  const sink = await fileSink(join(folder, 'page.html'))
+  const spool = await fileSpool(folder)
+  const controller = new AbortController()
+  async function* abortedPage(): AsyncGenerator<CaptureItem> {
+    let chunks = 0
+    for await (const item of largePage()) {
+      yield item
+      chunks += item.kind === 'chunk' ? 1 : 0
+      if (chunks === 100) controller.abort()
+    }
+  }
+  await assert.rejects(
+    pack(abortedPage(), {
+      ...packOptions(async () => ({ ok: true })),
+      options: { signal: controller.signal },
+      sink,
+      spool,
+    }),
+    (error) => error instanceof PackmeinError && error.code === 'ABORTED',
+  )
+  await sink.discard()
+  assert.deepEqual(await readdir(folder), [])
+})

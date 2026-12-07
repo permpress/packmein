@@ -14,6 +14,8 @@ export interface FileSpoolOptions {
 interface SpooledResource {
   path: string
   chunkLengths: number[]
+  /** The last append of this resource, so that the next one starts after it: file order is chunk order. */
+  lastAppend: Promise<unknown>
 }
 
 function requireMaxBytes(maxBytes: number): void {
@@ -61,7 +63,8 @@ export async function fileSpool(
   const writesInFlight = new Set<Promise<unknown>>()
   let heldBytes = 0
   let lastFileNumber = 0
-  let releasing: Promise<void> | undefined
+  let isReleased = false
+  let removal: Promise<void> | undefined
 
   /** Forgets the resource, gives its bytes back to the bound and removes its file. */
   async function drop(handle: string): Promise<void> {
@@ -73,6 +76,7 @@ export async function fileSpool(
   }
 
   async function appendChunk(handle: string, resource: SpooledResource, data: Uint8Array) {
+    await resource.lastAppend.catch(() => undefined)
     try {
       await appendFile(resource.path, data, { mode: 0o600 })
     } catch (error) {
@@ -89,7 +93,7 @@ export async function fileSpool(
 
   return {
     async write(handle, index, data) {
-      if (releasing !== undefined) {
+      if (isReleased) {
         throw new PackmeinError('INVALID_INPUT', 'the spool was released and takes no more chunks')
       }
       let resource = resources.get(handle)
@@ -108,13 +112,18 @@ export async function fileSpool(
       }
       if (resource === undefined) {
         lastFileNumber += 1
-        resource = { path: join(folder, `resource-${lastFileNumber}`), chunkLengths: [] }
+        resource = {
+          path: join(folder, `resource-${lastFileNumber}`),
+          chunkLengths: [],
+          lastAppend: Promise.resolve(),
+        }
         resources.set(handle, resource)
       }
       resource.chunkLengths.push(data.length)
       heldBytes += data.length
 
       const appended = appendChunk(handle, resource, data)
+      resource.lastAppend = appended
       writesInFlight.add(appended)
       try {
         await appended
@@ -125,7 +134,11 @@ export async function fileSpool(
     async *read(handle) {
       const resource = resources.get(handle)
       if (resource === undefined) return
-      const file = await open(resource.path, 'r')
+      const file = await open(resource.path, 'r').catch((error: unknown) => {
+        throw new PackmeinError('INVALID_INPUT', `could not read the spool: ${String(error)}`, {
+          cause: error,
+        })
+      })
       try {
         for (const length of resource.chunkLengths) {
           const chunk = new Uint8Array(length)
@@ -143,17 +156,24 @@ export async function fileSpool(
     },
     discard: drop,
     release() {
-      if (releasing !== undefined) return releasing
+      isReleased = true
       resources.clear()
       heldBytes = 0
-      // Removing the folder while an append runs can fail or leave the new file behind.
-      releasing = Promise.allSettled([...writesInFlight])
+      // Removing the folder while an append runs can fail or leave the new file behind. A failed
+      // removal can be tried again by calling `release()` again; the spool stays closed.
+      removal ??= Promise.allSettled([...writesInFlight])
         .then(() => rm(folder, { recursive: true, force: true }))
         .catch((error: unknown) => {
-          releasing = undefined
-          throw error
+          removal = undefined
+          throw new PackmeinError(
+            'INVALID_INPUT',
+            `could not remove the spool folder "${folder}"`,
+            {
+              cause: error,
+            },
+          )
         })
-      return releasing
+      return removal
     },
   }
 }

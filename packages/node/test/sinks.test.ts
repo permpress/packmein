@@ -173,13 +173,23 @@ test('a symbolic link to a directory is replaced like any other link', async () 
   assert.equal(await readFile(path, 'utf8'), 'new')
 })
 
-test('two writes started together both reach the file', async () => {
+test('a write after close has begun is refused', async () => {
   const folder = await freshFolder()
   const path = join(folder, 'page.html')
   const sink = await fileSink(path)
-  await Promise.all([sink.write(Buffer.from('ab')), sink.write(Buffer.from('cd'))])
-  await sink.close()
-  assert.equal((await readFile(path, 'utf8')).length, 4)
+  await sink.write(Buffer.from('abc'))
+  const closing = sink.close()
+  await assert.rejects(sink.write(Buffer.from('def')), isInvalidInput)
+  await closing
+  assert.equal(await readFile(path, 'utf8'), 'abc')
+})
+
+test('a write that throws at once leaves no listener on the stream', async () => {
+  const stream = new Writable({ write: (_chunk, _encoding, done) => done() })
+  const sink = streamSink(stream)
+  const before = stream.listenerCount('close')
+  await assert.rejects(sink.write(null as unknown as Uint8Array), isInvalidInput)
+  assert.equal(stream.listenerCount('close'), before)
 })
 
 test('streamSink rejects after a closed pipe, with no unhandled error', async () => {

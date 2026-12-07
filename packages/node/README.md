@@ -59,11 +59,12 @@ A Chrome that runs as root on Linux cannot start its sandbox. `launchChrome` doe
 
 `fileSink(path)` writes the packed file safely. It writes to `<path>.<random>.partial` beside `path`, and `close()` renames it over `path`, so a reader never sees half a file and an old file stays until the new one is complete. Call `close()` after `pack` returns and `discard()` when anything failed. A symbolic link at `path` is replaced and its target is not touched. A missing folder or a directory at `path` is refused before any capture work starts. The new file has mode 0600.
 
-`streamSink(writable)` writes to a stream such as `process.stdout`, one write at a time, waiting until the stream takes the bytes. A closed pipe rejects the write. It does not end the stream. It keeps an error listener on the stream until `detach()`, so call that when the run is over.
+`streamSink(writable)` writes to a stream such as `process.stdout`, one write at a time, waiting until the stream takes the bytes. A closed pipe rejects the write. It does not end the stream. It keeps an error listener on the stream until `detach()`, so call `sink.detach()` in a `finally` when the run is over.
 
 ```ts
-const spool = await fileSpool(tmpdir())
+// Make the sink first: `pack` releases the spool, so a spool made before a failing sink would leak.
 const sink = await fileSink('page.html')
+const spool = await fileSpool(tmpdir())
 try {
   await pack(items, { verify, sink, spool, route: 'chrome', version })
   await sink.close()

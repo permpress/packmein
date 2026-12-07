@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { access, mkdtemp, readdir, rm, stat } from 'node:fs/promises'
+import { access, chmod, mkdtemp, readdir, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
@@ -149,7 +149,7 @@ test('release while a write is pending waits for it and leaves no folder', async
     const spool = await fileSpool(root)
     const pending = spool.write('a', 0, new Uint8Array(1000))
     await spool.release()
-    await pending.catch(() => undefined)
+    await pending
   }
   assert.deepEqual(await readdir(root), before)
 })
@@ -184,4 +184,36 @@ test('a handle that is a symbol is refused, not thrown as a TypeError', async ()
     refusesWith('INVALID_INPUT'),
   )
   await spool.release()
+})
+
+test('two chunks of one resource written together keep their order on disk', async () => {
+  for (let round = 0; round < 10; round += 1) {
+    const spool = await fileSpool(root)
+    const big = new Uint8Array(4 * 1024 * 1024).fill(1)
+    await Promise.all([spool.write('a', 0, big), spool.write('a', 1, Uint8Array.of(2, 2))])
+    const read = await readAll(spool.read('a'))
+    assert.deepEqual(
+      read.map((chunk) => chunk.length),
+      [big.length, 2],
+    )
+    assert.equal(read[0]?.[big.length - 1], 1)
+    assert.deepEqual(read[1], [2, 2])
+    await spool.release()
+  }
+})
+
+test('a release that fails can be tried again, and the spool stays closed', async (context) => {
+  if (process.getuid?.() === 0) return context.skip('root can remove what a mode forbids')
+  const parent = await mkdtemp(join(root, 'locked-'))
+  const spool = await fileSpool(parent)
+  await spool.write('a', 0, Uint8Array.of(1))
+  await chmod(parent, 0o500)
+  try {
+    await assert.rejects(spool.release(), refusesWith('INVALID_INPUT'))
+    await assert.rejects(spool.write('b', 0, Uint8Array.of(1)), refusesWith('INVALID_INPUT'))
+  } finally {
+    await chmod(parent, 0o700)
+  }
+  await spool.release()
+  assert.deepEqual(await readdir(parent), [])
 })
