@@ -186,6 +186,43 @@ export function isPolicyAttribute(name: string): boolean {
 /** E2: "list allowed link schemes". */
 const LINK_SCHEMES: ReadonlySet<string> = new Set(['http', 'https', 'mailto', 'tel'])
 
+/**
+ * Query, fragment and path parameters whose value is a credential, so an address does not repeat
+ * them. Ours, from the names in OAuth 2.0 (RFC 6749, 6750), AWS Signature Version 4 query
+ * authentication, Google Cloud signed URLs, Azure shared access signatures, Java servlet
+ * sessions and the request-forgery fields of Laravel. `code`, `key` and `state` are too
+ * common to list; a caller adds them with `PackOptions.tokenParameters` (D57). Lower case.
+ */
+export const TOKEN_PARAMETERS: readonly string[] = [
+  'access_token',
+  'id_token',
+  'refresh_token',
+  'token',
+  'auth',
+  'authorization',
+  'api_key',
+  'apikey',
+  'password',
+  'passwd',
+  'secret',
+  'client_secret',
+  'signature',
+  'sig',
+  'x-amz-signature',
+  'x-amz-credential',
+  'x-amz-security-token',
+  'x-goog-signature',
+  'sessionid',
+  'session_id',
+  'sid',
+  'jsessionid',
+  'otp',
+  'reset_token',
+  'csrf_token',
+  'xsrf_token',
+  '_token',
+]
+
 /** Elements whose `href` is a link a reader follows. */
 export const LINK_ELEMENTS: ReadonlySet<string> = new Set(['a', 'area'])
 
