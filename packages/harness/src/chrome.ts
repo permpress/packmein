@@ -217,11 +217,15 @@ async function launch(
   profile: string,
   proxyPort: number,
   isolateSandboxedIframes: boolean,
+  extraPreferences: Readonly<Record<string, unknown>>,
 ): Promise<ChildProcess> {
   const path = CHROME_PATHS.find((candidate) => existsSync(candidate))
   if (!path) throw new Error(`Google Chrome is not installed at ${CHROME_PATHS.join(' or ')}`)
   await mkdir(join(profile, 'Default'))
-  await writeFile(join(profile, 'Default', 'Preferences'), JSON.stringify(PREFERENCES))
+  await writeFile(
+    join(profile, 'Default', 'Preferences'),
+    JSON.stringify({ ...PREFERENCES, ...extraPreferences }),
+  )
   return spawn(path, switches(profile, proxyPort, isolateSandboxedIframes), {
     // A process group of its own, so that all of it can be killed at once.
     detached: true,
@@ -275,6 +279,8 @@ export interface IsolatedChromeOptions {
    * own. Off by default: one session then sees what such a frame requests.
    */
   isolateSandboxedIframes?: boolean | undefined
+  /** Top-level keys written into the profile's `Default/Preferences`; one that the harness also sets replaces it, subtree and all. */
+  preferences?: Readonly<Record<string, unknown>> | undefined
 }
 
 /**
@@ -289,13 +295,14 @@ export async function withIsolatedChrome<T>(
     timeLimitMs,
     tempRoot = tmpdir(),
     isolateSandboxedIframes = false,
+    preferences = {},
   }: IsolatedChromeOptions,
   use: (devTools: DevTools) => Promise<T>,
 ): Promise<T> {
   const profile = await mkdtemp(join(tempRoot, 'packmein-chrome-'))
   let browser: ChildProcess | undefined
   const run = async () => {
-    browser = await launch(profile, proxyPort, isolateSandboxedIframes)
+    browser = await launch(profile, proxyPort, isolateSandboxedIframes, preferences)
     return withTimeLimit(timeLimitMs, use(connect(browser)))
   }
   const endProcesses = async () => {

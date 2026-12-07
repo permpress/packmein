@@ -28,6 +28,7 @@ export const SLOW_TESTS = new Map([
   ['packages/harness/test/hostile-topics-3.test.ts', 150],
   ['packages/harness/test/cdp-capture-text.test.ts', 134],
   ['packages/harness/test/hostile-fuzz.test.ts', 122],
+  ['packages/harness/test/style-browser.test.ts', 60], // an estimate: 88 s locally with nine tests
   ['packages/harness/test/open-live.test.ts', 120],
   ['packages/harness/test/snapshot-shadow.test.ts', 116],
   ['packages/harness/test/resources.test.ts', 105],

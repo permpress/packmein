@@ -63,6 +63,9 @@ export const LOSS_DROPS_CONTENT: Readonly<Record<LossCode, boolean>> = {
   // A credential or token parameter was removed from an address, so a saved link may no longer
   // work. The page's text is all there, so the file stays complete (D64).
   'address-cleaned': false,
+  // Cookies off also turns off page storage, the Cache API and service workers. The page may have
+  // rendered differently, and that is the option's stated cost, so it only informs.
+  'storage-disabled': false,
 }
 
 function isKnownCode(code: string): code is LossCode {

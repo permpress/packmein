@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
-import { readdir, readFile } from 'node:fs/promises'
-import { test } from 'node:test'
+import fsPromises, { readdir, readFile } from 'node:fs/promises'
+import { syncBuiltinESMExports } from 'node:module'
+import { mock, test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { launchChrome, MIN_CHROME_MAJOR } from '../src/index.ts'
 import { requireSandboxableUser } from '../src/launch.ts'
@@ -123,6 +124,77 @@ test('a launch is safe, answers, and close leaves no process and no profile', as
     await launched.close()
     assert.equal(isAlive(info.helper), false)
     assert.equal(isAlive(Number(await readFile(chrome.pidFile, 'utf8'))), false)
+    assert.deepEqual(await readdir(profileHome), [])
+  })
+})
+
+async function preferencesOf(profileHome: string) {
+  const [profile = ''] = await readdir(profileHome)
+  return JSON.parse(await readFile(`${profileHome}/${profile}/Default/Preferences`, 'utf8'))
+}
+
+test("cookies: 'off' writes the cookie preference next to the others before Chrome starts", async () => {
+  await withScratch(async ({ scratch, profileHome }) => {
+    const chrome = await fakeChrome(scratch)
+    const launched = await launchChrome({ browser: chrome.path, cookies: 'off' })
+    const preferences = await preferencesOf(profileHome)
+    assert.equal(preferences.profile.default_content_setting_values.cookies, 2)
+    assert.equal(preferences.safebrowsing.enabled, false, 'the launcher keeps its own keys')
+    await launched.close()
+  })
+})
+
+test('the default starts with no cookie preference', async () => {
+  await withScratch(async ({ scratch, profileHome }) => {
+    const chrome = await fakeChrome(scratch)
+    const launched = await launchChrome({ browser: chrome.path })
+    assert.equal((await preferencesOf(profileHome)).profile, undefined)
+    await launched.close()
+  })
+})
+
+test('a cookie file, a profile and a bad value are refused before anything starts', async () => {
+  await withScratch(async ({ scratch, profileHome }) => {
+    const chrome = await fakeChrome(scratch)
+    const refusals = [
+      [{ file: '/tmp/c.json' }, 'UNSUPPORTED_OPTION'],
+      [{ profile: '/tmp/p' }, 'UNSUPPORTED_OPTION'],
+      ['on', 'INVALID_INPUT'],
+      [null, 'INVALID_INPUT'],
+    ] as const
+    for (const [cookies, code] of refusals) {
+      await assert.rejects(launchChrome({ browser: chrome.path, cookies } as never), { code })
+    }
+    assert.equal(existsSync(chrome.startedMarker), false)
+    assert.deepEqual(await readdir(profileHome), [])
+  })
+})
+
+// Node's builtin modules keep named exports in step with the object only on request, and Bun does not
+// follow that rule, so the failure is made on Node alone.
+test('a preference file that cannot be written is NO_BROWSER with the reason, and nothing starts', {
+  skip: 'Bun' in globalThis,
+}, async () => {
+  await withScratch(async ({ scratch, profileHome }) => {
+    const chrome = await fakeChrome(scratch)
+    const failing = mock.method(fsPromises, 'writeFile', async () => {
+      throw new Error('disk is full')
+    })
+    syncBuiltinESMExports()
+    try {
+      await assert.rejects(
+        launchChrome({ browser: chrome.path, cookies: 'off' }),
+        (error: Error) => {
+          assert.equal((error as { code?: string }).code, 'NO_BROWSER')
+          assert.match(error.message, /disk is full/)
+          return true
+        },
+      )
+    } finally {
+      failing.mock.restore()
+      syncBuiltinESMExports()
+    }
+    assert.equal(existsSync(chrome.startedMarker), false)
     assert.deepEqual(await readdir(profileHome), [])
   })
 })

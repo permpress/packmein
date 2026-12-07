@@ -19,6 +19,7 @@ const COMMAND_MESSAGE_CHARS = 1000
  * something unusable.
  * `closed`: the client or the connection ended.
  * `detached`: one target's session ended while the connection went on.
+ * `cookies-stored`: cookies were turned off and the browser stored one anyway.
  * `hook-missing`: the page's early script did not leave its frozen hook in the world to read from.
  */
 export type CdpErrorKind =
@@ -28,6 +29,7 @@ export type CdpErrorKind =
   | 'closed'
   | 'detached'
   | 'hook-missing'
+  | 'cookies-stored'
 
 export class CdpError extends Error {
   readonly kind: CdpErrorKind
