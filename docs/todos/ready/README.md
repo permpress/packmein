@@ -31,7 +31,6 @@ Todos that can be claimed once everything in their `Depends on` is in `done/`. C
 | [B18](B18-svg-and-mathml.md) | SVG and MathML by stages (D65); the umbrella, the first stage is B18a |
 | [B18a](B18a-sanitise-svg-images.md) | Sanitise SVG files so an `img` and a CSS image can embed them |
 | [C3a](C3a-scripts-off-empty-shell-note.md) | Chrome step: report a scripts-off page that shows an empty shell (D111) |
-| [C4](C4-cdp-scroll.md) | Chrome step: scroll for lazy content |
 | [C5b](C5b-cdp-frames.md) | On hold: child frames, cross-origin frames |
 | [C5c](C5c-cdp-closed-shadow-roots.md) | On hold: closed shadow roots resolved with the protocol |
 | [C6b](C6b-cdp-byte-fallbacks.md) | Chrome step: content and network fallbacks, possible differences flagged |

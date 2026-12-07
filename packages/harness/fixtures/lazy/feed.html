@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Endless feed</title>
+    <style>
+      .screen { height: 100vh; }
+    </style>
+  </head>
+  <body>
+    <div id="feed"><div class="screen"><p>Screen 1</p></div></div>
+    <div id="more"></div>
+    <script>
+      // The feed keeps two screens ahead of the reader: there is no bottom. Observing again asks
+      // for a new report, since a mark that stays in view reports only once.
+      let screens = 1
+      const feed = document.getElementById('feed')
+      const more = document.getElementById('more')
+      const observer = new IntersectionObserver((entries) => {
+        if (!entries.some((entry) => entry.isIntersecting)) return
+        screens += 1
+        feed.insertAdjacentHTML('beforeend', `<div class="screen"><p>Screen ${screens}</p></div>`)
+        observer.unobserve(more)
+        observer.observe(more)
+      }, { rootMargin: '0px 0px 200% 0px' })
+      observer.observe(more)
+    </script>
+  </body>
+</html>
