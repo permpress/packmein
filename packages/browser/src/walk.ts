@@ -313,6 +313,8 @@ interface Reading {
   readonly closedRoots: ClosedRoots | undefined
   /** Elements, shadow roots and text of every frame so far, against `limits.nodes`. A frame left out gives its nodes back. */
   nodesRead: number
+  /** How many child frames are being read now; inside one, the node limit waits until the frame is kept. */
+  guardedReads: number
   /** Every node read, left-out frames included and never given back, so that a page cannot make the walk do unbounded work. */
   nodesVisited: number
   /** The id the next frame found will take, so also the first id that no frame has used. The top frame is 0. */
@@ -489,6 +491,7 @@ function claimChildFrame(
     readsFrames: reading.readsFrames,
   }
   reading.readsFrames = true
+  reading.guardedReads += 1
   try {
     readDocument(reading, document, frame, frameLevel + 1)
   } catch (error) {
@@ -501,8 +504,18 @@ function claimChildFrame(
       code: 'frame-over-limit',
       detail: `frame ${frame}: ${refusal.detail}`,
     })
+  } finally {
+    reading.guardedReads -= 1
   }
+  if (reading.guardedReads === 0) checkNodeLimit(reading)
   return frame
+}
+
+/** Fails the capture past `limits.nodes`; only the nodes of frames that are kept count. */
+function checkNodeLimit(reading: Reading): void {
+  if (reading.nodesRead > reading.limits.nodes) {
+    refuse(`the page holds more than ${reading.limits.nodes} nodes (limits.nodes)`)
+  }
 }
 
 function withChildFrame(element: ElementOp, childFrame: FrameId): ElementOp {
@@ -558,9 +571,7 @@ function readDocument(
   const claimId = (): number => {
     reading.nodesRead += 1
     reading.nodesVisited += 1
-    if (reading.nodesRead > reading.limits.nodes) {
-      refuse(`the page holds more than ${reading.limits.nodes} nodes (limits.nodes)`)
-    }
+    if (reading.guardedReads === 0) checkNodeLimit(reading)
     if (reading.nodesVisited > reading.limits.nodes * MAX_VISITS_PER_NODE_LIMIT) {
       refuse(
         `the frames left out over a record limit made the walk read more than ${MAX_VISITS_PER_NODE_LIMIT} times limits.nodes (${reading.limits.nodes}) nodes`,
@@ -675,6 +686,7 @@ export function readCapture(
     closedRoots,
     nodesRead: 0,
     nodesVisited: 0,
+    guardedReads: 0,
     firstFreeFrame: 1,
     trees: saved.plain() as Record<number, Tree | undefined>,
     requests: [],

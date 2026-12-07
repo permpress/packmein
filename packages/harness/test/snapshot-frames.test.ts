@@ -591,15 +591,13 @@ test(
     assert.deepEqual(frameIds(result), [0, 3])
     assert.deepEqual(result.frameRequests, [])
     assert.equal(result.firstFreeFrame, 4)
-    // With the limit at the kept nodes plus one, the walk passes only if the left-out frames' nodes
-    // were given back. The extra one covers the child's own peak: the nodes it had read when it broke.
-    const kept = result.records.flatMap((record) => (record.kind === 'nodes' ? record.ops : []))
-    const withinPeak = await attemptWalk(
+    // Only the nodes of kept frames count: the limit is tight at what the file holds.
+    await assertNodeLimitIsTight(
       sessions.pageWorld,
       setup,
-      hookWalkExpression(HOOK, `{ limits: { nodes: ${kept.length + 1} } }`),
+      ({ records }) =>
+        records.flatMap((record) => (record.kind === 'nodes' ? record.ops : [])).length,
     )
-    assert.equal(withinPeak.ok, true)
   },
 )
 
