@@ -24,7 +24,6 @@ Todos that can be claimed once everything in their `Depends on` is in `done/`. C
 | [B15b](B15b-write-form-state.md) | Serializer writes form and dialog state |
 | [B15c](B15c-walk-form-state.md) | Walker reads form and dialog state |
 | [B16](B16-canvas-to-image.md) | Canvas as a background image; an unreadable WebGL canvas is `partial`; `state-dropped` back to informational |
-| [B17](B17-source-address-cleaning.md) | Remove credentials and token parameters from addresses |
 | [B18](B18-svg-and-mathml.md) | SVG and MathML by stages (D65); the umbrella, the first stage is B18a |
 | [B18a](B18a-sanitise-svg-images.md) | Sanitise SVG files so an `img` and a CSS image can embed them |
 | [C3a](C3a-scripts-off-empty-shell-note.md) | Chrome step: report a scripts-off page that shows an empty shell (D111) |

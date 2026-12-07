@@ -74,6 +74,10 @@ function assertReleased(hostile: HostileCase, outcome: Outcome): string {
   for (const part of hostile.present ?? []) {
     assert.ok(html.includes(part), `${name}: ${JSON.stringify(part)} is not in the file`)
   }
+  const reportText = JSON.stringify(outcome.report)
+  for (const pattern of hostile.absentFromReport ?? []) {
+    assert.doesNotMatch(reportText, pattern, `${name}: ${pattern} is in the report`)
+  }
   const codes = outcome.report.losses.map((loss) => loss.code)
   for (const code of hostile.losses ?? []) {
     assert.ok(codes.includes(code), `${name}: the loss ${code} is not in ${JSON.stringify(codes)}`)

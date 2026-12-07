@@ -35,6 +35,8 @@ export interface HostileCase {
   absent?: RegExp[]
   /** Strings that must occur in the released bytes: the hostile text, escaped. */
   present?: string[]
+  /** Patterns that must not occur in the report, written as JSON. */
+  absentFromReport?: RegExp[]
   /** Loss codes that the report must hold (a `serializer` case holds at least one). */
   losses?: string[]
   /** For a rejection: the refusal's reason (the verifier's) or a pattern for the packer's message. */
@@ -466,6 +468,81 @@ const FRAMES: HostileCase[] = [
   ),
 ]
 
+/** Strings the page and the caller plant in addresses; none may reach the file or the report. */
+const PLANTED = /planted-[a-z]+/
+const ADDRESS_FIELDS = {
+  url: 'https://user:planted-pw@hostile.invalid/p?token=planted-token&a=1',
+  finalUrl: 'https://hostile.invalid/q?X-Amz-Signature=planted-sig#access_token=planted-frag',
+}
+
+function addressCase(
+  name: string,
+  body: (Piece | string)[],
+  options: Partial<PackOptions>,
+  expect: Partial<HostileCase> = {},
+): HostileCase {
+  return {
+    topic: 'address secrets',
+    name,
+    items: () =>
+      records(documentOf(body), {
+        kind: 'resource',
+        handle: 'r',
+        url: `${REMOTE}/r.png?sig=planted-res`,
+        status: 'failed',
+      }),
+    options,
+    expect: 'released',
+    by: 'serializer',
+    absent: [PLANTED],
+    absentFromReport: [PLANTED],
+    losses: ['address-cleaned'],
+    ...expect,
+  }
+}
+
+const ADDRESSES: HostileCase[] = [
+  addressCase(
+    'links-with-credentials-and-tokens',
+    [
+      el('a', { href: 'https://user:planted-pw@hostile.invalid/x?token=planted-token&ok=1' }, 'a'),
+      el('area', { href: 'https://hostile.invalid/y;jsessionid=planted-sess' }),
+      el('a', { href: 'https://hostile.invalid/z#access_token=planted-frag' }, 'z'),
+    ],
+    {},
+    { present: ['href="https://hostile.invalid/x?ok=1"', 'href="https://hostile.invalid/z"'] },
+  ),
+  addressCase(
+    'report-addresses-and-a-resource-address',
+    [el('img', { src: { resource: 'r' } })],
+    ADDRESS_FIELDS,
+  ),
+  addressCase(
+    'caller-names-in-links-and-the-report',
+    [el('a', { href: 'https://hostile.invalid/?code=planted-code&state=kept' }, 'a')],
+    { url: 'https://hostile.invalid/?KEY=planted-key', tokenParameters: ['code', 'key'] },
+    { present: ['href="https://hostile.invalid/?state=kept"'] },
+  ),
+  addressCase(
+    'failed-resource-handle-in-the-loss',
+    [el('img', { src: { resource: `${REMOTE}/h.png?token=planted-handle` } })],
+    {},
+    {
+      items: () =>
+        records(
+          documentOf([el('img', { src: { resource: `${REMOTE}/h.png?token=planted-handle` } })]),
+          {
+            kind: 'resource',
+            handle: `${REMOTE}/h.png?token=planted-handle`,
+            url: `${REMOTE}/h.png?token=planted-handle`,
+            status: 'failed',
+          },
+        ),
+      losses: ['resource-unreadable'],
+    },
+  ),
+]
+
 const SHADOWS: HostileCase[] = [
   {
     topic: 'declarative shadow roots',
@@ -557,4 +634,5 @@ export const CASES: HostileCase[] = [
   ...FRAMES,
   ...SHADOWS,
   ...CLOBBERING,
+  ...ADDRESSES,
 ]
