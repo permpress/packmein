@@ -40,6 +40,12 @@ export interface WalkOptions {
    * twice for each host (the frame comparison reads again), so it should have no side effect.
    */
   closedShadowRoot?: ClosedShadowRootOf
+  /**
+   * `iframe` elements that the host wants to place: `WalkResult.ownerPlaces` says, for each, which
+   * frame holds it and its index among that frame's `iframe` elements. The host gets the same
+   * numbers that the frame requests carry, so it can tell which request is for which element.
+   */
+  owners?: readonly Element[]
 }
 
 export interface WalkResult {
@@ -55,6 +61,8 @@ export interface WalkResult {
   frameRequests: FrameIdentity[]
   /** The first frame id that no record of this walk uses: a hook's own nested frames start here. */
   firstFreeFrame: FrameId
+  /** For each of `WalkOptions.owners`, where the walk met it, or `null` if it never did (a closed root it could not read, a frame it left out). */
+  ownerPlaces: (IframePlace | null)[]
   /** The resources that `{ resource }` attributes name, for the host's `fetchResource` hook to supply. */
   resourceRequests: PageResourceRequest[]
 }
@@ -364,6 +372,9 @@ interface Reading {
   /** The tree of each frame that was read, by frame id. */
   readonly trees: Record<number, Tree | undefined>
   readonly requests: FrameIdentity[]
+  /** The elements whose place the host asked for, and what the walk found for each. */
+  readonly owners: readonly Element[]
+  readonly ownerPlaces: (IframePlace | null)[]
   readonly resources: ResourceRequests
   /** The `frame-over-limit` losses of the frames that were left out. */
   readonly losses: Loss[]
@@ -376,6 +387,7 @@ export interface CaptureRead {
   /** In frame id order, so that a parent comes before its children. */
   trees: Tree[]
   requests: FrameIdentity[]
+  ownerPlaces: (IframePlace | null)[]
   resourceRequests: PageResourceRequest[]
   /** The losses of frames that broke a record limit, one for each. */
   losses: Loss[]
@@ -497,6 +509,13 @@ function rollBack(reading: Reading, frame: FrameId, mark: ReadingMark): void {
   reading.losses.length = mark.losses
   reading.readsFrames = mark.readsFrames
   for (let id = frame; id < reading.firstFreeFrame; id++) delete reading.trees[id]
+  // An `iframe` in a frame that was left out is no longer placed.
+  for (let at = 0; at < reading.ownerPlaces.length; at++) {
+    const place = reading.ownerPlaces[at]
+    if (place != null && place.parent >= frame && place.parent < reading.firstFreeFrame) {
+      reading.ownerPlaces[at] = null
+    }
+  }
 }
 
 /**
@@ -553,6 +572,15 @@ function claimChildFrame(
   }
   if (reading.guardedReads === 0) checkNodeLimit(reading)
   return frame
+}
+
+/** Records `place` for each owner that the host asked about and that is this `iframe`. */
+function noteOwnerPlace(reading: Reading, iframe: Element, place: IframePlace): void {
+  const { owners, ownerPlaces } = reading
+  for (let at = 0; at < owners.length; at++) {
+    // A literal, so that a setter on `Object.prototype` cannot catch a field.
+    if (owners[at] === iframe) ownerPlaces[at] = { parent: place.parent, index: place.index }
+  }
 }
 
 /** Fails the capture past `limits.nodes`; only the nodes of frames that are kept count. */
@@ -650,6 +678,7 @@ function readDocument(
       if (element.namespace === 'html' && element.name === 'iframe') {
         const place = { parent: frame, index: iframesSeen }
         iframesSeen += 1
+        noteOwnerPlace(reading, node as Element, place)
         childFrame = claimChildFrame(reading, node as Element, element, frameLevel, place)
       }
       append(ops, childFrame === undefined ? element : withChildFrame(element, childFrame))
@@ -724,8 +753,11 @@ export function readCapture(
   saved: SavedGetters,
   limits: WalkLimits,
   closedRoots: ClosedRoots | undefined,
+  owners: readonly Element[] = [],
 ): CaptureRead {
   lastRecordLimit = undefined
+  const ownerPlaces: (IframePlace | null)[] = []
+  for (let at = 0; at < owners.length; at++) saved.append(ownerPlaces, null)
   const reading: Reading = {
     saved,
     limits,
@@ -736,6 +768,8 @@ export function readCapture(
     firstFreeFrame: 1,
     trees: saved.plain() as Record<number, Tree | undefined>,
     requests: [],
+    owners,
+    ownerPlaces,
     resources: createResourceRequests(saved),
     losses: [],
     readsFrames: false,
@@ -749,6 +783,7 @@ export function readCapture(
   return {
     trees,
     requests: reading.requests,
+    ownerPlaces,
     resourceRequests: reading.resources.list,
     losses: reading.losses,
     firstFreeFrame: reading.firstFreeFrame,
@@ -817,6 +852,12 @@ function closedRootsFor(
   return { lookup, isIntact: tracker?.isIntact ?? (() => true), coversFrames: true }
 }
 
+/** The elements the host asked about; only an own array of the options is taken, never one a page put on a prototype. */
+function ownersOf(saved: SavedGetters, options: WalkOptions): readonly Element[] {
+  const owners = saved.ownValue(options, 'owners')
+  return typeof owners === 'object' && owners !== null ? (owners as Element[]) : []
+}
+
 /**
  * One synchronous copy of the page, read only through the functions that `installed` saved. It
  * never awaits and changes nothing, except that a late install adds a frame to compare with. Open
@@ -831,7 +872,7 @@ export function walkInstalled(
   const { saved } = installed
   const closedRoots = closedRootsFor(saved, installed, options)
   const limits = limitsOf(saved, options)
-  const read = readCapture(document, saved, limits, closedRoots)
+  const read = readCapture(document, saved, limits, closedRoots, ownersOf(saved, options))
   const judgement =
     installed.judge === undefined ? undefined : installed.judge(document, read, limits, closedRoots)
   // Loops, not spread: the page may have replaced the array iterator. Losses read: the install's,
@@ -862,6 +903,7 @@ export function walkInstalled(
     shadowRoots: tracksEveryRoot ? 'tracked' : 'open-only',
     frameRequests: read.requests,
     firstFreeFrame: read.firstFreeFrame,
+    ownerPlaces: read.ownerPlaces,
     resourceRequests: read.resourceRequests,
   }
 }

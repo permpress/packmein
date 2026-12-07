@@ -712,7 +712,7 @@ Written on 2026-12-05, before any of them started. Section 8 guessed 6 to 9 pull
 | C3a | [C3a](../todos/ready/C3a-scripts-off-empty-shell-note.md): report a scripts-off empty shell (D111) | A scripts-off single-page fixture |
 | C4 | [C4](../todos/done/C4-cdp-scroll.md): scroll for lazy content; its stops are `fits`, `bottom`, `scroll-limit` and `stuck`, and none is a loss (D81, D157) | `lazy` fixture |
 | C5a | [C5a](../todos/done/C5a-cdp-capture-driver.md): top frame through the injected bundle in an isolated world | `text` fixture equals `saved.html` |
-| C5b | [C5b](../todos/ready/C5b-cdp-frames.md): child frames, cross-origin ones (on hold for rows 11 onward) | `frames` fixture |
+| C5b | [C5b](../todos/done/C5b-cdp-frames.md): child frames, cross-origin ones | `frames` fixture |
 | C5c | [C5c](../todos/ready/C5c-cdp-closed-shadow-roots.md): closed shadow roots (on hold for rows 11 onward) | `shadow-closed` |
 | C6a | [C6a](../todos/done/C6a-cdp-bytes-at-load.md): bytes read when each load finishes | Byte-equal to the server's files |
 | C6b | [C6b](../todos/ready/C6b-cdp-byte-fallbacks.md): content and network fallbacks, possibly-different flag | E3's miss cases |
