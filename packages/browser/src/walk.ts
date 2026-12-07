@@ -193,7 +193,7 @@ function hasImageType(saved: SavedGetters, map: NamedNodeMap, length: number): b
 }
 
 /** Names the resource that the element's `src` stands for. */
-type ClaimImage = (element: Element, isInput: boolean, hasEmptySrc: boolean) => ResourceHandle
+type ImageClaimer = (element: Element, isInput: boolean, hasEmptySrc: boolean) => ResourceHandle
 
 function readAttributes(
   saved: SavedGetters,
@@ -201,7 +201,7 @@ function readAttributes(
   id: number,
   namespace: ElementOp['namespace'],
   name: string,
-  claimImage: ClaimImage,
+  claimFor: ImageClaimer,
 ): Attribute[] {
   const { call } = saved
   const map = call(saved.attributes, element)
@@ -229,7 +229,7 @@ function readAttributes(
       const hasEmptySrc = call(saved.attrValue, attr).length === 0
       saved.append(attributes, {
         name: attributeName,
-        value: { resource: claimImage(element, isInput, hasEmptySrc) },
+        value: { resource: claimFor(element, isInput, hasEmptySrc) },
       })
       continue
     }
@@ -257,7 +257,7 @@ function readElement(
   element: Element,
   id: number,
   parent: number,
-  claimImage: ClaimImage,
+  claimFor: ImageClaimer,
 ): ElementOp {
   const { call } = saved
   const namespace = namespaceOf(call(saved.namespaceURI, element))
@@ -265,7 +265,7 @@ function readElement(
     refuse(`element ${id} is in a namespace other than HTML, SVG and MathML`)
   }
   const name = call(saved.localName, element)
-  const attributes = readAttributes(saved, element, id, namespace, name, claimImage)
+  const attributes = readAttributes(saved, element, id, namespace, name, claimFor)
   return { op: 'element', id, parent, namespace, name, attributes }
 }
 
@@ -510,7 +510,7 @@ function readDocument(
 
   const ops: (ElementOp | TextOp | ShadowOp)[] = []
   const unreadable = createNameCounts(saved)
-  const claimFor: ClaimImage = (element, isInput, hasEmptySrc) =>
+  const claimFor: ImageClaimer = (element, isInput, hasEmptySrc) =>
     claimImage(saved, reading.resources, frame, element, isInput, hasEmptySrc)
   // `open[openDepth]` is the node whose children are being read (an element or a shadow root) and
   // `openIds[openDepth]` is its id; `resumes[openDepth]` is set for a shadow root. Depth -1 means that no

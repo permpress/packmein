@@ -9,7 +9,8 @@ import type { SavedGetters } from './getters.ts'
 
 /**
  * A resource that the walk found in the page and an attribute now names by `handle`. The handle is
- * the address itself, so one address is one resource however many elements use it.
+ * the address as `shownAddress` gives it, numbered when two addresses show alike, and never the raw
+ * address. One address is one resource however many elements use it.
  */
 export interface PageResourceRequest {
   handle: ResourceHandle

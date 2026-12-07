@@ -181,7 +181,7 @@ test('an address that is a data URL is shown by its head in a failed header', as
   assert.equal(items[0]?.kind === 'resource' && items[0].url, 'data:image/png;base64,...')
 })
 
-test('the hook needs no convention for the handle: its items are given the address as handle', async () => {
+test('the hook needs no convention for the handle: its items get the handle of the request', async () => {
   const hook = async function* () {
     yield header('whatever the hook calls it')
     yield lastChunk('another name')

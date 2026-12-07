@@ -21,16 +21,16 @@ type Outcome = { status: 'loaded'; bytes: Uint8Array } | { status: 'failed' | 'o
 
 const ABORTED_MESSAGE = 'the capture was aborted'
 const NO_BYTES = new Uint8Array(0)
-const DATA_SCHEME = 'data:'
+const DATA_SCHEME_LOWER = 'data:'
+const DATA_SCHEME_UPPER = 'DATA:'
 /** The most of a `data:` address that the report shows: its type and encoding, not its payload. */
 const DATA_HEAD_UNITS = 100
 
-/** Whether `text` starts with `start`, ignoring ASCII case; by index, as the page may have replaced the string methods. */
-function startsWithIgnoringCase(text: string, start: string): boolean {
-  if (text.length < start.length) return false
-  for (let at = 0; at < start.length; at++) {
-    const letter = text[at] as string
-    if (letter !== start[at] && letter.toLowerCase() !== start[at]) return false
+/** Whether `text` starts with `lower` or `upper` letter by letter, compared by index, so that no string method of the page runs. */
+function startsWithEitherCase(text: string, lower: string, upper: string): boolean {
+  if (text.length < lower.length) return false
+  for (let at = 0; at < lower.length; at++) {
+    if (text[at] !== lower[at] && text[at] !== upper[at]) return false
   }
   return true
 }
@@ -53,7 +53,7 @@ function credentialsEnd(url: string): number {
  * not repeat, so only its head is kept. Credentials in an address are left out.
  */
 export function shownAddress(url: string): string {
-  if (startsWithIgnoringCase(url, DATA_SCHEME)) {
+  if (startsWithEitherCase(url, DATA_SCHEME_LOWER, DATA_SCHEME_UPPER)) {
     const comma = url.indexOf(',')
     const headEnd = comma < 0 || comma > DATA_HEAD_UNITS ? DATA_HEAD_UNITS : comma + 1
     return headEnd >= url.length ? url : `${url.slice(0, headEnd)}...`
@@ -64,12 +64,17 @@ export function shownAddress(url: string): string {
   return `${url.slice(0, schemeEnd)}${url.slice(end + 1)}`
 }
 
+/** The character code of `0`. */
+const DIGIT_ZERO = 48
+/** A count of 15 digits stays below 2^53, so it is exact. */
+const MAX_LENGTH_DIGITS = 15
+
 /** A `Content-Length` value as a count, or `undefined` for anything but 1 to 15 digits. */
 function parseLength(text: string | null): number | undefined {
-  if (text === null || text.length === 0 || text.length > 15) return undefined
+  if (text === null || text.length === 0 || text.length > MAX_LENGTH_DIGITS) return undefined
   let value = 0
   for (let at = 0; at < text.length; at++) {
-    const digit = (text[at] as string).charCodeAt(0) - 48
+    const digit = (text[at] as string).charCodeAt(0) - DIGIT_ZERO
     if (digit < 0 || digit > 9) return undefined
     value = value * 10 + digit
   }
@@ -91,9 +96,9 @@ function createReader(saved: SavedGetters, resourceBytes: number) {
   const { call } = saved
 
   /** Stops a body that nobody will read; a failure to stop changes nothing. */
-  async function drop(reader: unknown): Promise<void> {
+  async function drop(reader: object): Promise<void> {
     try {
-      if (saved.readerCancel !== undefined) await call(saved.readerCancel, reader as object)
+      if (saved.readerCancel !== undefined) await call(saved.readerCancel, reader)
     } catch {
       // The body is already closed or broken.
     }
@@ -182,7 +187,7 @@ function createReader(saved: SavedGetters, resourceBytes: number) {
     return readResponse(response)
   }
 
-  async function retried(url: string, signal: AbortSignal): Promise<Outcome> {
+  async function fetchPastCache(url: string, signal: AbortSignal): Promise<Outcome> {
     const second = await attempt(url, signal, 'no-cache')
     return second === 'rejected' ? { status: 'failed' } : second
   }
@@ -199,7 +204,7 @@ function createReader(saved: SavedGetters, resourceBytes: number) {
       // CORS header only to a request that has an origin leaves a cached copy that fails the check,
       // so a rejection is tried once more past the cache.
       const first = await attempt(url, controller.signal, 'force-cache')
-      return first === 'rejected' ? await retried(url, controller.signal) : first
+      return first === 'rejected' ? await fetchPastCache(url, controller.signal) : first
     } catch (cause) {
       if (signal?.aborted === true) throw new PackmeinError('ABORTED', ABORTED_MESSAGE, { cause })
       return { status: 'failed' }
@@ -228,7 +233,8 @@ function* chunksOf(handle: string, bytes: Uint8Array): Generator<CaptureItem> {
 }
 
 /**
- * The page's own `fetch` as a `fetchResource` hook. The resource's handle is its address. A body is
+ * The page's own `fetch` as a `fetchResource` hook. Its items name the address as their handle, which
+ * `snapshot` replaces with the request's own. A body is
  * read whole, up to `resourceBytes`, before the header is given, so that a failure halfway is a
  * `failed` header and not a half-written resource. The bytes can differ from what the page drew, so
  * every header says `via: 'fetch'`.

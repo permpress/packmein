@@ -55,7 +55,8 @@ function ownedItem(
   hasHeader: boolean,
 ): CaptureItem {
   const { kind } = item
-  if (kind !== (hasHeader ? 'chunk' : 'resource')) {
+  const expectedKind = hasHeader ? 'chunk' : 'resource'
+  if (kind !== expectedKind) {
     refuse(request, hasHeader ? `gave a ${kind} after its header` : `began with a ${kind}`)
   }
   if (kind === 'chunk') {
@@ -89,11 +90,15 @@ interface ByteBudget {
 /** Counts the bytes of one request's chunk; `own` is what that request has given so far. */
 function spend(budget: ByteBudget, own: { bytes: number }, item: CaptureItem): void {
   if (item.kind !== 'chunk') return
-  const before = own.bytes
+  const wasWithinLimit = own.bytes <= budget.resourceBytes
   own.bytes += item.data.length
-  if (before > budget.resourceBytes) return
-  budget.fetched += item.data.length
-  if (own.bytes > budget.resourceBytes) budget.fetched -= own.bytes
+  if (!wasWithinLimit) return
+  if (own.bytes > budget.resourceBytes) {
+    // Now oversized: take back what its earlier chunks added.
+    budget.fetched -= own.bytes - item.data.length
+  } else {
+    budget.fetched += item.data.length
+  }
   if (budget.fetched > budget.limit) {
     throw new PackmeinError(
       'INVALID_INPUT',

@@ -18,11 +18,7 @@ interface FrameTools {
   readonly contentWindow: SavedFunction<unknown> | undefined
 }
 
-/**
- * What the page fetcher reads an answer with. Each is missing when the page took it away, and a
- * capture then cannot fetch. Unlike the walk's own getters they are not required: Node has them
- * and no `Node`.
- */
+/** What the walker reads an image's address and load state with. A missing one makes images fail, not the capture. */
 interface ImageTools {
   /** The address that an `img` shows: its `src` after the browser chose among the candidates. Empty until one loads. */
   readonly imageCurrentSrc: SavedFunction<string> | undefined
@@ -35,6 +31,11 @@ interface ImageTools {
   readonly inputSrc: SavedFunction<string> | undefined
 }
 
+/**
+ * What the page fetcher reads an answer with. Each is missing when the page took it away, and the
+ * resources then fail. Unlike the walk's own getters they are not required, so a script that
+ * lacks them still walks.
+ */
 interface FetchTools {
   /** `scope.fetch`; call it with `global` as `this`. */
   readonly fetch: SavedFunction<Promise<unknown>> | undefined

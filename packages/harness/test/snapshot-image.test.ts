@@ -237,7 +237,6 @@ test(
 interface Captured {
   report: Report
   file: string
-  fetchesSeen?: number
 }
 
 /** Builds a page, waits for its images and runs the whole capture in `session`. */
