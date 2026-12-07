@@ -90,7 +90,12 @@ test('time and peak memory of opening each fixture are recorded', BROWSER_TEST, 
   try {
     for (const name of ['text', 'frames', 'image', 'state']) {
       const url = pathToFileURL(savedPath(name)).href
-      const open = () => measured(tempRoot, () => watchIsolated(url, { tempRoot }), 'ps')
+      const open = () =>
+        measured(
+          tempRoot,
+          () => watchIsolated(url, { tempRoot, waitsForSilentConnections: false }),
+          'ps',
+        )
       // A loaded machine may answer `ps` too late to see a short run; one more try is fair.
       let run = await open()
       if (run.peakMemoryBytes === undefined) run = await open()
