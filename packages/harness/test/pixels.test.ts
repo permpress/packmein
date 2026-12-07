@@ -23,7 +23,16 @@ import {
 } from '../src/thresholds.ts'
 import { BROWSER_TEST, scratchPages } from './offline-helpers.ts'
 
-const NAMES = ['text', 'shadow', 'frames', 'image', 'font', 'stylesheet']
+const NAMES = [
+  'text',
+  'shadow',
+  'shadow-plain',
+  'shadow-closed',
+  'frames',
+  'image',
+  'font',
+  'stylesheet',
+]
 const savedPath = (name: string) => join(FIXTURES_ROOT, name, 'saved.html')
 const { write } = scratchPages()
 

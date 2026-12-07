@@ -1,3 +1,4 @@
+import type { ClosedRoots } from './closed-roots.ts'
 import type { SavedGetters } from './getters.ts'
 import { readGetters } from './getters.ts'
 import { readTree, type Tree } from './walk.ts'
@@ -25,7 +26,6 @@ function sameAttributes(a: Tree['ops'][number], b: Tree['ops'][number]): boolean
 function sameTree(a: Tree, b: Tree): boolean {
   if (a.url !== b.url || a.compatMode !== b.compatMode || a.ops.length !== b.ops.length)
     return false
-  // A replaced `shadowRoot` getter shows only in the losses.
   if (a.losses.length !== b.losses.length) return false
   for (let at = 0; at < a.losses.length; at++) {
     if (a.losses[at]?.detail !== b.losses[at]?.detail) return false
@@ -34,7 +34,12 @@ function sameTree(a: Tree, b: Tree): boolean {
     const left = a.ops[at]
     const right = b.ops[at]
     if (left === undefined || right === undefined) return false
-    if (left.op !== right.op || left.id !== right.id || left.parent !== right.parent) return false
+    if (left.op !== right.op || left.id !== right.id) return false
+    // Both checks on `right` only narrow the union: `left.op === right.op` is known here.
+    if (left.op === 'shadow' && right.op === 'shadow') {
+      if (left.host !== right.host || left.mode !== right.mode) return false
+    }
+    if (left.op !== 'shadow' && right.op !== 'shadow' && left.parent !== right.parent) return false
     if (left.op === 'text' && right.op === 'text' && left.text !== right.text) return false
     if (left.op === 'element' && right.op === 'element') {
       if (left.namespace !== right.namespace || left.name !== right.name) return false
@@ -47,7 +52,8 @@ function sameTree(a: Tree, b: Tree): boolean {
 /**
  * Reads `document` again through the getters of a fresh `about:blank` frame, and compares that
  * read with `pageRead`. A page that replaced a getter with a Proxy or a faked native function
- * passes the other late checks and can still fail this one. The frame adds one node, two mutation
+ * passes the other late checks and can still fail this one.
+ * The closed roots come from the same lookup in both reads. The frame adds one node, two mutation
  * records and one `load` event to the page, and is removed before the second read.
  */
 export function compareWithFrame(
@@ -55,6 +61,7 @@ export function compareWithFrame(
   saved: SavedGetters,
   pageRead: Tree,
   nodeLimit: number,
+  closedRoots: ClosedRoots | undefined,
 ): FrameVerdict {
   const { call, createElement, appendChild, remove, contentWindow } = saved
   if (!createElement || !appendChild || !remove || !contentWindow) return 'unavailable'
@@ -77,7 +84,9 @@ export function compareWithFrame(
     // what stands in the frame. A fresh `about:blank` frame has no legitimate replacement or gap.
     if (framed.suspects.length > 0 || framed.missing.length > 0) return 'differs'
     try {
-      return sameTree(pageRead, readTree(document, framed.saved, nodeLimit)) ? 'same' : 'differs'
+      return sameTree(pageRead, readTree(document, framed.saved, nodeLimit, closedRoots))
+        ? 'same'
+        : 'differs'
     } catch {
       // The page read passed with the page's getters, so a refusal here is a difference.
       return 'differs'

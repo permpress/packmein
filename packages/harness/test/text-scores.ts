@@ -60,13 +60,14 @@ export async function readLiveMeasures(url: string, origins: readonly string[]) 
   return { text, resources, boxes, pixels, state }
 }
 
-/** Fails unless `path` passes every threshold and scores exactly what the hand-written `text/saved.html` scores. */
-export async function assertScoresLikeSavedTextFixture(
+/** Fails unless `path` passes every threshold and scores exactly what the hand-written `saved.html` of `fixture` scores. */
+export async function assertScoresLikeSavedFixture(
+  fixture: string,
   path: string,
   live: LiveMeasures,
 ): Promise<void> {
   const made = await scoresOf(path, live)
-  const handWritten = await scoresOf(join(FIXTURES_ROOT, 'text', 'saved.html'), live)
+  const handWritten = await scoresOf(join(FIXTURES_ROOT, fixture, 'saved.html'), live)
   assert.deepEqual(failedScores(made.text, FIXTURE_THRESHOLDS), [])
   assert.deepEqual(failedScores(made.resources, FIXTURE_RESOURCE_THRESHOLDS), [])
   assert.deepEqual(failedScores(made.boxes, FIXTURE_BOX_THRESHOLDS), [])
@@ -75,3 +76,7 @@ export async function assertScoresLikeSavedTextFixture(
   assert.deepEqual(failedScores(made.size, FIXTURE_SIZE_THRESHOLDS), [])
   assert.deepEqual(made, handWritten)
 }
+
+/** `assertScoresLikeSavedFixture` for the "text" fixture. */
+export const assertScoresLikeSavedTextFixture = (path: string, live: LiveMeasures): Promise<void> =>
+  assertScoresLikeSavedFixture('text', path, live)

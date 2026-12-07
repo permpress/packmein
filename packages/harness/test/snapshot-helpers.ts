@@ -4,7 +4,12 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { INJECTED_SCRIPT, INSTALL_SCRIPT, type InstallMode } from '@packmein/browser'
+import {
+  INJECTED_SCRIPT,
+  INSTALL_SCRIPT,
+  type InstallMode,
+  type WalkResult,
+} from '@packmein/browser'
 import type { CaptureRecord, NodeOp, Report } from '@packmein/core'
 import type { TrueElement, TrueNode } from '../src/in-chrome.ts'
 import { type FixtureServer, startFixtureServer } from '../src/server.ts'
@@ -45,9 +50,14 @@ const isOp = (record: CaptureRecord): record is Extract<CaptureRecord, { kind: '
 export function treeOfRecords(records: readonly CaptureRecord[]): TrueElement {
   const ops: NodeOp[] = records.filter(isOp).flatMap(({ ops: batch }) => batch)
   const nodes = new Map<number, TrueNode>()
+  // The light tree has no shadow root: the root, and everything below it, is left out.
+  const inShadow = new Set<number>()
   let root: TrueElement | undefined
   for (const op of ops) {
-    if (op.op === 'shadow') continue
+    if (op.op === 'shadow' || inShadow.has(op.parent)) {
+      inShadow.add(op.id)
+      continue
+    }
     const node: TrueNode =
       op.op === 'text'
         ? op.text
@@ -63,6 +73,21 @@ export function treeOfRecords(records: readonly CaptureRecord[]): TrueElement {
   }
   if (root === undefined) throw new Error('the records hold no element')
   return root
+}
+
+/** The operations of every `nodes` record of a walk, in order. */
+export const opsOf = (result: WalkResult): NodeOp[] =>
+  result.records.flatMap((record) => (record.kind === 'nodes' ? record.ops : []))
+
+/** The ops from `<body>` on, as `name#id<parent`, `shadow#id@host:mode` and `"text"<parent`. */
+export function outline(result: WalkResult): string[] {
+  const ops = opsOf(result)
+  const start = ops.findIndex((op) => op.op === 'element' && op.name === 'body')
+  return ops.slice(start).map((op) => {
+    if (op.op === 'shadow') return `shadow#${op.id}@${op.host}:${op.mode}`
+    if (op.op === 'text') return `"${op.text}"<${op.parent}`
+    return `${op.name}#${op.id}<${op.parent}`
+  })
 }
 
 export interface ServedPages {
