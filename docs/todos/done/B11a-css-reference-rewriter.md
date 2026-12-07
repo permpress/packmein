@@ -16,7 +16,7 @@
 
 ## Goal
 
-Add one pure function to `@packmein/core`. It reads CSS text with the `css-tree` tokenizer and returns segments (`CssSegment[]`, B8). Each `url()` and string address that a route can map to a handle becomes a handle, and anything else that could load or break out is neutralized. Nothing calls it from the serializer yet; [B11b](B11b-serializer-writes-stylesheets.md) does.
+Add one pure function to `@packmein/core`. It reads CSS text with the `css-tree` tokenizer and returns segments (`CssSegment[]`, B8). Each `url()` and string address that a route can map to a handle becomes a handle, and anything else that could load or break out is neutralized. Nothing calls it from the serializer yet; [B11b](../ongoing/B11b-serializer-writes-stylesheets.md) does.
 
 ## Context
 
@@ -30,7 +30,7 @@ Add one pure function to `@packmein/core`. It reads CSS text with the `css-tree`
 
 **In scope:** the `css-tree` dependency; `rewriteCss` and its types in `packages/core/src/css.ts`; the context of each reference (`image`, `font`); tests with a fake resolver.
 
-**Out of scope:** writing `style` elements ([B11b](B11b-serializer-writes-stylesheets.md)); the verifier's own CSS check ([B11c](../done/B11c-verifier-checks-css.md)); reading sheets from a page ([B11d](B11d-walker-reads-stylesheets.md)); fetching bytes ([B12b](B12b-page-fetch-and-images.md)); computed styles.
+**Out of scope:** writing `style` elements ([B11b](../ongoing/B11b-serializer-writes-stylesheets.md)); the verifier's own CSS check ([B11c](../done/B11c-verifier-checks-css.md)); reading sheets from a page ([B11d](B11d-walker-reads-stylesheets.md)); fetching bytes ([B12b](B12b-page-fetch-and-images.md)); computed styles.
 
 ## Target files
 
@@ -70,7 +70,7 @@ export function rewriteCss(
 ## Rules (proposals unless a source is named)
 
 - A plain `url()` token is a reference. Its context is `font` inside an `@font-face` `src` descriptor and `image` elsewhere. `image-set()`, `-webkit-image-set()`, `src()` and `cross-fade()` are neutralized whole: their strings are addresses that a handle cannot replace, and the verifier check ([B11c](../done/B11c-verifier-checks-css.md)) bans them. A resolved handle is written as the segment `{ resource, context }` (this todo widens `CssSegment` so that the object form carries `context: 'image' | 'font'`); the serializer writes the text around it (B11b). Quotes and spaces of the original are dropped.
-- A neutralized reference becomes `url("data:image/png;base64,iVBORw0KGgo=")`, the eight-byte PNG signature as an image address. It loads nothing and keeps the declaration valid, so the cascade is unchanged. The harness's offline scan accepts only `data:` addresses that have an allowed type, which is why the neutral value names one, and core's `DATA_ADDRESS` in `match.ts` needs at least one base64 character, which is why it has a payload. [B11c](../done/B11c-verifier-checks-css.md) tests that the verifier accepts it, and [B11b](B11b-serializer-writes-stylesheets.md) tests the offline scan. In `@font-face` it fails to load and the next `src` entry applies. Proposal; the alternative, removing the declaration, can change which rule wins.
+- A neutralized reference becomes `url("data:image/png;base64,iVBORw0KGgo=")`, the eight-byte PNG signature as an image address. It loads nothing and keeps the declaration valid, so the cascade is unchanged. The harness's offline scan accepts only `data:` addresses that have an allowed type, which is why the neutral value names one, and core's `DATA_ADDRESS` in `match.ts` needs at least one base64 character, which is why it has a payload. [B11c](../done/B11c-verifier-checks-css.md) tests that the verifier accepts it, and [B11b](../ongoing/B11b-serializer-writes-stylesheets.md) tests the offline scan. In `@font-face` it fails to load and the next `src` entry applies. Proposal; the alternative, removing the declaration, can change which rule wins.
 - `@import`, `@namespace` and `@charset` are removed whole. A route that wants an imported sheet supplies it as its own record (B11d). Removing `@namespace` only widens selectors in an HTML document.
 - `var()`, `attr()` and `if()` inside `url()` or an image function: neutralized (E2). Elsewhere (`content: attr(href)`) they stay. Custom property values that hold `url()` tokens are rewritten like any other, since the tokens are the same.
 - Legacy loaders (`expression()`, `behavior`, `-moz-binding`) are removed with their declaration.
@@ -113,7 +113,7 @@ export function rewriteCss(
 
 ## Tests
 
-`packages/core/test/css.test.ts` (one case per row, plus the context of each reference) and `css-random.test.ts` (2,000 seeds, the same property check as E2). No browser: the effect of the output in Chrome is proved by [B11b](B11b-serializer-writes-stylesheets.md) with the harness's resource and style measures and the offline check. Planted fault: change one rule to skip the escape decoding and show the `u\72l(` case fail.
+`packages/core/test/css.test.ts` (one case per row, plus the context of each reference) and `css-random.test.ts` (2,000 seeds, the same property check as E2). No browser: the effect of the output in Chrome is proved by [B11b](../ongoing/B11b-serializer-writes-stylesheets.md) with the harness's resource and style measures and the offline check. Planted fault: change one rule to skip the escape decoding and show the `u\72l(` case fail.
 
 ## Verification
 
@@ -173,7 +173,7 @@ make ci
 - Decided by the owner (relayed 2026-12-05, D42): accept the `<` fidelity loss for now. Every delimiter `<` becomes the name `\3c`, so a range query such as `@media (width < 600px)` becomes invalid and its rules never apply (a loss of fidelity, not of safety).
 - Decided by the owner (relayed 2026-12-05, D44): accept the refusal for now. A sheet of about 300 KB that is dense with unresolved references grows past `RECORD_LIMITS.textLength` when each `url()` becomes the neutral value, and is refused.
 - A sheet that ends inside an at-rule or selector prelude (`@media x`) is left open there, so text that B12d hoists after it would become its block. Decided 2026-12-05 (D79): the owner chose 'Close in B12d (Recommended)'. [B12d](../ready/B12d-fonts.md) closes the open sheet before it appends hoisted fonts.
-- `rewriteSegments` does not check that a handle's context fits where it stands. Decided 2026-12-05 (D80): the owner chose 'Yes, B11b checks it (Recommended)'. [B11b](../ready/B11b-serializer-writes-stylesheets.md) gains the check.
+- `rewriteSegments` does not check that a handle's context fits where it stands. Decided 2026-12-05 (D80): the owner chose 'Yes, B11b checks it (Recommended)'. [B11b](../ongoing/B11b-serializer-writes-stylesheets.md) gains the check.
 - Decided (D43): keep `url(#id)` as written (it loads nothing). Follow-up needed: today it is resolved against `baseUrl` and neutralized when no handle comes, which breaks SVG filters, clip-paths and gradients styled from CSS.
 - No changeset (D23): the owner decides when core's surface ships.
 - `make ci`: see the pull request.
