@@ -16,15 +16,17 @@ export interface Sinkhole {
   port: number
   /**
    * One entry for each connection so far that has not been passed on: "name:port", or a note that
-   * none was named. A connection leaves the list when it is passed on.
+   * none was named or that the request could not be read. A connection leaves the list when it is
+   * passed on.
    */
   notPassedOn(): string[]
   /** How many connections have arrived so far, those passed on included; it never falls. */
   arrivals(): number
   /**
-   * Resolves once no open connection is silent, that is, once each has named a destination or closed.
+   * Resolves once no open connection is silent, that is, once each has named a destination, sent an unreadable request or closed.
    * Resolves after `settleMs` at the latest, and when the sinkhole closes. A connection still silent
-   * then stays in `notPassedOn()`, as does one that closed without a request.
+   * then stays in `notPassedOn()`, as does one that closed without a request. A connection whose
+   * bytes cannot become a request is not silent: it is listed as "an unreadable request" at once.
    */
   settled(): Promise<void>
   close(): Promise<void>
@@ -32,18 +34,32 @@ export interface Sinkhole {
 
 export interface SinkholeOptions {
   /**
-   * The longest `settled()` waits, in milliseconds. Chrome's slowest natural handshake took 279 ms;
+   * The longest `settled()` waits, in milliseconds, from 0 to 2^31-1; `startSinkhole` rejects with a
+   * `RangeError` for any other value. Chrome's slowest natural handshake took 279 ms;
    * 5 s also covers a handshake held back for 4 s, and is short against a session's time limit.
    */
   settleMs?: number
 }
 
 const DEFAULT_SETTLE_MS = 5000
+const UNREADABLE_REQUEST = 'an unreadable request'
+// The largest delay that Node's timers honour.
+const MAX_SETTLE_MS = 2 ** 31 - 1
 
-/** The length of the greeting at the start of `bytes`: version, count, then that many methods. */
-function greetingLength(bytes: Buffer): number | undefined {
+// What a read of the bytes so far can come to besides a message. Bytes that are only the start of
+// a valid message are `INCOMPLETE`; bytes that no further byte can make valid are `UNREADABLE`.
+const INCOMPLETE = 'incomplete'
+const UNREADABLE = 'unreadable'
+type NoMessageYet = typeof INCOMPLETE | typeof UNREADABLE
+
+/**
+ * The length of the greeting at the start of `bytes`: version, count, then that many methods; or
+ * `INCOMPLETE` while more bytes could still make it one, `UNREADABLE` when none could.
+ */
+function greetingLength(bytes: Buffer): number | NoMessageYet {
+  if (bytes.length > 0 && bytes[0] !== VERSION) return UNREADABLE
   const methods = bytes[1]
-  if (bytes[0] !== VERSION || methods === undefined || bytes.length < 2 + methods) return undefined
+  if (methods === undefined || bytes.length < 2 + methods) return INCOMPLETE
   return 2 + methods
 }
 
@@ -56,13 +72,17 @@ interface Request {
 }
 
 // A request is version, command, zero, address type, then for a name its length, the name and two
-// bytes of port. Chrome sends every destination as a name, addresses in numbers included.
-function parseRequest(bytes: Buffer): Request | undefined {
+// bytes of port. Chrome sends every destination as a name, addresses in numbers included. A command
+// other than CONNECT is still read: the caller refuses it with its destination. Returns `INCOMPLETE`
+// or `UNREADABLE` as `greetingLength` does.
+function parseRequest(bytes: Buffer): Request | NoMessageYet {
+  if (bytes.length > 0 && bytes[0] !== VERSION) return UNREADABLE
   const [, command = 0, , addressType, length] = bytes
-  if (addressType !== NAME_ADDRESS || length === undefined) return undefined
+  if (addressType !== undefined && addressType !== NAME_ADDRESS) return UNREADABLE
+  if (length === undefined) return INCOMPLETE
   const portStart = 5 + length
   const end = portStart + 2
-  if (bytes.length < end) return undefined
+  if (bytes.length < end) return INCOMPLETE
   const destination = `${bytes.toString('latin1', 5, portStart)}:${bytes.readUInt16BE(portStart)}`
   return { command, destination, early: bytes.subarray(end) }
 }
@@ -78,21 +98,42 @@ function passOn(browser: Socket, port: number, early: Buffer): void {
   browser.on('close', () => upstream.destroy())
 }
 
-/** Reads one connection up to its request, pauses it, and hands the request to `onRequest`. */
-function readRequest(socket: Socket, onRequest: (request: Request) => void): void {
+/**
+ * Reads one connection up to its request, pauses it, and hands the request to `onRequest`. Calls
+ * `onUnreadable` instead, once, when the bytes cannot become a request however many follow.
+ */
+function readRequest(
+  socket: Socket,
+  onRequest: (request: Request) => void,
+  onUnreadable: () => void,
+): void {
   let received = Buffer.alloc(0)
   let isGreeted = false
+  // Runs only from `read`, which is defined below it.
+  const giveUp = () => {
+    // Later bytes are of no use, and keeping them would grow without bound.
+    socket.off('data', read)
+    onUnreadable()
+  }
   const read = (chunk: Buffer) => {
     received = Buffer.concat([received, chunk])
     if (!isGreeted) {
       const length = greetingLength(received)
-      if (length === undefined) return
+      if (length === UNREADABLE) {
+        giveUp()
+        return
+      }
+      if (length === INCOMPLETE) return
       received = received.subarray(length)
       isGreeted = true
       socket.write(NO_AUTHENTICATION)
     }
     const request = parseRequest(received)
-    if (request === undefined) return
+    if (request === UNREADABLE) {
+      giveUp()
+      return
+    }
+    if (request === INCOMPLETE) return
     socket.off('data', read)
     // Nothing may flow while no one listens, or it would be lost.
     socket.pause()
@@ -122,6 +163,13 @@ export async function startSinkhole(
   localOrigins: readonly string[] = [],
   { settleMs = DEFAULT_SETTLE_MS }: SinkholeOptions = {},
 ): Promise<Sinkhole> {
+  // Node fires a timer after 1 ms for a delay above 2^31-1, below 1 or NaN, so such a `settleMs` would
+  // end each wait at once. 0 is kept on purpose: it ends a wait on the next timer tick.
+  if (!Number.isFinite(settleMs) || settleMs < 0 || settleMs > MAX_SETTLE_MS) {
+    throw new RangeError(
+      `settleMs must be from 0 to ${MAX_SETTLE_MS} milliseconds, not ${typeof settleMs === 'number' ? settleMs : JSON.stringify(settleMs)}`,
+    )
+  }
   const passedPorts = new Map(localOrigins.map(localDestination))
   // The connections not passed on, by the order of their arrival.
   const notPassedOn = new Map<number, string>()
@@ -149,7 +197,12 @@ export async function startSinkhole(
     })
     // A browser that is killed resets its connections; the connection is already listed.
     socket.on('error', () => socket.destroy())
-    readRequest(socket, ({ command, destination, early }) => {
+    const leaveSilent = () => {
+      // After the list is updated, so that a wait never ends while the list is out of date.
+      silent.delete(connection)
+      endWaitsIfSettled()
+    }
+    const listRequest = ({ command, destination, early }: Request) => {
       const port = command === CONNECT ? passedPorts.get(destination) : undefined
       if (port === undefined) {
         notPassedOn.set(connection, destination)
@@ -160,10 +213,14 @@ export async function startSinkhole(
         notPassedOn.delete(connection)
         passOn(socket, port, early)
       }
-      // After the list is updated, so that a wait never ends while the list is out of date.
-      silent.delete(connection)
-      endWaitsIfSettled()
-    })
+      leaveSilent()
+    }
+    // Listed whether or not it closes, so a wait need not hold out for it.
+    const listUnreadable = () => {
+      notPassedOn.set(connection, UNREADABLE_REQUEST)
+      leaveSilent()
+    }
+    readRequest(socket, listRequest, listUnreadable)
   })
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject)
