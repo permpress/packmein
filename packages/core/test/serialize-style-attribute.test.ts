@@ -33,6 +33,11 @@ function styled(style: AttributeValue, context = png(), ...more: Piece[]): Seria
   return serializePage([h('p', { style }, 'x'), ...more], { context })
 }
 
+/** The serializer's last check drops an attribute the verifier would refuse; the rewriter must leave none for it. */
+const SAFETY_NET = 'style attribute refused by the CSS check'
+const hitSafetyNet = (result: SerializedFrame): boolean =>
+  result.losses.some(({ detail }) => detail.startsWith(SAFETY_NET))
+
 /** The verifier's own reading of the tree that the serializer says a parser must find. */
 function released(result: SerializedFrame): boolean {
   return matchTrees(result.tree, structuredClone(result.tree)).ok
@@ -183,11 +188,12 @@ test('many segments that together pass the text limit are refused', () => {
   )
 })
 
-test('a value that grows past the text limit once rewritten is refused, as a sheet is', () => {
-  assert.throws(
-    () => styled('<'.repeat(RECORD_LIMITS.textLength - 10)),
-    (error) => error instanceof PackmeinError && error.code === 'INVALID_INPUT',
-  )
+test('a value that grows past the text limit once rewritten is dropped alone', () => {
+  const result = styled(`content:"${'<'.repeat(300_000)}"`)
+  assert.equal(bodyHtml(result), '<p>x</p>')
+  assert.deepEqual(result.losses, [
+    { code: 'style-dropped', detail: 'style attribute too long once rewritten (1)' },
+  ])
 })
 
 test('a control character is replaced and noted', () => {
@@ -258,6 +264,7 @@ for (const [name, css, inert] of ATTACKS) {
     const result = styled(css)
     const written = bodyHtml(result)
     assert.match(written, /^<p( style="[^"<>]*")?>x<\/p>$/)
+    assert.ok(!hitSafetyNet(result), 'the rewriter left text for the CSS check to refuse')
     // Whatever the page wrote, a `url(` that loads is the neutral value.
     const rest = written.replaceAll(NEUTRAL, '')
     assert.ok(inert === true || !rest.includes('url('), written)
@@ -298,6 +305,7 @@ test('100 seeded mutations are written inside balanced quotes and accepted by th
     }
     const result = styled(parts.join(';'))
     assert.match(bodyHtml(result), /^<p( style="[^"<>]*")?>x<\/p>$/, `seed ${seed}`)
+    assert.ok(!hitSafetyNet(result), `seed ${seed}`)
     assert.ok(released(result), `seed ${seed}`)
   }
 })
@@ -316,8 +324,8 @@ test('text that the rewriter leaves and the verifier refuses costs the attribute
   }
 })
 
-test('a handle name over its limit is refused', () => {
-  const long = { resource: 'h'.repeat(5000), context: 'image' as const }
+test('a handle name counts toward the text limit by its length', () => {
+  const long = { resource: 'h'.repeat(RECORD_LIMITS.textLength + 1), context: 'image' as const }
   assert.throws(
     () => styled({ css: ['background:', long] }),
     (error) => error instanceof PackmeinError && error.code === 'INVALID_INPUT',

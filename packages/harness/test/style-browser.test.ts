@@ -342,3 +342,28 @@ test(
     assert.equal(verdict.ok === false && verdict.reason, 'violation')
   },
 )
+
+test(
+  'hostile style attributes written by a page pack to a file that asks for nothing',
+  BROWSER_TEST,
+  async () => {
+    assert.ok(session)
+    const attacks = [
+      "background:url('data:image/png;base64,AAAA')",
+      'background:url(data:image/png;base64,AAAA)',
+      'background:image-set("a.png" 1x)',
+      '@import url("data:text/css;base64,AAAA")',
+      'background:u\\72l(http://hostile.invalid/e)',
+      'x"onload="y',
+      'x&quot;onload=1',
+      'behavior:url(x.htc);color:red',
+      '}behavior:url(x)',
+      'content:"</style><script>1</script>"',
+    ]
+    const body = attacks.map((style) => el('p', { style }, 'x'))
+    const outcome = await runPack(session, records(documentOf(body)))
+    const html = released(outcome)
+    assert.doesNotMatch(html, /hostile\.invalid|\sonload=|<script|@import/)
+    assert.deepEqual(await check(html), [])
+  },
+)

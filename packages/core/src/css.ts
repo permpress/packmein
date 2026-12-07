@@ -1,5 +1,5 @@
 import { tokenTypes as T } from 'css-tree/tokenizer'
-import { type Mark, type NeutralizedPart, Output } from './css-output.ts'
+import { CssTooLongError, type Mark, type NeutralizedPart, Output } from './css-output.ts'
 import {
   decodeEscapes,
   endsInsideName,
@@ -516,7 +516,9 @@ function rewriteText(
 
 function checkTextLength(length: number): void {
   if (length > RECORD_LIMITS.textLength) {
-    refuse(`a stylesheet holds ${length} code units, over ${RECORD_LIMITS.textLength}`)
+    throw new CssTooLongError(
+      `a stylesheet holds ${length} code units, over ${RECORD_LIMITS.textLength}`,
+    )
   }
 }
 

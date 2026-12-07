@@ -4,9 +4,6 @@ import type { CssContext, CssSegment } from './records.ts'
 import { CSS_CONTEXTS } from './records.ts'
 import { HANDLE_WRITTEN_LENGTH } from './sheets.ts'
 
-/** A handle is a short name the route chose; the reader counts at least its length, so this bounds what one segment can hold unseen. */
-const MAX_HANDLE_LENGTH = 4096
-
 function refuse(message: string): never {
   throw new PackmeinError('INVALID_INPUT', message)
 }
@@ -23,9 +20,6 @@ function copySegment(segment: unknown, what: string, index: number): CssSegment 
       : ({} as Record<string, unknown>)
   if (typeof resource !== 'string' || !isCssContext(context)) {
     return refuse(`segment ${index} of ${what} has a shape no record has`)
-  }
-  if (resource.length > MAX_HANDLE_LENGTH) {
-    refuse(`a segment handle holds ${resource.length} code units, over ${MAX_HANDLE_LENGTH}`)
   }
   return { resource, context }
 }
@@ -46,7 +40,11 @@ export function copySegments(raw: unknown, what: string): CssSegment[] {
   let textLength = 0
   for (let index = 0; index < length; index += 1) {
     const segment = copySegment(raw[index], what, index)
-    textLength += typeof segment === 'string' ? segment.length : HANDLE_WRITTEN_LENGTH
+    // A handle counts at least as long as its name, so many long names cannot slip past the total.
+    textLength +=
+      typeof segment === 'string'
+        ? segment.length
+        : Math.max(segment.resource.length, HANDLE_WRITTEN_LENGTH)
     if (textLength > RECORD_LIMITS.textLength) {
       refuse(`${what} would hold more than ${RECORD_LIMITS.textLength} code units once written`)
     }

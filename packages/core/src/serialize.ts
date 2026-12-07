@@ -1,6 +1,7 @@
 import { cleanReference, type TokenNames } from './address.ts'
 import { NEUTRAL_URL, rewriteSegments } from './css.ts'
 import { cssViolation } from './css-check.ts'
+import { CssTooLongError } from './css-output.ts'
 import { PackmeinError } from './errors.ts'
 import { copyItem } from './items.ts'
 import { MAX_FRAME_DEPTH, MAX_SKELETON_LENGTH, RECORD_LIMITS } from './limits.ts'
@@ -336,10 +337,6 @@ const needsCssReading = (value: string): boolean =>
   !PLAIN_CSS.test(value) || LOADING_FUNCTION.test(value)
 
 /**
- * The value to write, or `undefined` after noting why the attribute goes. It can take a token
- * (through `claimResourceAddress`), so call it once per attribute, and only for one to keep.
- */
-/**
  * The text of a `style` attribute, or `undefined` when there is none to write. A string or a
  * `{ css }` value goes through the rewriter with no base address, so a reference it holds becomes
  * the neutral value unless it is a handle, which takes a token. A lone handle stands for no CSS.
@@ -350,15 +347,19 @@ function styleAttributeValue(writer: Writer, value: AttributeValue): string | un
     writer.log.note('style-dropped', 'style attribute')
     return undefined
   }
-  if (typeof value === 'string' && value.length > RECORD_LIMITS.textLength) {
-    writer.log.note('style-dropped', 'style attribute too long')
+  const segments = typeof value === 'string' ? [value] : value.css
+  let text: string
+  try {
+    text = rewrittenCss(writer, segments, ATTRIBUTE_SITE)
+  } catch (error) {
+    // Escapes can grow a value past the limit inside the rewriter: that costs the attribute only.
+    if (!(error instanceof CssTooLongError)) throw error
+    writer.log.note('style-dropped', ATTRIBUTE_SITE.tooLong)
     return undefined
   }
-  const segments = typeof value === 'string' ? [value] : value.css
-  const text = rewrittenCss(writer, segments, 'style attribute', true)
-  if (text === undefined || text === '') return undefined
-  // The verifier refuses text that the rewriter leaves alone, such as a loader after a `}`: one
-  // attribute is then lost, and not the whole file.
+  if (text === '') return undefined
+  // `cssViolation` is the verifier's own reader and may refuse text that the rewriter leaves, such
+  // as a loader after a `}`: one attribute is then lost, and not the whole file.
   if (cssViolation(text) !== undefined) {
     writer.log.note('style-dropped', 'style attribute refused by the CSS check')
     return undefined
@@ -366,6 +367,10 @@ function styleAttributeValue(writer: Writer, value: AttributeValue): string | un
   return text
 }
 
+/**
+ * The value to write, or `undefined` after noting why the attribute goes. It can take a token
+ * (through `claimResourceAddress`), so call it once per attribute, and only for one to keep.
+ */
 function keptAttributeValue(
   writer: Writer,
   elementName: string,
@@ -534,19 +539,39 @@ function sheetUrl(writer: Writer, { resource, context }: CssResourceSegment): st
   return address === undefined ? NEUTRAL_URL : `url("${address}")`
 }
 
+/** What differs between rewriting a sheet and rewriting a `style` attribute. */
+interface RewriteSite {
+  /** Names the place in a `control-character-replaced` loss. */
+  place: string
+  /** Names a neutralized `url()` in a `reference-dropped` loss. */
+  reference: string
+  /** Names the value in a `style-dropped` loss for text that grew past the limit. */
+  tooLong: string
+  /** The text is declarations with no rule around it, as an attribute holds. */
+  isDeclarationList: boolean
+}
+
+const SHEET_SITE: RewriteSite = {
+  place: 'style element',
+  reference: 'stylesheet url()',
+  tooLong: 'sheet too long once rewritten',
+  isDeclarationList: false,
+}
+
+const ATTRIBUTE_SITE: RewriteSite = {
+  place: 'style attribute',
+  reference: 'style attribute url()',
+  tooLong: 'style attribute too long once rewritten',
+  isDeclarationList: true,
+}
+
 /**
  * The text of a sheet or a `style` attribute after the rewriter has neutralized what the file may
- * not load, noting each loss, or `undefined` when it is too long once written. `where` names the
- * place in the notes. Text is cleaned before it is read, so that the rewriter reads exactly what
- * is written: a control character is a delimiter in CSS, and the replacement that follows it is
- * part of a name.
+ * not load, noting each loss, or `''` when it is too long once written. Text is cleaned before it
+ * is read, so that the rewriter reads exactly what is written: a control character is a delimiter
+ * in CSS, and the replacement that follows it is part of a name.
  */
-function rewrittenCss(
-  writer: Writer,
-  segments: readonly CssSegment[],
-  where: string,
-  isDeclarationList: boolean,
-): string | undefined {
+function rewrittenCss(writer: Writer, segments: readonly CssSegment[], site: RewriteSite): string {
   let hadControlCharacter = false
   const cleaned = segments.map((segment) => {
     if (typeof segment !== 'string') return segment
@@ -554,25 +579,24 @@ function rewrittenCss(
     hadControlCharacter ||= clean.hadControlCharacter
     return clean.text
   })
-  if (hadControlCharacter) writer.log.note('control-character-replaced', where)
-  const rewritten = rewriteSegments(cleaned, { isDeclarationList })
+  if (hadControlCharacter) writer.log.note('control-character-replaced', site.place)
+  const rewritten = rewriteSegments(cleaned, { isDeclarationList: site.isDeclarationList })
   for (const part of rewritten.neutralized) {
-    if (part.what === 'reference') writer.log.note('reference-dropped', `${where} url()`)
+    if (part.what === 'reference') writer.log.note('reference-dropped', site.reference)
     else writer.log.note('style-dropped', part.name)
   }
   if (isTooLongOnceWritten(rewritten.segments)) {
     // Escapes and neutral values make text longer, so a value within the limit can pass it here.
-    writer.log.note('style-dropped', `${where} too long once rewritten`)
-    return undefined
+    writer.log.note('style-dropped', site.tooLong)
+    return ''
   }
   return rewritten.segments
     .map((segment) => (typeof segment === 'string' ? segment : sheetUrl(writer, segment)))
     .join('')
 }
 
-/** The text of a sheet, or `''` when it is too long once written. */
 function sheetText(writer: Writer, sheet: StylesheetRecord): string {
-  const text = rewrittenCss(writer, sheet.segments, 'stylesheet', false) ?? ''
+  const text = rewrittenCss(writer, sheet.segments, SHEET_SITE)
   // An invariant, not a loss: the rewriter writes every `<` as an escape and a data address holds
   // none. Raw text ends at `</style`, so one that got here would end the sheet early.
   if (text.includes('<')) {

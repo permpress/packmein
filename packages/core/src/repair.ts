@@ -304,10 +304,13 @@ function withoutId(attributes: TreeElement['attributes']): TreeElement['attribut
   return attributes.filter(([name]) => name !== 'id')
 }
 
+/** A data address as the serializer writes it; once the neutral value is removed, only a token can stand in one. */
+const TOKEN_ADDRESS = /data:[a-z0-9.+/-]+;base64,/
+
 /** Whether the `style` attribute holds a data address other than the neutral value, which stands for a token. */
 function styleHoldsToken(element: TreeElement): boolean {
   return element.attributes.some(
-    ([name, value]) => name === 'style' && value.replaceAll(NEUTRAL_URL, '').includes('base64,'),
+    ([name, value]) => name === 'style' && TOKEN_ADDRESS.test(value.replaceAll(NEUTRAL_URL, '')),
   )
 }
 
