@@ -86,27 +86,8 @@ const GIVE_UP_MS = 30_000
 /** How often the memory of the browser is sampled, in milliseconds. */
 const SAMPLE_EVERY_MS = 50
 
-/** The kilobytes of resident memory that `ps` lists for each process whose command names `marker`, or what went wrong. */
-async function residentKilobytes(
-  marker: string,
-  ps: string,
-  giveUp: AbortSignal,
-): Promise<{ kilobytes: number } | { problem: string }> {
-  let stdout: string
-  try {
-    ;({ stdout } = await run(ps, ['-axo', 'rss=,command='], {
-      maxBuffer: 64 * 1024 * 1024,
-      signal: giveUp,
-    }))
-  } catch (error) {
-    const { name, code, signal } = error as { name?: string; code?: unknown; signal?: unknown }
-    return {
-      problem:
-        name === 'AbortError'
-          ? `ps gave no answer ${GIVE_UP_MS} ms after the run`
-          : `ps failed (${String(code ?? signal)})`,
-    }
-  }
+/** The kilobytes that the processes whose command names `marker` hold, or what `ps` said was wrong. */
+function sumResident(stdout: string, marker: string): { kilobytes: number } | { problem: string } {
   const lines = stdout.split('\n')
   const sizes = lines
     .filter((line) => line.includes(marker))
@@ -115,6 +96,31 @@ async function residentKilobytes(
   if (sizes.length === 0)
     return { problem: `no process named the marker among ${lines.length} lines` }
   return { kilobytes: sizes.reduce((sum, size) => sum + size, 0) }
+}
+
+/** What went wrong with a run of `ps`: an abort is the give-up of `measured`, anything else is `ps`. */
+function describeFailure(error: unknown): string {
+  const { name, code, signal } = error as { name?: string; code?: unknown; signal?: unknown }
+  return name === 'AbortError'
+    ? `ps gave no answer ${GIVE_UP_MS} ms after the run`
+    : `ps failed (${String(code ?? signal)})`
+}
+
+/** The kilobytes of resident memory that `ps` lists for each process whose command names `marker`, or what went wrong. */
+async function residentKilobytes(
+  marker: string,
+  ps: string,
+  giveUp: AbortSignal,
+): Promise<{ kilobytes: number } | { problem: string }> {
+  try {
+    const { stdout } = await run(ps, ['-axo', 'rss=,command='], {
+      maxBuffer: 64 * 1024 * 1024,
+      signal: giveUp,
+    })
+    return sumResident(stdout, marker)
+  } catch (error) {
+    return { problem: describeFailure(error) }
+  }
 }
 
 /**
@@ -137,10 +143,10 @@ export async function measured<T>(
   const reads: ReadSummary = { tried: 0, problems: [] }
   const problemCounts = new Map<string, number>()
   const readNow = async () => {
-    const now = await residentKilobytes(marker, ps, giveUp.signal)
+    const outcome = await residentKilobytes(marker, ps, giveUp.signal)
     reads.tried += 1
-    if ('kilobytes' in now) peak = Math.max(peak ?? 0, now.kilobytes)
-    else problemCounts.set(now.problem, (problemCounts.get(now.problem) ?? 0) + 1)
+    if ('kilobytes' in outcome) peak = Math.max(peak ?? 0, outcome.kilobytes)
+    else problemCounts.set(outcome.problem, (problemCounts.get(outcome.problem) ?? 0) + 1)
   }
   const sampler = (async () => {
     while (sampling) {
@@ -153,6 +159,7 @@ export async function measured<T>(
   let milliseconds: number
   try {
     result = await work(readNow)
+    // Taken before the wait for the last read, which is no part of the work.
     milliseconds = performance.now() - started
   } finally {
     sampling = false

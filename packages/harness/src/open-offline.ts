@@ -440,6 +440,13 @@ export async function attachNewPage(devTools: DevTools): Promise<string> {
 }
 
 /**
+ * The longest the read waits for the page's service workers to finish starting. A worker that
+ * waits for another to leave, or whose install never ends, does not finish, and the page is read
+ * without it, as it was before the wait.
+ */
+const SERVICE_WORKER_LIMIT_MS = 10_000
+
+/**
  * Opens `url` in a new page of the browser and reports what the page does. `countConnections` only
  * helps to tell when the page has fallen quiet, so its count must never fall; reporting the
  * connections is the caller's job.
@@ -530,13 +537,6 @@ export async function watchPage(
     replacedBy: frame.loaderId === loaderId ? undefined : frame.url,
   }
 }
-
-/**
- * The longest the read waits for the page's service workers to finish starting. A worker that
- * waits for another to leave, or whose install never ends, does not finish, and the page is read
- * without it, as it was before the wait.
- */
-const SERVICE_WORKER_LIMIT_MS = 10_000
 
 /** The engines a saved file can be opened in. */
 type Engine = 'chromium' | PlaywrightEngine

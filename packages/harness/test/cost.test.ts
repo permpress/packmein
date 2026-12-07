@@ -94,7 +94,13 @@ test('a read that the work waits for sees the process list while the work is sti
     const latePs = join(folder, 'late-ps')
     await writeFile(
       latePs,
-      `#!/bin/sh\nsleep 1.5\n[ -e "${alive}" ] && echo "1234 chrome --user-data-dir=marker-of-this-run"\nexit 0\n`,
+      [
+        '#!/bin/sh',
+        'sleep 1.5',
+        `[ -e "${alive}" ] && echo "1234 chrome --user-data-dir=marker-of-this-run"`,
+        'exit 0',
+        '',
+      ].join('\n'),
     )
     await chmod(latePs, 0o755)
     const run = await measured(
@@ -116,7 +122,7 @@ test('memory that no read could find says why', async () => {
   const run = await measured('no-process-has-this', async () => 7, 'no-such-ps-command')
   assert.equal(run.peakMemoryBytes, undefined)
   assert.ok(run.reads.tried > 0)
-  assert.match(run.reads.problems.join(), /ps failed \(ENOENT\)/)
+  assert.match(run.reads.problems.join('; '), /ps failed \(ENOENT\)/)
 })
 
 test('time and peak memory of opening each fixture are recorded', BROWSER_TEST, async (t) => {

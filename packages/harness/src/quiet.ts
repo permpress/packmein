@@ -31,10 +31,11 @@ export async function fallQuiet(
   }: { isSettled?: () => boolean; settleLimitMs?: number } = {},
 ): Promise<void> {
   const settleDeadline = Date.now() + settleLimitMs
+  const isStillSettling = () => !isSettled() && Date.now() < settleDeadline
   let before: number
   do {
     before = count()
     // An abort also cancels the timer, and the signal's own reason is the one thrown.
     await unlessAborted(signal, sleep(QUIET_MS, undefined, { signal }))
-  } while (count() !== before || (!isSettled() && Date.now() < settleDeadline))
+  } while (count() !== before || isStillSettling())
 }
