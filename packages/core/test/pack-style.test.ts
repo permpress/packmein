@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { type CaptureItem, type CssSegment, pack, type StylesheetRecord } from '../src/index.ts'
-import { h } from './helpers.ts'
+import { build, h, iframeOf, type Piece } from './helpers.ts'
 import {
   collectingSink,
+  nodesItems,
   pageItems,
   pageOf,
   platformBase64,
@@ -11,6 +12,7 @@ import {
   resourceItems,
   setupFor,
   TOKEN_PATTERN,
+  TOP,
 } from './pack-helpers.ts'
 import { ruleVerifier } from './repair-helpers.ts'
 
@@ -168,4 +170,35 @@ test('a producer that changes a segment after its record was read does not chang
   await pack(items(), setupFor(out.sink))
   assert.doesNotMatch(text(out.bytes()), /evil\.test/)
   assert.ok(text(out.bytes()).includes(platformBase64(png)))
+})
+
+const REPAIRED_BODY = [h('p', {}, 'a', h('div', {}, 'b'))]
+
+/** A top document holding an iframe of frame 1, then frame 1's own document. Sheets name node 4, the first in a body or head. */
+async function lossesOf(top: Piece[], child: Piece[], sheetFrame: 0 | 1): Promise<string[]> {
+  const report = await pack(
+    [
+      ...pageItems(pageOf(...top, iframeOf(1))),
+      { ...TOP, frame: 1 },
+      ...nodesItems(build(pageOf(...child)), 1),
+      sheet(['a{}'], { frame: sheetFrame, owner: STYLE_ID }),
+    ],
+    setupFor(collectingSink().sink, { verify: ruleVerifier() }),
+  )
+  return report.losses.filter(({ code }) => code === 'nesting-repaired').map(({ detail }) => detail)
+}
+
+test('the style warning goes to a repaired frame that has a sheet, and to no other', async () => {
+  const styled = [h('style')]
+  const inChild = await lossesOf(REPAIRED_BODY, [...styled, ...REPAIRED_BODY], 1)
+  assert.equal(inChild.length, 2)
+  assert.match(inChild[0] ?? '', /^top document: split p \(1\)$/)
+  assert.match(inChild[1] ?? '', /^frame .*split p \(1\); style rules may no longer match$/)
+  const withSheetInChild = await lossesOf(REPAIRED_BODY, styled, 1)
+  assert.equal(withSheetInChild.length, 1)
+  assert.match(withSheetInChild[0] ?? '', /^top document: split p \(1\)$/)
+  const withSheetInTop = await lossesOf([...styled, ...REPAIRED_BODY], REPAIRED_BODY, 0)
+  assert.equal(withSheetInTop.length, 2)
+  assert.match(withSheetInTop[0] ?? '', /^top document: .*style rules may no longer match$/)
+  assert.match(withSheetInTop[1] ?? '', /^frame .*split p \(1\)$/)
 })

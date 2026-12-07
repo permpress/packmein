@@ -6,6 +6,7 @@ import { createLossLog, type LossCode, type LossLog } from './losses.ts'
 import type {
   Attribute,
   CssResourceSegment,
+  CssSegment,
   ElementOp,
   FrameId,
   FrameRecord,
@@ -40,7 +41,7 @@ import {
   SCRIPTING_ELEMENTS,
   TEXT_ONLY_ELEMENTS,
 } from './rules.ts'
-import { DOCUMENT_SCOPE, FrameSheets, isKeptMedia, withNewlines } from './sheets.ts'
+import { cleanCss, DOCUMENT_SCOPE, FrameSheets, isKeptMedia } from './sheets.ts'
 import {
   buildSource,
   invalidInput,
@@ -436,7 +437,14 @@ function judgeElement(op: ElementOp): ElementFate {
 }
 
 /** Where a parser or the verifier would not keep a `style` element, so the sheet is left unwritten. */
-const SHEETLESS_PARENTS: ReadonlySet<string> = new Set(['html', 'select', 'optgroup', 'option'])
+const SHEETLESS_PARENTS: ReadonlySet<string> = new Set([
+  'html',
+  'select',
+  'optgroup',
+  'option',
+  // In a column group a parser closes the group and moves the `style` out of it.
+  'colgroup',
+])
 
 /**
  * A dropped `style` or `link` leaves its sheets at its own position, so the cascade order holds.
@@ -467,24 +475,61 @@ function sheetUrl(writer: Writer, { resource, context }: CssResourceSegment): st
   return address === undefined ? NEUTRAL_URL : `url("${address}")`
 }
 
-/** The text of a sheet after the rewriter has neutralized what the file may not load, noting each loss. */
+/** The longest `url("data:...")` a handle can become, so that the size of a sheet is known before any token is claimed. */
+const LONGEST_RESOURCE_TYPE = Math.max(
+  ...Object.values(CSS_RESOURCE_SLOTS).flatMap((types) => [...types].map((type) => type.length)),
+)
+
+/**
+ * The text of a sheet after the rewriter has neutralized what the file may not load, noting each
+ * loss. Text is cleaned before it is read, so that the rewriter reads exactly what is written: a
+ * control character is a delimiter in CSS, and the replacement that follows it is part of a name.
+ */
 function sheetText(writer: Writer, sheet: StylesheetRecord): string {
-  const rewritten = rewriteSegments(sheet.segments)
+  let hadControlCharacter = false
+  const cleaned = sheet.segments.map((segment) => {
+    if (typeof segment !== 'string') return segment
+    const clean = cleanCss(segment)
+    hadControlCharacter ||= clean.hadControlCharacter
+    return clean.text
+  })
+  if (hadControlCharacter) writer.log.note('control-character-replaced', 'style element')
+  const rewritten = rewriteSegments(cleaned)
   for (const part of rewritten.neutralized) {
     if (part.what === 'reference') writer.log.note('reference-dropped', 'stylesheet url()')
     else writer.log.note('style-dropped', part.name)
   }
-  const joined = rewritten.segments
+  checkWrittenLength(writer, rewritten.segments)
+  const text = rewritten.segments
     .map((segment) => (typeof segment === 'string' ? segment : sheetUrl(writer, segment)))
     .join('')
-  const { text, hadControlCharacter } = cleanText(withNewlines(joined))
-  if (hadControlCharacter) writer.log.note('control-character-replaced', 'style element')
   // An invariant, not a loss: the rewriter writes every `<` as an escape and a data address holds
   // none. Raw text ends at `</style`, so one that got here would end the sheet early.
   if (text.includes('<')) {
     throw new PackmeinError('UNSAFE_OUTPUT', 'the rewritten stylesheet holds a "<"')
   }
   return text
+}
+
+/** Refuses a sheet that would pass the verifier's limit once its handles are written, before any of them takes a token. */
+function checkWrittenLength(writer: Writer, segments: readonly CssSegment[]): void {
+  const handleLength =
+    'url("data:'.length +
+    LONGEST_RESOURCE_TYPE +
+    ';base64,'.length +
+    writer.context.tokenPrefix.length +
+    COUNTER_WIDTH +
+    '")'.length
+  let length = 0
+  for (const segment of segments) {
+    length += typeof segment === 'string' ? segment.length : handleLength
+  }
+  if (length > RECORD_LIMITS.textLength) {
+    throw new PackmeinError(
+      'INVALID_INPUT',
+      `a stylesheet would hold ${length} code units once written, over ${RECORD_LIMITS.textLength}`,
+    )
+  }
 }
 
 /** Writes one stylesheet record as a `style` element, or nothing when its text is empty or its `media` cannot be kept. */
@@ -594,7 +639,8 @@ function chargeNodeBudget(
   ops: unknown,
   document: DocumentSource,
 ): void {
-  const unwritten = document.stateRecords + document.sheets.total
+  // A written sheet is an element and its text, so it counts twice.
+  const unwritten = document.stateRecords + 2 * document.sheets.total
   writer.used.nodes += (Array.isArray(ops) ? ops.length : 0) + unwritten
   if (writer.used.nodes > RECORD_LIMITS.nodes) {
     throw invalidInput(frame, `the frames hold more than ${RECORD_LIMITS.nodes} operations`)

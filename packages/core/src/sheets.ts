@@ -58,8 +58,22 @@ const KEPT_MEDIA = /^[A-Za-z0-9 ,():./-]*$/
 /** A `media` that fails this is not written, and neither is its sheet: a sheet without its condition would apply everywhere. */
 export const isKeptMedia = (media: string): boolean => KEPT_MEDIA.test(media)
 
+/** Every control character except tab, line feed and carriage return, which the offline scan refuses. */
+const CONTROL_CHARACTER = /(?![\t\n\r])\p{Cc}/gu
+
+export interface CleanedCss {
+  text: string
+  hadControlCharacter: boolean
+}
+
 /**
- * CSS reads a carriage return, a CRLF pair and a form feed as one newline, and so does an HTML
- * parser for the first two. Written as `\n`, the text means the same to both and the tree matches.
+ * Text as it may be written inside a `style` element. CSS reads a carriage return, a CRLF pair and
+ * a form feed as one newline, and so does an HTML parser for the first two, so each is written as
+ * `\n`. Any other control character is a delimiter in CSS, so it becomes a space: a replacement
+ * character would be part of a name and join the token after it.
  */
-export const withNewlines = (css: string): string => css.replace(/\r\n?|\f/g, '\n')
+export function cleanCss(css: string): CleanedCss {
+  const withNewlines = css.toWellFormed().replace(/\r\n?|\f/g, '\n')
+  const text = withNewlines.replace(CONTROL_CHARACTER, ' ')
+  return { text, hadControlCharacter: text !== withNewlines }
+}

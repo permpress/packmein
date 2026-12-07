@@ -215,11 +215,11 @@ test('text that a parser reads as it stands is written without escapes, and the 
   assert.deepEqual(style.children, [css])
 })
 
-test('line breaks are written as newlines, and a control character is replaced with a loss', () => {
+test('line breaks are written as newlines, and a control character becomes a space, with a loss', () => {
   const result = serializePage([h('p')], {
     stylesheets: [sheet(['a{}\r\nb{}\rc{}\fd{\u0001}'])],
   })
-  assert.equal(bodyHtml(result), '<p></p><style>a{}\nb{}\nc{}\nd{�}</style>')
+  assert.equal(bodyHtml(result), '<p></p><style>a{}\nb{}\nc{}\nd{ }</style>')
   assert.deepEqual(lossCodes(result), ['control-character-replaced'])
 })
 
@@ -274,8 +274,8 @@ test('a sheet of a foreign style element or of an owner that is no style or link
   assert.equal(lossOf(result, 'style-dropped'), 'stylesheet record (2)')
 })
 
-test('a sheet under select, optgroup, option or the html element is not written', () => {
-  for (const parent of ['select', 'optgroup', 'option']) {
+test('a sheet under select, optgroup, option, colgroup or the html element is not written', () => {
+  for (const parent of ['select', 'optgroup', 'option', 'colgroup']) {
     const result = serializePage([h(parent, {}, h('style'))], {
       stylesheets: [sheet(['a{}'], { owner: 5 })],
     })
@@ -301,7 +301,7 @@ test('a sheet in a shadow root that a parser would not attach is not written', (
   assert.deepEqual(lossCodes(result), ['element-dropped', 'style-dropped'])
 })
 
-test('records of the wrong shape are refused, and each sheet is read once', () => {
+test('records of the wrong shape are refused', () => {
   const page = h('html', {}, h('head'), h('body'))
   const run = (sheets: unknown) =>
     serializeFrame(frameRecord(), build(page), contextFor(), [], sheets as never)
@@ -358,4 +358,53 @@ test('the token counter is shared by every sheet and attribute of a call', () =>
     result.uses.map((use) => use.token),
     ['tok00000000', 'tok00000001'],
   )
+})
+
+test('a control character before a url() cannot join its name: the text is cleaned before it is read', () => {
+  const png = contextFor(loadedResource('i', 'image/png'))
+  for (const segments of [
+    ['a{background:\x01', image('i'), '}'],
+    ['a{background:\x01url(x)}'],
+    ['a{b:c\x7furl(x) d\x0b}'],
+  ]) {
+    const result = serializePage([h('p')], { context: png, stylesheets: [sheet(segments)] })
+    const style = bodyHtml(result).match(/<style>(.*)<\/style>/s)?.[1] ?? ''
+    assert.equal(cssViolation(style), undefined, JSON.stringify(segments))
+    assert.deepEqual(lossCodes(result).includes('control-character-replaced'), true)
+  }
+})
+
+test('a sheet that grows past the limit once its handles are written is refused before any token is taken', () => {
+  const context = contextFor(loadedResource('i', 'image/png'))
+  const nearlyFull = 'a'.repeat(RECORD_LIMITS.textLength - 20)
+  assert.throws(
+    () => serializePage([h('p')], { context, stylesheets: [sheet([nearlyFull, image('i')])] }),
+    { code: 'INVALID_INPUT' },
+  )
+  const many = Array.from({ length: 30_000 }, () => [image('i'), ','] as CssSegment[]).flat()
+  assert.throws(
+    () => serializePage([h('p')], { context, stylesheets: [sheet(['a{b:', ...many, '}'])] }),
+    { code: 'INVALID_INPUT' },
+  )
+})
+
+test('each property of a stylesheet record is read once', () => {
+  const reads: Record<string, number> = {}
+  const counted = <T>(name: string, value: T) => ({
+    get [name](): T {
+      reads[name] = (reads[name] ?? 0) + 1
+      return value
+    },
+  })
+  const record = Object.defineProperties(
+    {},
+    {
+      ...Object.getOwnPropertyDescriptors({ kind: 'stylesheet', frame: 0, scope: 0 }),
+      ...Object.getOwnPropertyDescriptors(counted('segments', ['a{}'])),
+      ...Object.getOwnPropertyDescriptors(counted('media', 'print')),
+      ...Object.getOwnPropertyDescriptors(counted('owner', 4)),
+    },
+  )
+  serializePage([h('style')], { stylesheets: [record as StylesheetRecord] })
+  assert.deepEqual(reads, { segments: 1, media: 1, owner: 1 })
 })
