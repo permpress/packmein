@@ -122,7 +122,7 @@ Plan sections 5.1 and 9.2; `docs/agents/layout.md`; `packages/browser/README.md`
 - **Which frames are readable.** The saved `contentDocument` must be an HTML document with an `html` root whose `readyState` is not `loading`. It must also not be the first `about:blank` of a frame that names a page: a `srcdoc` that has not reached `about:srcdoc`, or a `src` that is non-empty and resolves to `http` or `https`. Any other frame (another origin, a sandbox without `allow-same-origin`, a document that is not HTML, one still loading, one that has not loaded) becomes an entry in `WalkResult.frameRequests`, and the walk sets its `childFrame`.
 - **Hook.** `snapshot(document, options, { captureFrame })` and `run(optionsJson, hooks)` of the injected script ask the hook for each request after the copy, one at a time. `CaptureFrame`'s request gained `firstFreeFrame`. `frame-items.ts` holds a hook's items until its iterator ends, so a throw leaves nothing behind. A hook fails with `INVALID_INPUT` when it defines a frame it was not given, writes into a frame it did not define, names a child below the free ids, or returns more than `RECORD_LIMITS.nodes` items. An abort passes on as `ABORTED`.
 - **Report.** `shadowRoots` is `open-only` as soon as any frame was read through its parent, unless the host passed `closedShadowRoot` (`ClosedRoots.coversFrames`). The late frame comparison now compares every frame and the requests.
-- **Tests.** `snapshot-frames.test.ts` has 35 cases in Chrome, `frame-items.test.ts` has 10 without a browser. The `frames-same-origin` fixture (page, middle frame, inner frame, a `srcdoc` frame) passes the offline check in Chromium, Firefox and WebKit and scores like its hand-written file in `new-document` and `isolated-world` mode. The `frames` fixture passes its `page` route. `snapshot-sessions.ts` holds what the shadow and frame tests share, and `snapshot-shadow.test.ts` now uses it.
+- **Tests.** `snapshot-frames.test.ts` has 34 cases in Chrome, `frame-items.test.ts` has 10 without a browser. The `frames-same-origin` fixture (page, middle frame, inner frame, a `srcdoc` frame) passes the offline check in Chromium, Firefox and WebKit and scores like its hand-written file in `new-document` and `isolated-world` mode. The `frames` fixture passes its `page` route. `snapshot-sessions.ts` holds what the shadow and frame tests share, and `snapshot-shadow.test.ts` now uses it.
 
 ### What C5b can rely on
 
@@ -153,7 +153,7 @@ Plan sections 5.1 and 9.2; `docs/agents/layout.md`; `packages/browser/README.md`
 ### Verification
 
 - `pnpm run check-code` passes (Biome, knip, jscpd, core references, package direction, licences).
-- Whole suites: `packages/core` 723 pass, `packages/browser` 43 pass. Harness files, each alone under `perl -e 'alarm N; exec @ARGV'`: `snapshot-frames` 35, `snapshot-shadow` 27, `snapshot-walk` 28, `snapshot-text`, `snapshot-hostile` 7 (one run failed at load average 64 and passed alone), `compare`, `boxes`, `pixels`, `deletions`, `server`, `manifest`.
+- Whole suites: `packages/core` 723 pass, `packages/browser` 43 pass. Harness files, each alone under `perl -e 'alarm N; exec @ARGV'`: `snapshot-frames` 34, `snapshot-shadow` 27, `snapshot-walk` 28, `snapshot-text`, `snapshot-hostile` 7 (one run failed at load average 64 and passed alone), `compare`, `boxes`, `pixels`, `deletions`, `server`, `manifest`.
 - `make ci` with Bun is the gate on GitHub's `code` job; the local queue was not used (see the PR).
 
 ### Not tested
