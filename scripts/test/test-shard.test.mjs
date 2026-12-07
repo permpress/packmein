@@ -16,6 +16,11 @@ import {
 const root = fileURLToPath(new URL('../..', import.meta.url))
 const SCRIPT = fileURLToPath(new URL('../test-shard.mjs', import.meta.url))
 
+function makefileShardCount() {
+  const makefile = readFileSync(new URL('../../Makefile', import.meta.url), 'utf8')
+  return Number(makefile.match(/^NODE_SHARDS := (\d+)$/m)[1])
+}
+
 const [staticFile] = STATIC_TESTS
 const slowFiles = [...SLOW_TESTS.keys()]
 const [slowFile] = slowFiles
@@ -94,8 +99,8 @@ test('this repository: the three slowest files are in three different shards', (
   assert.equal(new Set(holders).size, 3, slowest.join(', '))
 })
 
-test('this repository: the check passes for the shard count that the Makefile and ci.yml use', () => {
-  assert.deepEqual(shardProblems(listTestFiles(root), nodeShards()), [])
+test("this repository: the check passes for the Makefile's NODE_SHARDS", () => {
+  assert.deepEqual(shardProblems(listTestFiles(root), makefileShardCount()), [])
 })
 
 test('the Makefile shard count equals the shard list of the node job in ci.yml', () => {
@@ -104,7 +109,7 @@ test('the Makefile shard count equals the shard list of the node job in ci.yml',
   const numbers = list.split(',').map(Number)
   assert.deepEqual(
     numbers,
-    Array.from({ length: nodeShards() }, (_, index) => index + 1),
+    Array.from({ length: makefileShardCount() }, (_, index) => index + 1),
   )
 })
 
@@ -118,10 +123,13 @@ test('the script prints one shard and exits 1 for an impossible one', () => {
   assert.equal(noArgument.status, 1)
 })
 
-test('the Makefile runs the same glob as the script, and the static tests from the script', () => {
+test("the Makefile uses the script's glob and static list", () => {
   const makefile = readFileSync(new URL('../../Makefile', import.meta.url), 'utf8')
   assert.ok(makefile.includes(`node --test "${TEST_GLOB}"`), 'make test uses another glob')
   assert.ok(makefile.includes('node scripts/test-shard.mjs --static'), 'make test-static')
+})
+
+test('--static prints the static tests', () => {
   const printed = execFileSync('node', [SCRIPT, '--static'], { cwd: root, encoding: 'utf8' })
   assert.deepEqual(printed.trim().split('\n'), STATIC_TESTS)
 })
@@ -133,8 +141,3 @@ test('a shard argument that is not <number>/<count> fails', () => {
     assert.equal(run.stdout, '', argument)
   }
 })
-
-function nodeShards() {
-  const makefile = readFileSync(new URL('../../Makefile', import.meta.url), 'utf8')
-  return Number(makefile.match(/^NODE_SHARDS := (\d+)$/m)[1])
-}

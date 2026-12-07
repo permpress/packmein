@@ -11,12 +11,15 @@ function gateScript() {
   return script
 }
 
-const JOBS = ['changes', 'docs', 'actions-lock', 'static', 'node', 'bun']
+const CODE_JOBS = ['static', 'node', 'bun']
+const JOBS = ['changes', 'docs', 'actions-lock', ...CODE_JOBS]
+const SKIPPED = Object.fromEntries(CODE_JOBS.map((job) => [job, 'skipped']))
 
 // Runs the gate with the results of the jobs it needs, as `toJSON(needs)` gives them. A job
 // named in `results` replaces the one in the all-success default; `null` leaves it out.
-function gatePasses({ codeChanged, results }) {
+function gatePasses({ codeChanged, results, extraJobs = {} }) {
   const needs = {}
+  for (const [job, result] of Object.entries(extraJobs)) needs[job] = { result }
   for (const job of JOBS) {
     const result = job in results ? results[job] : 'success'
     if (result !== null) needs[job] = { result, outputs: {} }
@@ -27,9 +30,6 @@ function gatePasses({ codeChanged, results }) {
   })
   return run.status === 0
 }
-
-const CODE_JOBS = ['static', 'node', 'bun']
-const SKIPPED = { static: 'skipped', node: 'skipped', bun: 'skipped' }
 
 test('a pull request with code changes passes when every job succeeded', () => {
   assert.ok(gatePasses({ codeChanged: 'true', results: {} }))
@@ -78,21 +78,10 @@ test('a needed job with no result, or an empty one, fails the gate', () => {
 })
 
 test('the gate checks a job that is added to needs and not to its own list', () => {
-  const run = spawnSync('bash', ['-eo', 'pipefail', '-c', gateScript()], {
-    env: {
-      ...process.env,
-      CODE_CHANGED: 'true',
-      NEEDS: JSON.stringify(
-        Object.fromEntries(
-          [...JOBS, 'extra'].map((job) => [
-            job,
-            { result: job === 'extra' ? 'failure' : 'success' },
-          ]),
-        ),
-      ),
-    },
-  })
-  assert.equal(run.status, 1)
+  assert.equal(
+    gatePasses({ codeChanged: 'true', results: {}, extraJobs: { extra: 'failure' } }),
+    false,
+  )
 })
 
 test('the workflow gate needs every job it should', () => {

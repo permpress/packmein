@@ -105,6 +105,7 @@ jobs:
         run: make install
       - name: Typecheck, build and lint (make check-code)
         run: make check-code
+      # The build that make test-static needs is the one that make check-code just made.
       - name: Script tests, shard coverage and committed scripts (make test-static)
         run: make test-static
 
@@ -171,6 +172,7 @@ jobs:
         run: make install
       - name: Build the packages
         run: pnpm -r run build
+      # Bun starts the runner's Chrome in the few browser tests that it does not skip.
       - name: Print the Chrome version
         run: google-chrome --version
       - name: Run the tests (make test-bun)

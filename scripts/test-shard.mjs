@@ -15,8 +15,9 @@ export const TEST_GLOB = 'packages/*/test/**/*.test.ts'
 // Run by `make test-static` in the static job, after the build, so shards must not run them too.
 export const STATIC_TESTS = ['packages/browser/test/bundle.test.ts']
 
-// Seconds of each file that took 30 or more alone on a CI runner (ubuntu-24.04, 2026-12-07; R3's
-// Implementation Record has the run). They place the slow files first, so that no shard collects
+// Seconds of each file that took 30 or more alone on a CI runner (ubuntu-24.04, measured on
+// 2026-12-07; see the Implementation Record of docs/todos/done/R3-shard-the-code-job.md). 30 is
+// the cutoff for an entry. They place the slow files first, so that no shard collects
 // several of them while another has few. Other files count as DEFAULT_SECONDS. A stale entry makes
 // --check fail, but a wrong number only unbalances the shards.
 export const SLOW_TESTS = new Map([
@@ -45,7 +46,7 @@ export const SLOW_TESTS = new Map([
   ['packages/harness/test/repair-browser.test.ts', 35],
   ['packages/harness/test/cdp-bytes.test.ts', 30],
 ])
-// The mean of the other 71 files in the measurement: 306 seconds for 71 files.
+// The mean of the 71 files below the cutoff: 306 seconds in all, about 4 each.
 const DEFAULT_SECONDS = 4
 
 export function listTestFiles(root) {
@@ -67,7 +68,7 @@ export function splitIntoShards(files, shardCount) {
   return shards.map((shard) => shard.files.sort())
 }
 
-const shardedFiles = (root) => listTestFiles(root).filter((file) => !STATIC_TESTS.includes(file))
+const withoutStaticTests = (files) => files.filter((file) => !STATIC_TESTS.includes(file))
 
 function requireShardCount(shardCount) {
   if (!Number.isInteger(shardCount) || shardCount < 1) {
@@ -75,17 +76,21 @@ function requireShardCount(shardCount) {
   }
 }
 
-// The files of shard `number` (counting from 1) of `shardCount`. Throws for an empty shard.
-export function filesOfShard(files, number, shardCount) {
-  requireShardCount(shardCount)
-  if (!Number.isInteger(number) || number < 1 || number > shardCount) {
+function requireShardNumber(shardNumber, shardCount) {
+  if (!Number.isInteger(shardNumber) || shardNumber < 1 || shardNumber > shardCount) {
     throw new Error(
-      `the shard number must be a whole number from 1 to ${shardCount}, got ${number}`,
+      `the shard number must be a whole number from 1 to ${shardCount}, got ${shardNumber}`,
     )
   }
-  const shardFiles = splitIntoShards(files, shardCount)[number - 1]
+}
+
+// The files of shard `shardNumber` (counting from 1) of `shardCount`. Throws for an empty shard.
+export function filesOfShard(files, shardNumber, shardCount) {
+  requireShardCount(shardCount)
+  requireShardNumber(shardNumber, shardCount)
+  const shardFiles = splitIntoShards(files, shardCount)[shardNumber - 1]
   if (shardFiles.length === 0) {
-    throw new Error(`shard ${number} of ${shardCount} has no test file: use fewer shards`)
+    throw new Error(`shard ${shardNumber} of ${shardCount} has no test file: use fewer shards`)
   }
   return shardFiles
 }
@@ -94,7 +99,7 @@ export function filesOfShard(files, number, shardCount) {
 export function shardProblems(allFiles, shardCount) {
   requireShardCount(shardCount)
   const problems = []
-  const files = allFiles.filter((file) => !STATIC_TESTS.includes(file))
+  const files = withoutStaticTests(allFiles)
   for (const file of [...STATIC_TESTS, ...SLOW_TESTS.keys()]) {
     if (!allFiles.includes(file))
       problems.push(`${file} is named in test-shard.mjs but does not exist`)
@@ -108,29 +113,28 @@ export function shardProblems(allFiles, shardCount) {
     const count = placed.filter((placedFile) => placedFile === file).length
     if (count !== 1) problems.push(`${file} is in ${count} shards, not 1`)
   }
-  for (const file of placed) {
-    if (!files.includes(file)) problems.push(`${file} is in a shard but is not a test file`)
-  }
   return problems
 }
 
+const ROOT = fileURLToPath(new URL('..', import.meta.url))
+const USAGE = '<number>/<count>, --static or --check <count>'
+
 function main(args) {
-  const root = fileURLToPath(new URL('..', import.meta.url))
-  if (args[0] === '--check') {
-    const problems = shardProblems(listTestFiles(root), Number(args[1]))
-    for (const problem of problems) console.error(`test-shard: ${problem}`)
-    if (problems.length > 0) process.exit(1)
-    console.log(`test-shard: ${shardedFiles(root).length} files in ${args[1]} shards`)
-    return
-  }
-  if (args[0] === '--static') {
-    console.log(STATIC_TESTS.join('\n'))
-    return
-  }
-  const [, number, shardCount] = (args[0] ?? '').match(/^(\d+)\/(\d+)$/) ?? []
-  if (number === undefined)
-    throw new Error(`expected <number>/<count>, --static or --check <count>`)
-  console.log(filesOfShard(shardedFiles(root), Number(number), Number(shardCount)).join('\n'))
+  const [command] = args
+  if (command === '--check') return checkCommand(Number(args[1]))
+  if (command === '--static') return console.log(STATIC_TESTS.join('\n'))
+  const [, shardNumber, shardCount] = (command ?? '').match(/^(\d+)\/(\d+)$/) ?? []
+  if (shardNumber === undefined) throw new Error(`unknown argument "${command}": expected ${USAGE}`)
+  const files = withoutStaticTests(listTestFiles(ROOT))
+  console.log(filesOfShard(files, Number(shardNumber), Number(shardCount)).join('\n'))
+}
+
+function checkCommand(shardCount) {
+  const allFiles = listTestFiles(ROOT)
+  const problems = shardProblems(allFiles, shardCount)
+  for (const problem of problems) console.error(`test-shard: ${problem}`)
+  if (problems.length > 0) process.exit(1)
+  console.log(`test-shard: ${withoutStaticTests(allFiles).length} files in ${shardCount} shards`)
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
