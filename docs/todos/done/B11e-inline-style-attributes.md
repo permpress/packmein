@@ -12,7 +12,7 @@
 | Branch | `feat/b11e-inline-style-attributes` |
 | PR title | `feat(core): write inline style attributes through the CSS rewriter` |
 | Size | M planned (about 200 lines of source, 350 of tests); expect L |
-| PR | — |
+| PR | [#109](https://github.com/permpress/packmein/pull/109) |
 
 ## Goal
 
