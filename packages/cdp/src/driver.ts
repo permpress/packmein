@@ -284,6 +284,10 @@ export async function captureTopFrame(
   const { signal } = options
   const { session } = tab.page
   throwIfAborted(signal)
+  if (options.scroll !== undefined && typeof options.scroll !== 'boolean') {
+    throw new PackmeinError('INVALID_INPUT', 'scroll must be true or false')
+  }
+
   const prepared = await prepareTopFrame(session, signal).catch((error: unknown) => {
     throwIfAborted(signal, error)
     throw error
@@ -293,9 +297,6 @@ export async function captureTopFrame(
     const navigation = await navigate(tab, url, { ...options, startedAt })
     const { totalMs, scrollMs } = resolveTimeouts(options.timeouts)
     const deadlineAt = startedAt + totalMs
-    if (options.scroll !== undefined && typeof options.scroll !== 'boolean') {
-      throw new PackmeinError('INVALID_INPUT', 'scroll must be true or false')
-    }
     const scrolled =
       options.scroll === false
         ? undefined

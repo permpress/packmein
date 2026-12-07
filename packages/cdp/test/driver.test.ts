@@ -348,3 +348,12 @@ test('an aborted signal ends a capture with ABORTED before Chrome is asked anyth
   })
   assert.deepEqual(sent, [])
 })
+
+test('a scroll option that is not a boolean is refused before anything is sent', async () => {
+  const { session, sent } = recordingPage()
+  const tab = { page: { session } } as unknown as CaptureTab
+  await assert.rejects(captureTopFrame(tab, 'https://a.test/', { scroll: 'no' as never }), {
+    code: 'INVALID_INPUT',
+  })
+  assert.deepEqual(sent, [])
+})
