@@ -12,6 +12,7 @@ import type {
   ReportFlag,
   ReportResource,
   ResourceOutcome,
+  ShadowRootsSource,
 } from './report.ts'
 import {
   chooseTokenPrefix,
@@ -39,6 +40,8 @@ export interface PackOptions {
   losses?: readonly Loss[]
   /** How the walker read the page's getters; copied into `Report.getters`. */
   getters?: GettersSource
+  /** Whether closed shadow roots were tracked; copied into `Report.shadowRoots`. */
+  shadowRoots?: ShadowRootsSource
   /** Copied into `Report.flags`. */
   flags?: readonly ReportFlag[]
   url?: string
@@ -196,6 +199,7 @@ function buildReport(
   if (setup.url !== undefined) report.url = setup.url
   if (setup.finalUrl !== undefined) report.finalUrl = setup.finalUrl
   if (setup.getters !== undefined) report.getters = setup.getters
+  if (setup.shadowRoots !== undefined) report.shadowRoots = setup.shadowRoots
   if (setup.flags !== undefined) report.flags = [...setup.flags]
   return report
 }

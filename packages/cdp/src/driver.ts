@@ -8,6 +8,7 @@ import {
   pack,
   type Report,
   type ReportFlag,
+  type ShadowRootsSource,
   type Sink,
   type Spool,
   type Verifier,
@@ -53,6 +54,8 @@ export interface TopFrameCapture {
   /** The waits' and the walk's losses. */
   losses: Loss[]
   getters: GettersSource
+  /** Always `open-only`: the isolated world cannot see closed roots until the host resolves them. */
+  shadowRoots: ShadowRootsSource
   flags: ReportFlag[]
   /** How the scroll ended; `undefined` when `scroll` was `false`. */
   scrolled: ScrollResult | undefined
@@ -130,6 +133,7 @@ export interface TopFrameWalk {
   records: CaptureRecord[]
   losses: Loss[]
   getters: GettersSource
+  shadowRoots: ShadowRootsSource
   flags: ReportFlag[]
 }
 
@@ -143,10 +147,11 @@ function checkedWalk(value: unknown): TopFrameWalk {
     if (known !== undefined) throw new PackmeinError(known, printable(message))
     throw new CdpError('protocol', `the walk failed in the page: ${printable(message)}`)
   }
-  const { url, records, losses, getters, flags } = answer
+  const { url, records, losses, getters, shadowRoots, flags } = answer
   const isShaped =
     typeof url === 'string' &&
     typeof getters === 'string' &&
+    typeof shadowRoots === 'string' &&
     Array.isArray(records) &&
     Array.isArray(losses) &&
     Array.isArray(flags)
@@ -158,7 +163,7 @@ function checkedWalk(value: unknown): TopFrameWalk {
       'the walk did not read through the hook of the isolated world',
     )
   }
-  return { url, records, losses, getters, flags } as TopFrameWalk
+  return { url, records, losses, getters, shadowRoots, flags } as TopFrameWalk
 }
 
 /** A page that is lost or silent during the copy is a navigation failure with a reason. */
@@ -318,6 +323,7 @@ export async function captureTopFrame(
       finalUrl: navigation.finalUrl,
       losses: [...navigation.losses, ...walk.losses],
       getters: walk.getters,
+      shadowRoots: walk.shadowRoots,
       flags: walk.flags,
       scrolled,
       release: prepared.release,
@@ -373,6 +379,7 @@ export async function packTopFrame(
       version,
       losses: capture.losses,
       getters: capture.getters,
+      shadowRoots: capture.shadowRoots,
       // A report with nothing to flag leaves `flags` out.
       ...(capture.flags.length > 0 ? { flags: capture.flags } : {}),
       url: capture.url,

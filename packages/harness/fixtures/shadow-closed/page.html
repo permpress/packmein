@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Shadow closed</title>
+  </head>
+  <body>
+    <h1>Closed shadow roots</h1>
+    <div id="outer">
+      <p>Text inside a closed shadow tree.</p>
+      <div id="inner">
+        <p>Text inside a nested closed shadow tree.</p>
+      </div>
+    </div>
+    <x-note id="note">
+      <p>Text inside a closed root on a custom element.</p>
+    </x-note>
+    <div id="mixed">
+      <template shadowrootmode="open">
+        <p>Text inside an open root.</p>
+        <div id="deep">
+          <p>Text inside a closed root in an open root.</p>
+        </div>
+      </template>
+    </div>
+    <script>
+      // Each root takes the children its host had, so that a page without scripts shows the same text.
+      const close = (host) => {
+        const root = host.attachShadow({ mode: 'closed' })
+        root.append(...host.childNodes)
+        return root
+      }
+      close(document.getElementById('inner'))
+      close(document.getElementById('outer'))
+      close(document.getElementById('note'))
+      close(document.getElementById('mixed').shadowRoot.getElementById('deep'))
+    </script>
+  </body>
+</html>

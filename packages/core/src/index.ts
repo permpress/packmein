@@ -71,6 +71,8 @@ export {
   type ReportFlag,
   type ReportResource,
   type ResourceOutcome,
+  SHADOW_ROOTS_SOURCES,
+  type ShadowRootsSource,
 } from './report.ts'
 export {
   chooseTokenPrefix,

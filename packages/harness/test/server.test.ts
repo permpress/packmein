@@ -112,7 +112,18 @@ test('both origins serve every declared page and resource of every fixture', () 
     const fixtures = await loadFixtures()
     assert.deepEqual(
       fixtures.map((fixture) => fixture.name),
-      ['font', 'frames', 'image', 'lazy', 'shadow', 'state', 'stylesheet', 'text'],
+      [
+        'font',
+        'frames',
+        'image',
+        'lazy',
+        'shadow',
+        'shadow-closed',
+        'shadow-plain',
+        'state',
+        'stylesheet',
+        'text',
+      ],
     )
     for (const { name, entry, routes } of fixtures) {
       const resources = Object.values(routes).flatMap((route) => route.resources)

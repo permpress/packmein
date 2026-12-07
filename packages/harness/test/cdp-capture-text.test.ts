@@ -153,6 +153,7 @@ async function assertTextFixtureScoresLikeSavedFile(report: Report, bytes: Buffe
   assert.equal(report.status, 'complete')
   assert.equal(report.route, 'chrome')
   assert.equal(report.getters, 'isolated')
+  assert.equal(report.shadowRoots, 'open-only')
   assert.deepEqual(report.resources, expected.resources)
   assert.deepEqual(report.losses, expected.losses)
   assert.equal('flags' in report, false)

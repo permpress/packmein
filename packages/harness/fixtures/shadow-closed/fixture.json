@@ -1,0 +1,34 @@
+{
+  "entry": "page.html",
+  "routes": {
+    "page": {
+      "text": ["Closed shadow roots", "Text inside an open root."],
+      "resources": [],
+      "losses": ["element-dropped-by-policy"]
+    },
+    "chrome": {
+      "text": [
+        "Closed shadow roots",
+        "Text inside a closed shadow tree.",
+        "Text inside a nested closed shadow tree.",
+        "Text inside a closed root on a custom element.",
+        "Text inside an open root.",
+        "Text inside a closed root in an open root."
+      ],
+      "resources": [],
+      "losses": ["element-dropped-by-policy"]
+    },
+    "static": {
+      "text": [
+        "Closed shadow roots",
+        "Text inside a closed shadow tree.",
+        "Text inside a nested closed shadow tree.",
+        "Text inside a closed root on a custom element.",
+        "Text inside an open root.",
+        "Text inside a closed root in an open root."
+      ],
+      "resources": [],
+      "losses": ["element-dropped-by-policy"]
+    }
+  }
+}

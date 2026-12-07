@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Shadow plain</title>
+  </head>
+  <body>
+    <h1>Plain shadow roots</h1>
+    <div>
+      <template shadowrootmode="open">
+        <p>Text inside the shadow tree.</p>
+        <slot></slot>
+        <div>
+          <template shadowrootmode="open">
+            <p>Text inside a nested shadow tree.</p>
+            <section>
+              <template shadowrootmode="open">
+                <p>Text three roots deep.</p>
+              </template>
+            </section>
+          </template>
+        </div>
+      </template>
+      <p>Text slotted from the page.</p>
+    </div>
+    <x-card>
+      <template shadowrootmode="open">
+        <header><slot name="title"></slot></header>
+        <slot></slot>
+      </template>
+      <h2 slot="title">Title in a named slot.</h2>
+      <p>Text in the default slot.</p>
+    </x-card>
+  </body>
+</html>

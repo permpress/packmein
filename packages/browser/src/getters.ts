@@ -42,6 +42,8 @@ export interface SavedGetters extends FrameTools {
   readonly namespaceURI: SavedFunction<string | null>
   readonly attributes: SavedFunction<NamedNodeMap>
   readonly shadowRoot: SavedFunction<ShadowRoot | null>
+  /** The host of a shadow root, which tells a real root from any other object. */
+  readonly shadowHost: SavedFunction<Element>
   readonly attributesLength: SavedFunction<number>
   readonly attributesItem: SavedFunction<Attr | null>
   readonly attrName: SavedFunction<string>
@@ -76,6 +78,7 @@ const WALK_SOURCES: readonly Source[] = [
   ['namespaceURI', 'Element', 'namespaceURI', 'getter'],
   ['attributes', 'Element', 'attributes', 'getter'],
   ['shadowRoot', 'Element', 'shadowRoot', 'getter'],
+  ['shadowHost', 'ShadowRoot', 'host', 'getter'],
   ['attributesLength', 'NamedNodeMap', 'length', 'getter'],
   ['attributesItem', 'NamedNodeMap', 'item', 'method'],
   ['attrName', 'Attr', 'name', 'getter'],
