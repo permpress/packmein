@@ -210,7 +210,18 @@ const ACTIVE: [string, TreeDocument, RegExp][] = [
   ],
   ['an image that is a page', treeOf(element('img', [['src', 'data:text/html,x']])), /src/],
   ['an svg image', treeOf(element('img', [['src', 'data:image/svg+xml,x']])), /src/],
-  ['a style attribute', treeOf(element('p', [['style', 'a:b']])), /attribute style/],
+  [
+    'a style attribute that loads from the network',
+    treeOf(element('p', [['style', 'background:url(http://hostile.invalid/s)']])),
+    /style=/,
+  ],
+  [
+    'a style attribute that loads a page as an image',
+    treeOf(element('p', [['style', 'background:url("data:text/html,x")']])),
+    /style=/,
+  ],
+  ['a style attribute with markup', treeOf(element('p', [['style', 'a:<b>']])), /style=/],
+  ['a style attribute with an at-rule', treeOf(element('p', [['style', '@import "x"']])), /style=/],
   [
     'a refresh',
     treeOf(
@@ -320,6 +331,7 @@ test('the oracle finds each kind of active content, and nothing in a clean tree'
       [
         ['class', 'a'],
         ['title', 'on the way'],
+        ['style', 'color:red;background:url("data:image/png;base64,iVBORw0KGgo=")'],
       ],
       'text ',
       element('b', [], 'x'),

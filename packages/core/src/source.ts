@@ -2,6 +2,7 @@ import { PackmeinError } from './errors.ts'
 import { boundsViolation, RECORD_LIMITS } from './limits.ts'
 import type { Attribute, ElementOp, FrameId, NodeId, NodeOp, TextOp } from './records.ts'
 import { MAX_ELEMENT_DEPTH } from './rules.ts'
+import { copySegments } from './segments.ts'
 
 /** Thrown when elements nest past the parser's limit; a frame inside a frame may be written without its content instead. */
 export class NestingTooDeepError extends PackmeinError {
@@ -55,10 +56,19 @@ function copyAttribute(value: unknown): Attribute | undefined {
   if (namespace !== undefined) copied.namespace = namespace
   if (typeof attributeValue === 'string') {
     copied.value = attributeValue
-  } else if (isRecordObject(attributeValue) && typeof attributeValue.resource === 'string') {
-    copied.value = { resource: attributeValue.resource }
-  } else {
+  } else if (!isRecordObject(attributeValue)) {
     return undefined
+  } else {
+    // Each property is read once: a getter could answer a string to the test and an object to the copy.
+    const { resource, css } = attributeValue
+    if (typeof resource === 'string') {
+      copied.value = { resource }
+    } else if (name === 'style' && css !== undefined) {
+      // Only a `style` attribute reads CSS; on any other name the shape is one no record has.
+      copied.value = { css: copySegments(css, 'a style attribute') }
+    } else {
+      return undefined
+    }
   }
   return copied
 }

@@ -6,7 +6,6 @@ import { documentOf, el, foreign, type Piece, records, withShadow } from './host
 import { type HostileCase, IMG, PWN } from './hostile-cases.ts'
 
 const REMOTE = 'http://hostile.invalid'
-const NO_STYLE = [/<style/, / style=/, /url\(/, /@import/, /<img/, /<script/, /hostile\.invalid/]
 const NO_MARKUP_OF_THE_PAGE = [/<img/, /<script/]
 
 /** The first child of the body is node 4: `html` is 1, `head` 2 and `body` 3. */
@@ -18,15 +17,15 @@ function sheet(owner: number | undefined, ...segments: CssSegment[]): Stylesheet
   return record
 }
 
-/** The row of a `style` attribute: no sheet, so the serializer drops it (the inline-style todo owns it). */
+/** The row of a `style` attribute: the rewriter neutralizes its remote reference, and the attribute stays. */
 const attributeCase = (name: string, body: (Piece | string)[]): HostileCase => ({
   topic: 'style',
   name,
   items: (): CaptureItem[] => records(documentOf(body)),
   expect: 'released',
-  by: 'serializer',
-  losses: ['style-dropped'],
-  absent: NO_STYLE,
+  by: 'rewriter',
+  losses: ['reference-dropped'],
+  absent: [/hostile\.invalid/, /<img/, /<script/],
 })
 
 /**

@@ -1,4 +1,5 @@
 import { encodeUtf8 } from './bytes.ts'
+import { NEUTRAL_URL } from './css.ts'
 import { PackmeinError } from './errors.ts'
 import { DEFAULT_REPAIR_STEPS, MAX_SKELETON_LENGTH } from './limits.ts'
 import { createLossLog } from './losses.ts'
@@ -303,6 +304,16 @@ function withoutId(attributes: TreeElement['attributes']): TreeElement['attribut
   return attributes.filter(([name]) => name !== 'id')
 }
 
+/** A data address of any type. Once the neutral value is removed from a `style`, a token is the only one that can remain. */
+const TOKEN_ADDRESS = /data:[a-z0-9.+/-]+;base64,/
+
+/** Whether the `style` attribute holds a data address other than the neutral value, which stands for a token. */
+function styleHoldsToken(element: TreeElement): boolean {
+  return element.attributes.some(
+    ([name, value]) => name === 'style' && TOKEN_ADDRESS.test(value.replaceAll(NEUTRAL_URL, '')),
+  )
+}
+
 /** Closes the parent before the node and opens a copy after it. The copy is left out when empty and has no `id`. */
 function split(doc: TreeDocument, { hops }: Defect): Repaired | null {
   const hop = hops.at(-1) as Hop
@@ -316,6 +327,8 @@ function split(doc: TreeDocument, { hops }: Defect): Repaired | null {
   // An empty first half stays only to carry the `id` that links may point at; any other empty
   // half would show as an empty bullet, option, heading or button.
   const keepsFirst = before.length > 0 || parent.attributes.some(([name]) => name === 'id')
+  // Both halves would write the style's token, and a token may stand once.
+  if (keepsFirst && after.length > 0 && styleHoldsToken(parent)) return null
   const parts: TreeNode[] = [
     ...(keepsFirst ? [{ ...parent, children: before }] : []),
     nodes[hop.index] as TreeNode,

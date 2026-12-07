@@ -2,6 +2,13 @@ import { PackmeinError } from './errors.ts'
 import { RECORD_LIMITS } from './limits.ts'
 import type { CssResourceSegment, CssSegment } from './records.ts'
 
+/** CSS grew past `RECORD_LIMITS.textLength` when it was rewritten; a caller may drop the one value and go on. */
+export class CssTooLongError extends PackmeinError {
+  constructor(message: string) {
+    super('INVALID_INPUT', message)
+  }
+}
+
 export interface NeutralizedPart {
   what: 'reference' | 'import' | 'removed' | 'misplaced'
   name: string
@@ -27,8 +34,7 @@ export class Output {
     if (text === '') return
     this.length += text.length
     if (this.length > RECORD_LIMITS.textLength) {
-      throw new PackmeinError(
-        'INVALID_INPUT',
+      throw new CssTooLongError(
         `the rewritten stylesheet holds more than ${RECORD_LIMITS.textLength} code units`,
       )
     }

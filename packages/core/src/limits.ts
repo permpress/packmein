@@ -75,10 +75,13 @@ function firstViolation<T>(
 }
 
 function attributeViolation(attribute: Attribute): string | undefined {
-  if (typeof attribute.value !== 'string') return undefined
+  const { value } = attribute
+  if (typeof value === 'object') {
+    return 'css' in value ? firstViolation(value.css, segmentViolation) : undefined
+  }
   return overLimit(
     `attribute "${attribute.name}"`,
-    attribute.value.length,
+    value.length,
     RECORD_LIMITS.attributeLength,
     'code units',
   )

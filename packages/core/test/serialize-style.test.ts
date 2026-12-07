@@ -432,3 +432,10 @@ test('each property of a stylesheet record is read once', () => {
   serializePage([h('style')], { stylesheets: [record as StylesheetRecord] })
   assert.deepEqual(reads, { segments: 1, media: 1, owner: 1 })
 })
+
+test('a control character in a sheet is reported against the style element', () => {
+  const control = serializePage([h('p')], { stylesheets: [sheet(['p{color:red}\u0001'])] })
+  assert.deepEqual(control.losses, [
+    { code: 'control-character-replaced', detail: 'style element (1)' },
+  ])
+})

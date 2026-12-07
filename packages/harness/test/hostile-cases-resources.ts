@@ -356,7 +356,8 @@ export const RESOURCES: HostileCase[] = [
     {
       losses: ['reference-dropped'],
       absent: [
-        /data:[a-z]+\/[a-z]/,
+        // The one data address that may stay is the rewriter's neutral value, written for the style row.
+        /data:(?!image\/png;base64,iVBORw0KGgo=)[a-z]+\/[a-z]/,
         /hostile\.invalid/,
         /javascript:/,
         /<script/,
@@ -453,7 +454,11 @@ export const PAGE_HEADS: HostileCase[] = [
         el('body', { onload: PWN, style: `background:url(${REMOTE}/)`, class: 'a' }, 'x'),
       ],
     },
-    { losses: ['attribute-dropped-by-policy'], absent: [/onload/, / style=/, /hostile\.invalid/] },
+    {
+      // The style stays, with its remote address neutralized.
+      losses: ['attribute-dropped-by-policy', 'reference-dropped'],
+      absent: [/onload/, /hostile\.invalid/],
+    },
   ),
   headCase(
     'root-handlers',

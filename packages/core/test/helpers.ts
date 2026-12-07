@@ -1,5 +1,6 @@
 import type {
   Attribute,
+  AttributeValue,
   ElementOp,
   FrameInput,
   FrameRecord,
@@ -32,7 +33,7 @@ export interface PieceElement {
 
 export function h(
   name: string,
-  attributes: Record<string, string | { resource: string }> = {},
+  attributes: Record<string, AttributeValue> = {},
   ...children: Piece[]
 ): PieceElement {
   return {
@@ -49,7 +50,7 @@ export function h(
 /** An `iframe` whose content is the frame `childFrame`. */
 export function iframeOf(
   childFrame: number | undefined,
-  attributes: Record<string, string | { resource: string }> = {},
+  attributes: Record<string, AttributeValue> = {},
   ...children: Piece[]
 ): PieceElement {
   const element = h('iframe', attributes, ...children)

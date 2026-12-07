@@ -2,8 +2,6 @@ import { PackmeinError } from './errors.ts'
 import { boundsViolation, RECORD_LIMITS } from './limits.ts'
 import type {
   CaptureItem,
-  CssContext,
-  CssSegment,
   ElementState,
   FrameRecord,
   NodesRecord,
@@ -12,8 +10,7 @@ import type {
   StateRecord,
   StylesheetRecord,
 } from './records.ts'
-import { CSS_CONTEXTS } from './records.ts'
-import { HANDLE_WRITTEN_LENGTH } from './sheets.ts'
+import { copySegments } from './segments.ts'
 import { copyOperationOrRefuse, isRecordObject } from './source.ts'
 
 function refuse(message: string): never {
@@ -69,49 +66,17 @@ function copyNodes(raw: Record<string, unknown>): NodesRecord {
   return { kind: 'nodes', frame, ops: copies }
 }
 
-const isCssContext = (value: unknown): value is CssContext =>
-  CSS_CONTEXTS.includes(value as CssContext)
-
-/** One segment of a stylesheet: text, or a handle with its context. Only its shape is judged here. */
-function copySegment(segment: unknown, index: number): CssSegment {
-  if (typeof segment === 'string') {
-    return segment
-  }
-  const { resource, context } = isRecordObject(segment) ? segment : ({} as Record<string, unknown>)
-  if (typeof resource !== 'string' || !isCssContext(context)) {
-    return refuse(`segment ${index} of a stylesheet has a shape no record has`)
-  }
-  return { resource: shortText(resource, 'a segment handle'), context }
-}
-
 /** The packer keeps the segments until the serializer writes them, so their text is bounded here. */
 function copyStylesheet(raw: Record<string, unknown>): StylesheetRecord {
   const { segments, media, owner } = raw
-  if (!Array.isArray(segments)) return refuse('segments is not a list')
   const copy: StylesheetRecord = {
     kind: 'stylesheet',
     frame: idOf(raw.frame, 'frame'),
     scope: idOf(raw.scope, 'scope'),
-    segments: [],
+    segments: copySegments(segments, 'a stylesheet'),
   }
   if (owner !== undefined) copy.owner = idOf(owner, 'owner')
   if (media !== undefined) copy.media = textOf(media, 'media')
-  // Read once: a Proxy may report a new length on every read.
-  const length = segments.length
-  if (length > RECORD_LIMITS.nodes) {
-    refuse(`a stylesheet holds ${length} segments, over ${RECORD_LIMITS.nodes}`)
-  }
-  let textLength = 0
-  for (let index = 0; index < length; index += 1) {
-    const segment = copySegment(segments[index], index)
-    textLength += typeof segment === 'string' ? segment.length : HANDLE_WRITTEN_LENGTH
-    if (textLength > RECORD_LIMITS.textLength) {
-      refuse(
-        `a stylesheet would hold more than ${RECORD_LIMITS.textLength} code units once written`,
-      )
-    }
-    copy.segments.push(segment)
-  }
   return copy
 }
 

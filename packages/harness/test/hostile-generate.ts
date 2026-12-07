@@ -333,7 +333,7 @@ function resourceHandlesOf(page: Piece): Set<string> {
   const visit = (piece: Piece | string): void => {
     if (typeof piece === 'string') return
     for (const { value } of piece.attributes)
-      if (typeof value !== 'string') handles.add(value.resource)
+      if (typeof value === 'object' && 'resource' in value) handles.add(value.resource)
     for (const child of [...piece.children, ...(piece.shadow?.children ?? [])]) visit(child)
     if (piece.frame) visit(piece.frame)
   }
