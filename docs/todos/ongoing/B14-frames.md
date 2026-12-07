@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | ID | `B14` |
-| Status | `ready` |
+| Status | `ongoing` |
 | Plan | [packmein v1](../../plans/packmein-v1.md), sections 5.1, 5.7, 7.2 and 9.2 (row 11 onward, frames); decisions D22, D25 and D31 |
 | Depends on | B10, B13 |
 | ADRs | None |
@@ -19,7 +19,7 @@ Make frames part of a capture. The walker reads each `iframe` whose document the
 ## Context
 
 - [B9b](../done/B9b-serializer-shadow-and-frames.md): an `iframe` with a readable `childFrame` becomes `<iframe sandbox="" srcdoc="...">` holding the child's document. A missing entry, a root that is not `html`, the depth limit or a reused frame gives an unreadable frame. Cross-origin frames come from the host; sandbox and `srcdoc` rules are the serializer's. `frame` and `frameset` stay dropped.
-- [B10](B10-page-walker-and-bundle.md): `CaptureFrame` is typed in core ([B8](../done/B8-record-and-report-types.md): `captureFrame(request, signal) => AsyncIterable<CaptureItem>`) and "only typed here". Node ids count per frame; frame ids count per capture, and the top frame is 0.
+- [B10](../done/B10-page-walker-and-bundle.md): `CaptureFrame` is typed in core ([B8](../done/B8-record-and-report-types.md): `captureFrame(request, signal) => AsyncIterable<CaptureItem>`) and "only typed here". Node ids count per frame; frame ids count per capture, and the top frame is 0.
 - Plan section 5.1: the host supplies a hook that captures a child frame. D25 and D31: frame depth 8 on every route, and the scan accepts what the packer writes.
 - [E10](../../research/capture-engine/clean-getters.md): frames the hook does not cover (`srcdoc`, `document.write`, popups) were not tested. The parent's saved getters can read a child's nodes, although the child's own prototypes may be tampered with by the child's scripts.
 - `fixtures/frames`: the top page and a third frame on origin A, a middle frame on origin B. `fixture.json`: the `page` route gets the top text and `frame-unreadable`; the Chrome route gets all three texts.
@@ -29,7 +29,7 @@ Make frames part of a capture. The walker reads each `iframe` whose document the
 
 **In scope:** `walkFrame` recursion in `walk.ts` through `contentDocument`; frame ids; the `captureFrame` hook plumbing in `snapshot`; a depth stop at `limits.frameDepth`; frames inside shadow roots; the not-loaded and sandboxed cases; a `frames-same-origin` fixture.
 
-**Out of scope:** the real cross-origin route through the debugging interface (Chrome step); `popups`, `object`, `embed` (dropped); `frame` and `frameset` (stay dropped); stylesheets inside frames ([B11d](B11d-walker-reads-stylesheets.md) calls the same per-document reader).
+**Out of scope:** the real cross-origin route through the debugging interface (Chrome step); `popups`, `object`, `embed` (dropped); `frame` and `frameset` (stay dropped); stylesheets inside frames ([B11d](../ready/B11d-walker-reads-stylesheets.md) calls the same per-document reader).
 
 ## Target files
 
@@ -101,7 +101,7 @@ Plan sections 5.1 and 9.2; `docs/agents/layout.md`; `packages/browser/README.md`
 
 - **A cooperating cross-origin frame** could post its records to the parent. Not built; the plan gives cross-origin frames to the host.
 - **Frames the early hook never covered** (`srcdoc`, `document.write`) run in realms the page may have tampered; the parent's getters read them, but a Proxy trick between realms was only tried in E10's one case.
-- **Frame `url`** may hold credentials or tokens. The host needs the real address, so only what reaches the file or the report is cleaned ([B17](B17-source-address-cleaning.md)).
+- **Frame `url`** may hold credentials or tokens. The host needs the real address, so only what reaches the file or the report is cleaned ([B17](../ready/B17-source-address-cleaning.md)).
 - **Not decided:** whether a not-loaded frame should wait; waiting is the Chrome step's (timeouts are unsupported in a page).
 
 ## Definition of done
