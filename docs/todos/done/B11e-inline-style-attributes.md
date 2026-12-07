@@ -107,7 +107,7 @@ Plan sections 5.2 and 5.7: a dated note, as in B11c, and `packages/core/README.m
 - Tests:
   - `serialize-style-attribute.test.ts` covers every row of the edge-case table, 14 attacks moved into attributes, and 100 seeded mutations.
   - `pack-style-attribute.test.ts` and the rewriter cases in `css.test.ts` cover the packer and the new option.
-  - Four Chrome tests in `style-browser.test.ts` compare boxes and pixels with a hand-written page, and try a remote reference, a moved token and ten hostile attribute strings.
+  - The hostile cases run in Chrome through the changed B9e rows. The four Chrome end-to-end tests (boxes and pixels against a hand-written page, a remote reference, a moved token, ten hostile attribute strings) are in a second pull request, because this one passed about 900 changed lines (D169).
 - The B9e row `css-remote-in-a-style-attribute` is now `rewriter`, with `reference-dropped`.
 - Planted fault: removing the `"` escape in `escapeAttribute` fails 18 tests, the quote-breakout row among them.
 
@@ -131,6 +131,7 @@ Plan sections 5.2 and 5.7: a dated note, as in B11c, and `packages/core/README.m
 
 ### Still open
 
+- The Chrome end-to-end tests of `style` attributes come in the second pull request.
 - Questions for the owner are in the pull request.
 - No changeset (D23).
 - `make ci`: see the pull request. The whole core suite, the whole browser suite and `pnpm run check-code` passed locally. The Chrome tests ran one file at a time.
