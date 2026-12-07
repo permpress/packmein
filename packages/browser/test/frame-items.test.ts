@@ -1,0 +1,147 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import {
+  type AbortSignalLike,
+  type CaptureFrame,
+  type CaptureItem,
+  PackmeinError,
+} from '@packmein/core'
+import { itemsWithHostFrames } from '../src/frame-items.ts'
+import type { SavedGetters } from '../src/getters.ts'
+import type { FrameRequest, WalkResult } from '../src/walk.ts'
+
+const saved = {
+  append: (list: unknown[], value: unknown) => list.push(value),
+} as unknown as SavedGetters
+
+const frameRecord = (frame: number): CaptureItem => ({
+  kind: 'frame',
+  frame,
+  url: `https://example.test/${frame}`,
+  compatMode: 'standards',
+})
+const nodes = (frame: number): CaptureItem => ({ kind: 'nodes', frame, ops: [] })
+
+/** A walk that found `requests` and used ids below `firstFreeFrame`. */
+function walkOf(requests: FrameRequest[], firstFreeFrame: number): WalkResult {
+  return {
+    url: 'https://example.test/',
+    records: [frameRecord(0), nodes(0)],
+    losses: [],
+    getters: 'early',
+    flags: [],
+    shadowRoots: 'tracked',
+    frameRequests: requests,
+    firstFreeFrame,
+  } as WalkResult
+}
+
+async function collect(items: AsyncIterable<CaptureItem>): Promise<CaptureItem[]> {
+  const all: CaptureItem[] = []
+  for await (const item of items) all.push(item)
+  return all
+}
+
+const TWO_REQUESTS: FrameRequest[] = [
+  { frame: 1, url: 'a' },
+  { frame: 2, url: 'b' },
+]
+
+/** What the hook adds to a walk that found `requests` and used ids below `firstFreeFrame`. */
+const itemsOf = (
+  hook: CaptureFrame,
+  requests: FrameRequest[] = TWO_REQUESTS,
+  firstFreeFrame = 3,
+  signal?: AbortSignalLike,
+) => collect(itemsWithHostFrames(saved, walkOf(requests, firstFreeFrame), hook, signal))
+
+const kindsAndFrames = (items: CaptureItem[]) =>
+  items.map((item) => `${item.kind}${'frame' in item ? ` ${item.frame}` : ''}`)
+
+test('the records of the walk come first, then each requested frame in order', async () => {
+  const hook: CaptureFrame = async function* (request) {
+    yield frameRecord(request.frame)
+    yield nodes(request.frame)
+  }
+  const items = await itemsOf(hook)
+  assert.deepEqual(kindsAndFrames(items), [
+    'frame 0',
+    'nodes 0',
+    'frame 1',
+    'nodes 1',
+    'frame 2',
+    'nodes 2',
+  ])
+})
+
+test('each request carries its address and the first id that is free', async () => {
+  const seen: unknown[] = []
+  // The first hook defines frame 1 and a nested frame at 3, the second defines frame 2 only.
+  const hook: CaptureFrame = async function* (request) {
+    seen.push({ ...request })
+    yield frameRecord(request.frame)
+    if (request.frame === 1) yield frameRecord(request.firstFreeFrame)
+  }
+  await itemsOf(hook)
+  assert.deepEqual(seen, [
+    { frame: 1, url: 'a', firstFreeFrame: 3 },
+    { frame: 2, url: 'b', firstFreeFrame: 4 },
+  ])
+})
+
+test('a hook that throws leaves nothing of its frame, and the next request still runs', async () => {
+  const hook: CaptureFrame = async function* (request) {
+    yield frameRecord(request.frame)
+    if (request.frame === 1) throw new Error('lost the connection')
+    yield nodes(request.frame)
+  }
+  const items = await itemsOf(hook)
+  assert.deepEqual(kindsAndFrames(items), ['frame 0', 'nodes 0', 'frame 2', 'nodes 2'])
+})
+
+test('a hook that returns something that is not iterable leaves the frame empty', async () => {
+  const hook = (() => 42) as unknown as CaptureFrame
+  const items = await itemsOf(hook, [{ frame: 1, url: 'a' }], 2)
+  assert.deepEqual(kindsAndFrames(items), ['frame 0', 'nodes 0'])
+})
+
+test('an abort that ends a hook is passed on as ABORTED, not read as an unreadable frame', async () => {
+  const controller = new AbortController()
+  const hook: CaptureFrame = () => {
+    controller.abort()
+    throw new Error('stopped')
+  }
+  await assert.rejects(
+    itemsOf(hook, [{ frame: 1, url: 'a' }], 2, controller.signal),
+    (error) => error instanceof PackmeinError && error.code === 'ABORTED',
+  )
+})
+
+test('no hook call starts after the signal is aborted', async () => {
+  let calls = 0
+  const hook: CaptureFrame = () => {
+    calls += 1
+    throw new Error('should not be called')
+  }
+  await assert.rejects(
+    collect(
+      itemsWithHostFrames(saved, walkOf([{ frame: 1, url: 'a' }], 2), hook, {
+        aborted: true,
+      } as never),
+    ),
+    (error) => error instanceof PackmeinError && error.code === 'ABORTED',
+  )
+  assert.equal(calls, 0)
+})
+
+test('an id below the free ones, or not a number, does not move the counter', async () => {
+  const seen: number[] = []
+  const hook: CaptureFrame = async function* (request) {
+    seen.push(request.firstFreeFrame)
+    yield frameRecord(0)
+    yield { kind: 'frame', frame: Number.NaN, url: '', compatMode: 'standards' }
+    yield frameRecord(request.frame)
+  }
+  await itemsOf(hook)
+  assert.deepEqual(seen, [3, 3])
+})

@@ -2,6 +2,7 @@
 // a function whose parameter is named PACKMEIN_HOOK, the property that INSTALL_SCRIPT defined. With
 // no hook, the getters are saved now and the capture is late.
 import { base64Chunks, PackmeinError } from '@packmein/core'
+import type { SnapshotHooks } from './hooks.ts'
 import { type Installed, install } from './install.ts'
 import { type SnapshotResult, snapshotWith } from './snapshot.ts'
 import { type WalkResult, walk } from './walk.ts'
@@ -12,10 +13,17 @@ declare const PACKMEIN_HOOK: string | undefined
 const CHUNK_RAW_BYTES = 3 * 2_796_202
 
 export interface Injected {
-  /** One synchronous copy; `optionsJson` holds `{ limits: { nodes } }` at most. */
+  /** One synchronous copy; `optionsJson` holds `{ limits: { nodes, frameDepth } }` at most. */
   walk(optionsJson: string): WalkResult
-  /** The whole capture; the output comes as base64 text of at most 8 MiB of raw bytes each. */
-  run(optionsJson: string): Promise<{ chunks: string[]; report: SnapshotResult['report'] }>
+  /**
+   * The whole capture; the output comes as base64 text of at most 8 MiB of raw bytes each. A host
+   * that evaluates the script in the page may pass hooks, which are functions and so cannot travel
+   * in the JSON.
+   */
+  run(
+    optionsJson: string,
+    hooks?: SnapshotHooks,
+  ): Promise<{ chunks: string[]; report: SnapshotResult['report'] }>
 }
 
 function installedFor(): Installed {
@@ -61,8 +69,13 @@ async function base64Of(bytes: Uint8Array): Promise<string[]> {
 
 export const injected: Injected = {
   walk: (optionsJson) => walk(document, installedFor(), optionsOf(optionsJson)),
-  async run(optionsJson) {
-    const { bytes, report } = await snapshotWith(document, optionsOf(optionsJson), installedFor)
+  async run(optionsJson, hooks) {
+    const { bytes, report } = await snapshotWith(
+      document,
+      optionsOf(optionsJson),
+      installedFor,
+      hooks,
+    )
     return { chunks: await base64Of(bytes), report }
   },
 }

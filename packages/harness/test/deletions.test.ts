@@ -31,6 +31,7 @@ const NAMES = [
   'shadow-plain',
   'shadow-closed',
   'frames',
+  'frames-same-origin',
   'image',
   'font',
   'stylesheet',

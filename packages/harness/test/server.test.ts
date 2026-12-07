@@ -115,6 +115,7 @@ test('both origins serve every declared page and resource of every fixture', () 
       [
         'font',
         'frames',
+        'frames-same-origin',
         'image',
         'shadow',
         'shadow-closed',

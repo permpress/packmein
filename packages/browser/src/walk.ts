@@ -2,10 +2,13 @@ import {
   type Attribute,
   type CaptureOptions,
   type CaptureRecord,
+  DEFAULT_FRAME_DEPTH,
   type ElementOp,
+  type FrameId,
   type FrameRecord,
   type GettersSource,
   type Loss,
+  MAX_FRAME_DEPTH,
   type NodeOp,
   PackmeinError,
   RECORD_LIMITS,
@@ -20,7 +23,7 @@ import type { ClosedShadowRootOf } from './hooks.ts'
 import type { Installed } from './install.ts'
 
 export interface WalkOptions {
-  limits?: Pick<NonNullable<CaptureOptions['limits']>, 'nodes'>
+  limits?: Pick<NonNullable<CaptureOptions['limits']>, 'nodes' | 'frameDepth'>
   /**
    * The host's way to a closed shadow root, which a page cannot read. It takes precedence over the
    * early hook's, which it replaces whole: a root only the early hook knows is not read. It may
@@ -39,10 +42,22 @@ export interface WalkResult {
   flags: ReportFlag[]
   /** Whether closed shadow roots were tracked, so that a missing one is a limit, not a drop. */
   shadowRoots: ShadowRootsSource
+  /** The frames the walk could not read, each for the host's `captureFrame` hook to supply. */
+  frameRequests: FrameRequest[]
+  /** The first frame id that no record of this walk uses: a hook's own nested frames start here. */
+  firstFreeFrame: FrameId
 }
 
-/** What `readTree` finds, before it is cut into records. */
+/** An `iframe` whose document the page cannot read, and the id that its element's `childFrame` names. */
+export interface FrameRequest {
+  frame: FrameId
+  /** The `src` of the `iframe`, resolved by the browser; empty when it has none. */
+  url: string
+}
+
+/** What `readCapture` finds in one document, before it is cut into records. */
 export interface Tree {
+  frame: FrameId
   url: string
   compatMode: FrameRecord['compatMode']
   /** Elements, shadow roots and text in document order; parents come first. A root comes before its host's light children. */
@@ -63,25 +78,44 @@ function refuse(message: string): never {
   throw new PackmeinError('INVALID_INPUT', message)
 }
 
+/** The limits that one walk obeys, after they are checked. */
+export interface WalkLimits {
+  nodes: number
+  frameDepth: number
+}
+
 /**
- * The node limit: a missing one means the default, and a value that is not a count, or is over
- * what a record can hold, is refused. Only own data properties are read: an option that a page put
- * on `Object.prototype` is not the host's.
+ * The limits: a missing one means the default, and a value that is not a count, or is over what a
+ * capture may hold, is refused. Only own data properties are read: an option that a page put on
+ * `Object.prototype` is not the host's.
  */
-function nodeLimitOf(saved: SavedGetters, options: WalkOptions): number {
+function limitsOf(saved: SavedGetters, options: WalkOptions): WalkLimits {
   const limits = saved.ownValue(options, 'limits')
-  const limit =
-    typeof limits === 'object' && limits !== null ? saved.ownValue(limits, 'nodes') : undefined
-  if (limit === undefined) return RECORD_LIMITS.nodes
+  const ownLimit = (name: string): unknown =>
+    typeof limits === 'object' && limits !== null ? saved.ownValue(limits, name) : undefined
+  const nodes = ownLimit('nodes')
+  const frameDepth = ownLimit('frameDepth')
   // Operators only, as the page may have replaced `Number` and `Math`. Written as a negation so
   // that NaN, which fails every comparison, is refused.
-  if (typeof limit !== 'number' || !(limit >= 0 && limit % 1 === 0)) {
+  if (nodes !== undefined && (typeof nodes !== 'number' || !(nodes >= 0 && nodes % 1 === 0))) {
     refuse('limits.nodes is not a non-negative integer')
   }
-  if (limit > RECORD_LIMITS.nodes) {
+  if (nodes !== undefined && nodes > RECORD_LIMITS.nodes) {
     refuse(`limits.nodes is over the ${RECORD_LIMITS.nodes} nodes that a capture may hold`)
   }
-  return limit
+  if (
+    frameDepth !== undefined &&
+    (typeof frameDepth !== 'number' || !(frameDepth >= 0 && frameDepth % 1 === 0))
+  ) {
+    refuse('limits.frameDepth is not a non-negative integer')
+  }
+  if (frameDepth !== undefined && frameDepth > MAX_FRAME_DEPTH) {
+    refuse(`limits.frameDepth is over ${MAX_FRAME_DEPTH}`)
+  }
+  return {
+    nodes: (nodes as number | undefined) ?? RECORD_LIMITS.nodes,
+    frameDepth: (frameDepth as number | undefined) ?? DEFAULT_FRAME_DEPTH,
+  }
 }
 
 function namespaceOf(uri: string | null): ElementOp['namespace'] | undefined {
@@ -252,23 +286,118 @@ interface Resume {
   readsLightChildren: boolean
 }
 
+/** What one capture shares across its frames: the budget, the frame ids and what was found so far. */
+interface Reading {
+  readonly saved: SavedGetters
+  readonly limits: WalkLimits
+  readonly closedRoots: ClosedRoots | undefined
+  /** Elements, shadow roots and text of every frame so far, against `limits.nodes`. */
+  nodesRead: number
+  /** The id of the next frame that is found. The top frame is 0. */
+  nextFrame: FrameId
+  /** The tree of each frame that was read, by frame id. */
+  readonly trees: Record<number, Tree | undefined>
+  readonly requests: FrameRequest[]
+  /** Whether any frame's document was read through the parent, which has no tracker in it. */
+  readsFrames: boolean
+}
+
+/** What `readCapture` finds: every readable frame, and the frames to ask the host for. */
+export interface CaptureRead {
+  /** In frame id order, so that a parent comes before its children. */
+  trees: Tree[]
+  requests: FrameRequest[]
+  /** The first frame id that nothing in this read uses. */
+  nextFrame: FrameId
+  /** Whether a frame's document was read through its parent: its closed roots were not tracked. */
+  readsFrames: boolean
+}
+
+/**
+ * The document of `iframe` if the page may read it and it holds a page: a `Document` of type
+ * `text/html` with an `html` root that has finished loading. A frame that is cross-origin or sandboxed
+ * has no document. One that is still on its first `about:blank` while its `src` or `srcdoc` names
+ * another page has not loaded, and an empty page there would be a wrong copy.
+ */
+function readableDocumentOf(saved: SavedGetters, iframe: Element): Document | undefined {
+  const { call } = saved
+  try {
+    const found = call(saved.contentDocument, iframe as HTMLIFrameElement)
+    if (found === null) return undefined
+    if (call(saved.contentType, found) !== 'text/html') return undefined
+    const root = call(saved.documentElement, found)
+    if (root === null) return undefined
+    if (namespaceOf(call(saved.namespaceURI, root)) !== 'html') return undefined
+    if (call(saved.localName, root) !== 'html') return undefined
+    const url = call(saved.url, found)
+    const src = call(saved.iframeSrc, iframe as HTMLIFrameElement)
+    const srcdoc = call(saved.iframeSrcdoc, iframe as HTMLIFrameElement)
+    const waitsForSrcdoc = srcdoc !== '' && url !== 'about:srcdoc'
+    const waitsForSrc =
+      srcdoc === '' && src !== '' && src !== 'about:blank' && url === 'about:blank'
+    return waitsForSrcdoc || waitsForSrc ? undefined : found
+  } catch {
+    // A getter the page made throw, or a frame that went away: the host is asked instead.
+    return undefined
+  }
+}
+
+function frameAddressOf(saved: SavedGetters, iframe: Element): string {
+  try {
+    return saved.call(saved.iframeSrc, iframe as HTMLIFrameElement)
+  } catch {
+    return ''
+  }
+}
+
+/**
+ * The frame id of an `iframe`'s content, or `undefined` past the depth limit, where nothing is read
+ * and the serializer writes the frame as unreadable. A readable document is read now, in this one
+ * synchronous pass; any other becomes a request for the host's hook. A frame is found once, at its
+ * `iframe`, so no frame is read twice.
+ */
+function readChildFrame(reading: Reading, iframe: Element, level: number): FrameId | undefined {
+  if (level + 1 > reading.limits.frameDepth) return undefined
+  const { saved } = reading
+  const frame = reading.nextFrame
+  reading.nextFrame += 1
+  const document = readableDocumentOf(saved, iframe)
+  if (document === undefined) {
+    saved.append(reading.requests, { frame, url: frameAddressOf(saved, iframe) })
+  } else {
+    reading.readsFrames = true
+    readDocument(reading, document, frame, level + 1)
+  }
+  return frame
+}
+
+function withChildFrame(element: ElementOp, childFrame: FrameId): ElementOp {
+  // A literal, not an assignment, like the attributes: a setter on `Object.prototype` cannot catch it.
+  return {
+    op: 'element',
+    id: element.id,
+    parent: element.parent,
+    namespace: element.namespace,
+    name: element.name,
+    attributes: element.attributes,
+    childFrame,
+  }
+}
+
 /**
  * Reads the tree of `document` once, through the saved functions only: the light tree, and the
- * children of each shadow root, which come right after their host and before its light children.
- * It runs no page code (a host's `closedShadowRoot` hook apart) and changes nothing, so the tree it
- * returns is one instant of the page. Throws `INVALID_INPUT` for a document that is not HTML and for
- * anything over a limit. A shadow root takes an id and counts toward `nodeLimit` like a node.
+ * children of each shadow root, which come right after their host and before its light children. A
+ * frame's document is read where its `iframe` stands, and its tree is kept under the frame's id.
+ * Ids count per frame, from 1, and a shadow root takes one like an element; the limit on nodes is
+ * shared by all frames. Throws `INVALID_INPUT` for a document that is not HTML and for anything over
+ * a limit.
  *
  * The text of a `textarea` is not read: typed and default text are secrets until form text is read.
  * Comments, processing instructions and CDATA are skipped, and so is a `template`'s content,
  * which is not part of the light tree.
  */
-export function readTree(
-  document: Document,
-  saved: SavedGetters,
-  nodeLimit: number,
-  closedRoots: ClosedRoots | undefined,
-): Tree {
+function readDocument(reading: Reading, document: Document, frame: FrameId, level: number): void {
+  const { saved, closedRoots } = reading
   const { call, append } = saved
   if (call(saved.contentType, document) !== 'text/html') refuse('the document is not text/html')
   const root = call(saved.documentElement, document)
@@ -282,14 +411,17 @@ export function readTree(
   const open = saved.plain() as Record<number, Node>
   const openIds = saved.plain() as Record<number, number>
   const resumes = saved.plain() as Record<number, Resume | undefined>
-  let nodeCount = 0
+  let idsUsed = 0
   let depth = -1
   let next: Node | null = root
 
   const claimId = (): number => {
-    nodeCount += 1
-    if (nodeCount > nodeLimit) refuse(`the page holds more than ${nodeLimit} nodes (limits.nodes)`)
-    return nodeCount
+    reading.nodesRead += 1
+    if (reading.nodesRead > reading.limits.nodes) {
+      refuse(`the page holds more than ${reading.limits.nodes} nodes (limits.nodes)`)
+    }
+    idsUsed += 1
+    return idsUsed
   }
   const openChildrenOf = (node: Node, id: number, resume: Resume | undefined): void => {
     depth += 1
@@ -311,7 +443,11 @@ export function readTree(
       if (depth < 0 && (element.namespace !== 'html' || element.name !== 'html')) {
         refuse('the root element is not html')
       }
-      append(ops, element)
+      const childFrame =
+        element.namespace === 'html' && element.name === 'iframe'
+          ? readChildFrame(reading, node as Element, level)
+          : undefined
+      append(ops, childFrame === undefined ? element : withChildFrame(element, childFrame))
       const keepsChildren = !(element.namespace === 'html' && element.name === 'textarea')
       const found = rootOf(saved, node as Element, element.name, closedRoots, unreadable)
       if (found !== undefined) {
@@ -368,7 +504,8 @@ export function readTree(
       detail: `shadow roots that could not be read, on ${unreadable.detail()}`,
     })
   }
-  return {
+  reading.trees[frame] = {
+    frame,
     url: call(saved.url, document),
     compatMode: call(saved.compatMode, document) === 'BackCompat' ? 'quirks' : 'standards',
     ops,
@@ -376,20 +513,60 @@ export function readTree(
   }
 }
 
+/** Reads `document` and every frame inside it that the page can read; see `readDocument`. */
+export function readCapture(
+  document: Document,
+  saved: SavedGetters,
+  limits: WalkLimits,
+  closedRoots: ClosedRoots | undefined,
+): CaptureRead {
+  const reading: Reading = {
+    saved,
+    limits,
+    closedRoots,
+    nodesRead: 0,
+    nextFrame: 1,
+    trees: saved.plain() as Record<number, Tree | undefined>,
+    requests: [],
+    readsFrames: false,
+  }
+  readDocument(reading, document, 0, 0)
+  const trees: Tree[] = []
+  for (let frame = 0; frame < reading.nextFrame; frame++) {
+    const tree = reading.trees[frame]
+    if (tree !== undefined) saved.append(trees, tree)
+  }
+  return {
+    trees,
+    requests: reading.requests,
+    nextFrame: reading.nextFrame,
+    readsFrames: reading.readsFrames,
+  }
+}
+
 /**
- * Cuts the ops of a tree into `nodes` records after the `frame` record. The records are the same
- * for the same tree, so two reads of one page can be compared record by record.
+ * Cuts the trees of a capture into records: for each frame, in id order, its `frame` record and then
+ * its `nodes` records. The records are the same for the same trees, so two reads of one page can be
+ * compared record by record.
  */
-function recordsOf(saved: SavedGetters, tree: Tree): CaptureRecord[] {
+function recordsOf(saved: SavedGetters, trees: readonly Tree[]): CaptureRecord[] {
   const records: CaptureRecord[] = []
-  saved.append(records, { kind: 'frame', frame: 0, url: tree.url, compatMode: tree.compatMode })
-  for (let start = 0; start < tree.ops.length; start += RECORD_LIMITS.opsPerBatch) {
-    const batch: NodeOp[] = []
-    const batchEnd = start + RECORD_LIMITS.opsPerBatch
-    // biome-ignore lint/complexity/useMathMinMax: the page may have replaced `Math`
-    const end = batchEnd < tree.ops.length ? batchEnd : tree.ops.length
-    for (let at = start; at < end; at++) saved.append(batch, tree.ops[at])
-    saved.append(records, { kind: 'nodes', frame: 0, ops: batch })
+  for (let at = 0; at < trees.length; at++) {
+    const tree = trees[at] as Tree
+    saved.append(records, {
+      kind: 'frame',
+      frame: tree.frame,
+      url: tree.url,
+      compatMode: tree.compatMode,
+    })
+    for (let start = 0; start < tree.ops.length; start += RECORD_LIMITS.opsPerBatch) {
+      const batch: NodeOp[] = []
+      const batchEnd = start + RECORD_LIMITS.opsPerBatch
+      // biome-ignore lint/complexity/useMathMinMax: the page may have replaced `Math`
+      const end = batchEnd < tree.ops.length ? batchEnd : tree.ops.length
+      for (let index = start; index < end; index++) saved.append(batch, tree.ops[index])
+      saved.append(records, { kind: 'nodes', frame: tree.frame, ops: batch })
+    }
   }
   return records
 }
@@ -410,7 +587,7 @@ function closedRootsFor(
   const hook = saved.ownValue(options, 'closedShadowRoot')
   if (typeof hook !== 'function') return installed.closedRoots
   // A host's hook has no wrapper to lose, so it always counts as tracking.
-  return { lookup: hook as ClosedShadowRootOf, isIntact: () => true }
+  return { lookup: hook as ClosedShadowRootOf, isIntact: () => true, coversFrames: true }
 }
 
 /**
@@ -426,25 +603,34 @@ export function walkInstalled(
 ): WalkResult {
   const { saved } = installed
   const closedRoots = closedRootsFor(saved, installed, options)
-  const tree = readTree(document, saved, nodeLimitOf(saved, options), closedRoots)
+  const limits = limitsOf(saved, options)
+  const read = readCapture(document, saved, limits, closedRoots)
   const judgement =
-    installed.judge === undefined ? undefined : installed.judge(document, tree, closedRoots)
+    installed.judge === undefined ? undefined : installed.judge(document, read, limits, closedRoots)
   // Loops, not spread: the page may have replaced the array iterator. Losses read: the install's,
-  // the late judgement's, then the tree's.
+  // the late judgement's, then each frame's.
   const losses: Loss[] = []
   appendAll(saved, losses, installed.losses)
   if (judgement !== undefined) appendAll(saved, losses, judgement.losses)
-  appendAll(saved, losses, tree.losses)
+  for (let at = 0; at < read.trees.length; at++) {
+    appendAll(saved, losses, (read.trees[at] as Tree).losses)
+  }
   const flags: ReportFlag[] = []
   appendAll(saved, flags, installed.flags)
   if (judgement !== undefined) appendAll(saved, flags, judgement.flags)
+  // A frame read through its parent has closed roots that only a host's lookup could have seen.
+  const tracksEveryRoot =
+    closedRoots?.isIntact() === true && (closedRoots.coversFrames || !read.readsFrames)
+  const top = read.trees[0] as Tree
   return {
-    url: tree.url,
-    records: recordsOf(saved, tree),
+    url: top.url,
+    records: recordsOf(saved, read.trees),
     losses,
     getters: judgement === undefined ? installed.getters : judgement.getters,
     flags,
-    shadowRoots: closedRoots?.isIntact() === true ? 'tracked' : 'open-only',
+    shadowRoots: tracksEveryRoot ? 'tracked' : 'open-only',
+    frameRequests: read.requests,
+    firstFreeFrame: read.nextFrame,
   }
 }
 

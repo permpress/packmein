@@ -1,4 +1,12 @@
-import { type CaptureOptions, PackmeinError, pack, type Report, type Sink } from '@packmein/core'
+import {
+  type CaptureFrame,
+  type CaptureOptions,
+  PackmeinError,
+  pack,
+  type Report,
+  type Sink,
+} from '@packmein/core'
+import { itemsWithHostFrames } from './frame-items.ts'
 import type { ClosedShadowRootOf, SnapshotHooks } from './hooks.ts'
 import { type Installed, install } from './install.ts'
 import { verifyBytes } from './verify.ts'
@@ -22,6 +30,7 @@ interface PageOptions {
   signal?: CaptureOptions['signal']
   /** Unchecked: `walk` refuses a value that is not a count, and `pack` the other limits. */
   nodes?: unknown
+  frameDepth?: unknown
 }
 
 /** Reads each option once: a page or a JSON string hands them over, and a getter that throws is a refusal. */
@@ -33,7 +42,9 @@ function readPageOptions(options: CaptureOptions): PageOptions {
     const { javascript, cookies, scroll, viewport, timeouts, allowPrivateNetwork, formText } =
       options
     const { signal, limits } = options
-    const nodes = typeof limits === 'object' && limits !== null ? limits.nodes : undefined
+    const hasLimits = typeof limits === 'object' && limits !== null
+    const nodes = hasLimits ? limits.nodes : undefined
+    const frameDepth = hasLimits ? limits.frameDepth : undefined
     return {
       javascript,
       cookies,
@@ -44,6 +55,7 @@ function readPageOptions(options: CaptureOptions): PageOptions {
       formText,
       signal,
       nodes,
+      frameDepth,
     }
   } catch (cause) {
     throw new PackmeinError('INVALID_INPUT', 'the options cannot be read', { cause })
@@ -115,8 +127,13 @@ export async function snapshotWith(
       `a page cannot honor these options: ${unsupported.join(', ')}`,
     )
   }
-  // `walk` checks that `nodes` is a count.
-  const limits = read.nodes === undefined ? {} : { limits: { nodes: read.nodes as number } }
+  // `walk` checks that `nodes` and `frameDepth` are counts.
+  const limits = {
+    limits: {
+      ...(read.nodes === undefined ? {} : { nodes: read.nodes as number }),
+      ...(read.frameDepth === undefined ? {} : { frameDepth: read.frameDepth as number }),
+    },
+  }
   const installed = installedOf()
   // An own data property only: a function that a page put on `Object.prototype` is not the host's hook.
   const closedShadowRoot =
@@ -127,11 +144,20 @@ export async function snapshotWith(
     typeof closedShadowRoot === 'function'
       ? { closedShadowRoot: closedShadowRoot as ClosedShadowRootOf }
       : {}
+  const captureFrame =
+    typeof hooks === 'object' && hooks !== null
+      ? installed.saved.ownValue(hooks, 'captureFrame')
+      : undefined
   const walked = walk(document, installed, { ...limits, ...hook })
   // A report with nothing to flag leaves `flags` out.
   const flags = walked.flags.length > 0 ? { flags: walked.flags } : {}
   const output = collectingSink()
-  const report = await pack(walked.records, {
+  // Every frame the walk found is in `walked.records` or asked of the hook after the copy, never both.
+  const items =
+    typeof captureFrame === 'function'
+      ? itemsWithHostFrames(installed.saved, walked, captureFrame as CaptureFrame, read.signal)
+      : walked.records
+  const report = await pack(items, {
     verify: verifyBytes,
     sink: output.sink,
     route: 'page',
@@ -153,6 +179,9 @@ export async function snapshotWith(
  * from `INSTALL_SCRIPT` instead.
  * `hooks.closedShadowRoot` supplies the closed shadow roots that a page cannot read, and then the report says
  * `shadowRoots: 'tracked'`.
+ * A frame whose document the page can read is part of the copy. For any other frame `hooks.captureFrame`
+ * supplies the records, and without it, or when it throws, the frame is written empty with
+ * `frame-unreadable`.
  * Rejects with `UNSUPPORTED_OPTION` for an option a page cannot honor, `ABORTED` for an aborted
  * signal, and `INVALID_INPUT` for a document that is not HTML or breaks a limit.
  */

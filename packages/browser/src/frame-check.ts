@@ -1,7 +1,7 @@
 import type { ClosedRoots } from './closed-roots.ts'
 import type { SavedGetters } from './getters.ts'
 import { readGetters } from './getters.ts'
-import { readTree, type Tree } from './walk.ts'
+import { type CaptureRead, readCapture, type Tree, type WalkLimits } from './walk.ts'
 
 /**
  * `unavailable` means that the frame could not be made or read, so nothing was compared. The frame
@@ -24,7 +24,12 @@ function sameAttributes(a: Tree['ops'][number], b: Tree['ops'][number]): boolean
 
 /** Whether two reads found the same tree, compared one operation at a time. */
 function sameTree(a: Tree, b: Tree): boolean {
-  if (a.url !== b.url || a.compatMode !== b.compatMode || a.ops.length !== b.ops.length)
+  if (
+    a.frame !== b.frame ||
+    a.url !== b.url ||
+    a.compatMode !== b.compatMode ||
+    a.ops.length !== b.ops.length
+  )
     return false
   if (a.losses.length !== b.losses.length) return false
   for (let at = 0; at < a.losses.length; at++) {
@@ -43,8 +48,23 @@ function sameTree(a: Tree, b: Tree): boolean {
     if (left.op === 'text' && right.op === 'text' && left.text !== right.text) return false
     if (left.op === 'element' && right.op === 'element') {
       if (left.namespace !== right.namespace || left.name !== right.name) return false
+      if (left.childFrame !== right.childFrame) return false
       if (!sameAttributes(left, right)) return false
     }
+  }
+  return true
+}
+
+/** Whether two reads found the same frames, each tree compared op by op, and asked for the same hosts' frames. */
+function sameCapture(a: CaptureRead, b: CaptureRead): boolean {
+  if (a.trees.length !== b.trees.length || a.requests.length !== b.requests.length) return false
+  for (let at = 0; at < a.trees.length; at++) {
+    if (!sameTree(a.trees[at] as Tree, b.trees[at] as Tree)) return false
+  }
+  for (let at = 0; at < a.requests.length; at++) {
+    const left = a.requests[at]
+    const right = b.requests[at]
+    if (left?.frame !== right?.frame || left?.url !== right?.url) return false
   }
   return true
 }
@@ -59,8 +79,8 @@ function sameTree(a: Tree, b: Tree): boolean {
 export function compareWithFrame(
   document: Document,
   saved: SavedGetters,
-  pageRead: Tree,
-  nodeLimit: number,
+  pageRead: CaptureRead,
+  limits: WalkLimits,
   closedRoots: ClosedRoots | undefined,
 ): FrameVerdict {
   const { call, createElement, appendChild, remove, contentWindow } = saved
@@ -84,7 +104,7 @@ export function compareWithFrame(
     // what stands in the frame. A fresh `about:blank` frame has no legitimate replacement or gap.
     if (framed.suspects.length > 0 || framed.missing.length > 0) return 'differs'
     try {
-      return sameTree(pageRead, readTree(document, framed.saved, nodeLimit, closedRoots))
+      return sameCapture(pageRead, readCapture(document, framed.saved, limits, closedRoots))
         ? 'same'
         : 'differs'
     } catch {
