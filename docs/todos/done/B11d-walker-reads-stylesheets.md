@@ -5,14 +5,14 @@
 | Field | Value |
 |---|---|
 | ID | `B11d` |
-| Status | `ongoing` |
+| Status | `done` |
 | Plan | [packmein v1](../../plans/packmein-v1.md), sections 5.1, 5.7 and 9.2 (row 11 onward, the styles todo); decisions D22, D24 and D28 |
 | Depends on | B10, B11b, B11e, B12b, B13, B14, E11 |
 | ADRs | None |
 | Branch | `feat/b11d-walker-reads-stylesheets` |
 | PR title | `feat(browser): read stylesheets and inline styles from a page into records` |
 | Size | L planned (about 400 lines of source, 600 of tests); expect more. Split off the `@import` inlining into B11f if the diff passes 900 lines |
-| PR | — |
+| PR | [#117](https://github.com/permpress/packmein/pull/117), [#118](https://github.com/permpress/packmein/pull/118) |
 
 ## Goal
 
@@ -68,11 +68,11 @@ Over 50 pages in Chrome 158, Firefox 159 and WebKit 27.2, the `cssText` of each 
 ## Steps
 
 - [x] The owner accepted the E11 recommendation on 2026-12-05 (D37): CSSOM text, the base rule and the additions above. Nothing to check; build it.
-- [ ] Add `base` to `StylesheetRecord`; update tests of core.
-- [ ] Write `walk-styles.ts` and the getters; add the call sites.
-- [ ] Write `resolveStylesheets` and connect it to the hook of B12b.
-- [ ] Make the `stylesheet` fixture pass; then add `css-sources`.
-- [ ] Repeat the E10 attack matrix for the new getters (replaced `cssRules`, `cssText`, `styleSheets`).
+- [x] Add `base` to `StylesheetRecord`; update tests of core.
+- [x] Write `walk-styles.ts` and the getters; add the call sites.
+- [x] Write `resolveStylesheets` and connect it to the hook of B12b.
+- [x] Make the `stylesheet` fixture pass; then add `css-sources`.
+- [x] Repeat the E10 attack matrix for the new getters (replaced `cssRules`, `cssText`, `styleSheets`).
 
 ## Edge cases (must be covered)
 
@@ -117,12 +117,75 @@ Plan sections 5.7 and 9.2 (D24's replacement is complete), `docs/agents/layout.m
 - **Cross-origin sheets in a page** are lost. The owner may prefer that the page route refuse the call; our reading is partial output with a loss.
 - **Order with `link` sheets loaded late** is the browser's `styleSheets` order, which is cascade order.
 
+## Implementation Record (2026-12-07)
+
+### What was built
+
+The walker now reads stylesheets on both routes, and a second step turns their `url()` references into handles.
+
+- **Records.** `walk-styles.ts` reads the `sheet` of each `style` and `link` element (HTML and SVG), and the adopted sheets of the document and of each shadow root, through saved getters. One sheet is one `StylesheetRecord`: the `cssText` of its rules, its `owner`, its `scope`, its `media` and a new optional `base`. Imports become their own records before the importer's, wrapped in the import's `supports()` and `layer()` and in the `@media` of every importer above. A disabled sheet and an alternate `link` are skipped. A sheet whose rules throw (cross-origin without CORS) is a `resource-unreadable` loss. One sheet over `textLength` throws `INVALID_INPUT` naming the limit; inside a frame it loses that frame.
+- **Handles.** `resolveStylesheets` (`stylesheet-items.ts`) runs after the copy: `snapshot` calls it on the page route and the driver on the Chrome route. It runs `rewriteCss` with the record's `base` and names each `http`, `https` and `data` address as a handle. It adds a resource request beside the images. It turns a relative `url()` in a `style` attribute into a `{ css }` value. Removed imports and neutralized references are reported (`style-dropped`, `reference-dropped`). A sheet that grows past the limit once escaped is emptied alone with `style-dropped` (the D164 behaviour, for this path).
+- **Core.** `StylesheetRecord.base` and `FrameRecord.base` are optional strings, copied and bounded like a `url`.
+- **Harness.** The styles measure passes both the debugger's text and the saved file's text through a constructed sheet before it reads declarations (E11's normalizing step). Without this step the live `rgb(31 78 160)` never equals the CSSOM's `rgb(31, 78, 160)`.
+- **Getters.** 19 optional getters in `STYLE_SOURCES`; a page that lacks one gets no stylesheets and one `style-dropped` loss. The late comparison compares sheets and the frame base.
+
+### Results (scorecard of 2026-12-07, the owner's script, one fixture at a time)
+
+Before this change no stylesheet reached the file (D24), so the styles score of these four fixtures was 0 on both routes; I took that from the brief and did not measure it again. The scores below come from the run before the last review fixes, so they do not cover the final code:
+
+| fixture | route | styles | text | boxes | pixels | verdict |
+|---|---|---|---|---|---|---|
+| stylesheet | page | 1 | 1/1/1 | 1 | 1 | pass |
+| stylesheet | chrome | 1 | 1/1/1 | 1 | 1 | pass |
+| shadow | page | 1 | 1/1/1 | 1 | 1 | pass |
+| shadow | chrome | 1 | 1/1/1 | 1 | 1 | pass |
+| font | page | 1 | 1/1/1 | 1 | 1 | pass |
+| font | chrome | 1 | 1/1/1 | 1 | 1 | pass |
+| lazy | page | 1 | 1/1/1 | 1 | 1 | fails only on the manifest losses, which are now listed |
+| lazy | chrome | 1 | 1/0.63/1 | 1 | 1 | fails on text and size, a gap in the harness that this change does not touch |
+
+### Deviations and decisions
+
+- **`base` is optional.** The todo proposes `base: string`. A required field would break every existing record builder; a record without `base` keeps today's behaviour (the serializer neutralizes its references).
+- **`FrameRecord.base` is new.** A `style` attribute has no sheet, so its relative `url()` needs the document's base address; the todo did not name this. It is set only when `baseURI` differs from the frame's `url`.
+- **`element.sheet`, not `document.styleSheets`.** The walker reads the sheet of each `style` and `link` as it meets the element, which gives each record its owner without a map from node to id (a page can replace `Map`). The order is tree order, the order of the cascade.
+- **Imports inherit conditions by wrapping.** The todo gives an import its own `media`. A nested import also needs its importer's media, so those become `@media` wrappers around its text.
+- **Cross-origin sheets.** Chrome throws the same error for a CORS `link` whose request failed, and the synchronous copy cannot tell the two apart. Both are reported `resource-unreadable`. E11's open question about refetching in the asynchronous phase is not built.
+- **Fonts.** Every `@font-face` address is fetched. B12d adds the `fonts` option and the used-font filter.
+- **Fixture manifests.** `stylesheet`, `state` and `lazy` list `element-dropped-by-policy` in their `page` and `chrome` routes, and `lazy` lists `resource-unreadable` for the page route (its images are cross-origin).
+
+### Reviews
+
+Two Opus rounds ran on the code of the first pull request. The first round found seven problems: setters on `Object.prototype` that could catch `owner` and `media`, `Array.prototype.every` in the late comparison, and no budget for the total sheet text. It also found no bound on media and address lengths, quadratic handle numbering, an unloaded image request reused for a CSS address, and a wrong loss detail for `style` attributes. The second round confirmed those fixes and found inherited keys read on the place, tree and rebuilt records, import wrappers that were not counted, and a budget that was per document. All were fixed in #117. A fresh readability review followed in its own commit. A separate writing review covered the README and the pull request body.
+
+### Open items
+
+- A `link` that failed to load in Chrome is reported `resource-unreadable`, though the todo said it must not be; the synchronous copy cannot tell the two apart.
+- A redirected sheet resolves its relative `url()` against the address first asked for, not the final one.
+- The handles of two Chrome frames are numbered separately, so two different `data:` addresses shown alike can get one handle.
+- `shownAddress` uses `indexOf` and `slice`, which a page can replace, on the image path and the CSS path.
+- The frame `base` is not bounded in the walker: a very long `<base href>` fails the pack where it should lose the frame.
+- A sheet over `textLength` (1 MiB) of CSSOM text refuses the capture on the top frame, as this todo says; D164 argues for dropping it alone.
+- A `<base href>` added after a `style` attribute was read does not change its address.
+- The page route fetches every CSS address, as it has no table of what loaded; only the Chrome route leaves out an address the page never asked for. B12d owns the fonts option.
+- No changeset (D23).
+
+### Added after the owner's answers
+
+- A layer order statement (`@layer a, b;`) before an import is its own record ahead of the imported records.
+- On the Chrome route, a `url()` that no image named and the page never loaded is left out and noted as `style-dropped`, "url() of an address that the page never loaded". It is informational, so a page with hover sprites or spare font formats stays `complete`.
+- `hooks.ts` says a `captureFrame` hook that answers with walker records must pass them through `resolveStylesheets`.
+
+### Checks
+
+Locally I ran `pnpm run check-code`, the whole core and browser suites, and the Chrome files `snapshot-style`, `snapshot-shadow`, `snapshot-walk`, `cdp-capture-resources` and `cdp-capture-frames`, one at a time. The CI of #117 passed after one rerun of the Firefox and WebKit install timeout.
+
 ## Definition of done
 
-- [ ] Claimed: first commit moved this file `ready/` -> `ongoing/`
-- [ ] Follows the applicable guidelines
-- [ ] Both `/code-review` rounds run per `AGENTS.md`; findings and fixes in commit messages
-- [ ] `/write-readable-code` run if code changed; findings fixed or explained, listed in commit messages
-- [ ] Prose drafted with `/writing` and reviewed with `/writing-review`
-- [ ] `make check` and `make test` green
-- [ ] Moved `ongoing/` -> `done/` in the last work commit; plan updated; Implementation Record added
+- [x] Claimed: first commit moved this file `ready/` -> `ongoing/`
+- [x] Follows the applicable guidelines
+- [x] Both `/code-review` rounds run per `AGENTS.md`; findings and fixes in commit messages
+- [x] `/write-readable-code` run if code changed; findings fixed or explained, listed in commit messages
+- [x] Prose drafted with `/writing` and reviewed with `/writing-review`
+- [x] `make check` and `make test` green
+- [x] Moved `ongoing/` -> `done/` in the last work commit; plan updated; Implementation Record added

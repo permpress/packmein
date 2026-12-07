@@ -1,0 +1,56 @@
+{
+  "entry": "page.html",
+  "routes": {
+    "page": {
+      "text": [
+        "CSS sources",
+        "A line styled by a rule added from a script.",
+        "A box styled through an import.",
+        "Visible on screen, hidden only in print.",
+        "A line styled by an adopted sheet.",
+        "Text in a shadow root."
+      ],
+      "resources": [
+        "{{ORIGIN_A}}/image/stripes.png",
+        "{{ORIGIN_A}}/image/quarters.png",
+        "{{ORIGIN_A}}/lazy/tile-0.png",
+        "{{ORIGIN_A}}/lazy/tile-1.png"
+      ],
+      "losses": ["element-dropped-by-policy"]
+    },
+    "chrome": {
+      "text": [
+        "CSS sources",
+        "A line styled by a rule added from a script.",
+        "A box styled through an import.",
+        "Visible on screen, hidden only in print.",
+        "A line styled by an adopted sheet.",
+        "Text in a shadow root."
+      ],
+      "resources": [
+        "{{ORIGIN_A}}/image/stripes.png",
+        "{{ORIGIN_A}}/image/quarters.png",
+        "{{ORIGIN_A}}/lazy/tile-0.png",
+        "{{ORIGIN_A}}/lazy/tile-1.png"
+      ],
+      "losses": ["element-dropped-by-policy"]
+    },
+    "static": {
+      "text": [
+        "CSS sources",
+        "A line styled by a rule added from a script.",
+        "A box styled through an import.",
+        "Visible on screen, hidden only in print.",
+        "A line styled by an adopted sheet.",
+        "Text in a shadow root."
+      ],
+      "resources": [
+        "{{ORIGIN_A}}/image/stripes.png",
+        "{{ORIGIN_A}}/image/quarters.png",
+        "{{ORIGIN_A}}/lazy/tile-0.png",
+        "{{ORIGIN_A}}/lazy/tile-1.png"
+      ],
+      "losses": []
+    }
+  }
+}

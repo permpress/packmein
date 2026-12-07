@@ -263,3 +263,35 @@ test('data addresses shown alike get numbered handles, each once', () => {
   assert.match(names[1] as string, / \(2\)$/)
   assert.match(names[2] as string, / \(3\)$/)
 })
+
+test('an address that no image named and the page never loaded is left out as style-dropped', () => {
+  const rules = 'a{background:url(seen.png)} b{background:url(hover.png)}'
+  const result = resolveStylesheets(tools, [sheet(rules, 'https://x.test/')], [], (address) =>
+    address.endsWith('seen.png'),
+  )
+  assert.deepEqual(
+    result.resourceRequests.map((request) => request.url),
+    ['https://x.test/seen.png'],
+  )
+  assert.deepEqual(result.losses, [
+    { code: 'style-dropped', detail: 'url() of an address that the page never loaded' },
+  ])
+})
+
+test('an address that an image named is kept whatever the page loaded', () => {
+  const known: PageResourceRequest = {
+    handle: 'https://x.test/a.png',
+    url: 'https://x.test/a.png',
+    frame: 0,
+    kind: 'image',
+    loaded: true,
+  }
+  const result = resolveStylesheets(
+    tools,
+    [sheet('a{background:url(a.png)}', 'https://x.test/')],
+    [known],
+    () => false,
+  )
+  assert.equal(handles(first(result).segments).length, 1)
+  assert.deepEqual(result.losses, [])
+})

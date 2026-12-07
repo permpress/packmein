@@ -1,0 +1,5 @@
+@import url("nested/imported.css") screen and (min-width: 1px);
+
+h1 {
+  color: rgb(31 78 160);
+}

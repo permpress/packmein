@@ -113,6 +113,7 @@ test('both origins serve every declared page and resource of every fixture', () 
     assert.deepEqual(
       fixtures.map((fixture) => fixture.name),
       [
+        'css-sources',
         'font',
         'frames',
         'frames-same-origin',

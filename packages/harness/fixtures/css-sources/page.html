@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>CSS sources</title>
+    <link rel="stylesheet" href="css/page.css">
+    <link rel="alternate stylesheet" title="Unused" href="css/alternate.css">
+    <style>
+      .badge { background: url(../image/quarters.png) no-repeat; width: 40px; height: 40px; }
+      .printed { color: rgb(200 0 0); }
+    </style>
+    <style media="print">
+      .screen-only { display: none; }
+    </style>
+  </head>
+  <body>
+    <h1>CSS sources</h1>
+    <div class="badge"></div>
+    <p class="added">A line styled by a rule added from a script.</p>
+    <div class="imported">A box styled through an import.</div>
+    <p class="screen-only">Visible on screen, hidden only in print.</p>
+    <p class="adopted">A line styled by an adopted sheet.</p>
+    <div id="host"></div>
+    <div class="styled-inline" style="background: url(../lazy/tile-1.png) no-repeat; width: 60px; height: 20px"></div>
+    <script>
+      const extra = document.createElement('style')
+      document.head.append(extra)
+      extra.sheet.insertRule('.added { color: rgb(0 120 60); font-weight: bold }')
+
+      const adopted = new CSSStyleSheet()
+      adopted.replaceSync('.adopted { border: 3px solid rgb(160 30 30); padding: 6px; width: 260px }')
+      document.adoptedStyleSheets = [adopted]
+
+      const root = document.getElementById('host').attachShadow({ mode: 'open' })
+      root.innerHTML = '<p class="inner">Text in a shadow root.</p>'
+      const inner = new CSSStyleSheet()
+      inner.replaceSync('.inner { color: rgb(90 40 160); padding-left: 46px; background: url(../lazy/tile-0.png) no-repeat }')
+      root.adoptedStyleSheets = [inner]
+    </script>
+  </body>
+</html>
