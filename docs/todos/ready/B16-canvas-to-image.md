@@ -27,7 +27,7 @@ Make the whole `state` fixture pass through the bundle. The walker turns each ca
 - Plan section 5.1: the host supplies a hook that turns an element into an image; "images taken after [the copy] are flagged and checked for change". [B10](B10-page-walker-and-bundle.md) types `ElementToImage` (async).
 - [B7](../done/B7-state-and-cost-measures.md): the state measure hashes the pixels in a canvas's box; "a saver that replaces a canvas with an `img` of the same pixels loses the line". The `state` fixture's hand-written file keeps the `canvas` and draws its content as a background of data.
 - [B8](../done/B8-record-and-report-types.md): `ElementState` `{ type: 'canvas'; image: ResourceHandle }`. [B9a](../done/B9a-serializer-documents.md): state records are not written, and [B15b](B15b-write-form-state.md) keeps `state-dropped` for a canvas record until this todo.
-- [B11e](B11e-inline-style-attributes.md): the `{ css }` attribute form this todo uses for a generated style. [B12b](../done/B12b-page-fetch-and-images.md): resources and the packer's type and hash ([B12a](../done/B12a-media-type-and-hash-in-packer.md)).
+- [B11e](../done/B11e-inline-style-attributes.md): the `{ css }` attribute form this todo uses for a generated style. [B12b](../done/B12b-page-fetch-and-images.md): resources and the packer's type and hash ([B12a](../done/B12a-media-type-and-hash-in-packer.md)).
 - [E12](../done/E12-canvas-and-video-frames-in-a-page.md): what a page can read.
 - `fixtures/state`: a 2D canvas drawn by script, a shadow checkbox ([B13](../done/B13-shadow-trees.md)), forms ([B15c](B15c-walk-form-state.md)).
 

@@ -32,7 +32,7 @@ Replace the drop of D24 for `style` elements and stylesheet records. `serializeF
 
 **In scope:** records of kind `stylesheet` in the document, in a shadow root and in a frame; `media` on the written element; CSS resource slots (image and font types); the loss rules for what stays dropped; the B9e style rows; the end-to-end test from hand-built records.
 
-**Out of scope:** `style` attributes ([B11e](../ready/B11e-inline-style-attributes.md)); reading sheets from a page ([B11d](../ready/B11d-walker-reads-stylesheets.md)); the `fonts` option and the move of `@font-face` out of shadow trees ([B12d](../ready/B12d-fonts.md)); fetching bytes ([B12b](../done/B12b-page-fetch-and-images.md)).
+**Out of scope:** `style` attributes ([B11e](../done/B11e-inline-style-attributes.md)); reading sheets from a page ([B11d](../ready/B11d-walker-reads-stylesheets.md)); the `fonts` option and the move of `@font-face` out of shadow trees ([B12d](../ready/B12d-fonts.md)); fetching bytes ([B12b](../done/B12b-page-fetch-and-images.md)).
 
 ## Target files
 
@@ -46,7 +46,7 @@ Replace the drop of D24 for `style` elements and stylesheet records. `serializeF
 | `packages/core/src/losses.ts` | document which cases still note `style-dropped` |
 | `packages/core/src/repair.ts` | the repair loop sees `style` elements as ordinary elements; add the loss detail named below |
 | `packages/core/test/serialize-style.test.ts`, `pack-style.test.ts` | (new) |
-| `packages/harness/test/hostile-cases-style.ts`, `hostile-cases*.ts` | the style rows with a `style` element or a sheet (all but the attribute row, which [B11e](../ready/B11e-inline-style-attributes.md) owns) and `shadow-root-with-a-stylesheet` change from `serializer`/absent to neutralized, with the layer that stops each |
+| `packages/harness/test/hostile-cases-style.ts`, `hostile-cases*.ts` | the style rows with a `style` element or a sheet (all but the attribute row, which [B11e](../done/B11e-inline-style-attributes.md) owns) and `shadow-root-with-a-stylesheet` change from `serializer`/absent to neutralized, with the layer that stops each |
 | `packages/harness/test/style-browser.test.ts` | (new) hand-built records of the `stylesheet` and `font` fixtures, packed, opened, scored |
 | `docs/agents/layout.md`, `packages/core/README.md` | say what the serializer now writes |
 
@@ -151,7 +151,7 @@ Plan sections 5.7 and 9.2, the paragraph that says "from B9 to B10 CSS is droppe
 
 - When escapes grow a sheet past 1 MiB (each `<` becomes four to eight characters), the whole pack is refused with `INVALID_INPUT`, as B11a's rewriter does. Question for the owner: drop the one sheet instead? That needs B11a's output limit to change.
 - `css.ts` and `css-output.ts` each define the neutral value; keep one.
-- [B11d](../ready/B11d-walker-reads-stylesheets.md) writes the records, [B11e](../ready/B11e-inline-style-attributes.md) handles `style` attributes and [B12d](../ready/B12d-fonts.md) supplies fonts.
+- [B11d](../ready/B11d-walker-reads-stylesheets.md) writes the records, [B11e](../done/B11e-inline-style-attributes.md) handles `style` attributes and [B12d](../ready/B12d-fonts.md) supplies fonts.
 - No changeset (D23): the owner decides when core's surface ships.
 - `make ci`: see the pull request.
 - Answered 2026-12-07 (D164): drop the one sheet. [B11g](../ready/B11g-oversized-sheet-is-dropped-alone.md) builds it. Questions 3, 5 and 6 are accepted as built (D171).

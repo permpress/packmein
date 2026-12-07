@@ -5,7 +5,12 @@ export type NodeId = number
 /** Chosen by the route; unique in one capture. */
 export type ResourceHandle = string
 
-export type AttributeValue = string | { resource: ResourceHandle }
+/**
+ * Text, a handle that stands for a resource's bytes, or, for a `style` attribute only, CSS with
+ * handles inside it: an inline `background:url(x)` has its reference in the middle of a longer
+ * string, which the first two forms cannot carry.
+ */
+export type AttributeValue = string | { resource: ResourceHandle } | { css: CssSegment[] }
 
 export interface Attribute {
   name: string

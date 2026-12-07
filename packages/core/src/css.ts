@@ -1,5 +1,5 @@
 import { tokenTypes as T } from 'css-tree/tokenizer'
-import { type Mark, type NeutralizedPart, Output } from './css-output.ts'
+import { CssTooLongError, type Mark, type NeutralizedPart, Output } from './css-output.ts'
 import {
   decodeEscapes,
   endsInsideName,
@@ -44,6 +44,12 @@ export interface CssRewriteOptions {
    * font `src` entry silently, or `undefined` to neutralize the reference.
    */
   handleFor?: (reference: CssReference) => ResourceHandle | 'omit' | undefined
+  /**
+   * The text is a list of declarations with no rule around it, as a `style` attribute holds. A
+   * property name that starts the text or follows a `;` is read as a declaration, so a legacy
+   * loader there is removed as it is inside a rule.
+   */
+  isDeclarationList?: boolean
 }
 
 /** The eight-byte PNG signature. It loads nothing, keeps a declaration valid and names an allowed type. */
@@ -329,8 +335,9 @@ class Rewriter {
   private startDeclaration(index: number): number | undefined {
     const { tokens } = this
     const top = this.stack.at(-1)
+    const isInDeclarationList = top === undefined && this.options.isDeclarationList === true
     const isProperty =
-      isRuleBlock(top) &&
+      (isRuleBlock(top) || isInDeclarationList) &&
       tokens.type(index) === T.Ident &&
       tokens.type(tokens.nextSignificant(index + 1)) === T.Colon
     if (!isProperty) {
@@ -510,13 +517,15 @@ function rewriteText(
 
 function checkTextLength(length: number): void {
   if (length > RECORD_LIMITS.textLength) {
-    refuse(`a stylesheet holds ${length} code units, over ${RECORD_LIMITS.textLength}`)
+    throw new CssTooLongError(
+      `a stylesheet holds ${length} code units, over ${RECORD_LIMITS.textLength}`,
+    )
   }
 }
 
 function checkOptions(options: unknown): CssRewriteOptions {
   if (typeof options !== 'object' || options === null) refuse('the CSS options are not an object')
-  const { baseUrl, handleFor } = options as Record<string, unknown>
+  const { baseUrl, handleFor, isDeclarationList } = options as Record<string, unknown>
   const checked: CssRewriteOptions = {}
   if (baseUrl !== undefined) {
     if (typeof baseUrl !== 'string' || resolveAddress(baseUrl, baseUrl) === undefined) {
@@ -528,6 +537,7 @@ function checkOptions(options: unknown): CssRewriteOptions {
     if (typeof handleFor !== 'function') refuse('handleFor is not a function')
     checked.handleFor = handleFor as NonNullable<CssRewriteOptions['handleFor']>
   }
+  if (isDeclarationList === true) checked.isDeclarationList = true
   return checked
 }
 
@@ -548,7 +558,10 @@ export function rewriteCss(css: string, options: CssRewriteOptions = {}): CssRew
  * of its context, so that no run of text is rewritten as if it stood alone. Text that holds a
  * reference is neutralized, since no route is asked here.
  */
-export function rewriteSegments(segments: readonly CssSegment[]): CssRewrite {
+export function rewriteSegments(
+  segments: readonly CssSegment[],
+  options: Pick<CssRewriteOptions, 'isDeclarationList'> = {},
+): CssRewrite {
   if (!Array.isArray(segments)) refuse('the stylesheet segments are not a list')
   const count = segments.length
   if (count > RECORD_LIMITS.nodes) {
@@ -574,5 +587,9 @@ export function rewriteSegments(segments: readonly CssSegment[]): CssRewrite {
     handles.set(text.length, { resource, context: context as CssContext })
     text += HANDLE_MARK
   }
-  return rewriteText(text, handles, {})
+  return rewriteText(
+    text,
+    handles,
+    options.isDeclarationList === true ? { isDeclarationList: true } : {},
+  )
 }

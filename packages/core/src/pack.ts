@@ -4,7 +4,13 @@ import { PackmeinError } from './errors.ts'
 import { DEFAULT_FRAME_DEPTH } from './limits.ts'
 import { createLossLog, dropsContent, type LossLog } from './losses.ts'
 import type { AbortSignalLike, CaptureOptions } from './options.ts'
-import type { CaptureItem, ResourceHandle, ResourceRecord, StylesheetRecord } from './records.ts'
+import type {
+  CaptureItem,
+  CssSegment,
+  ResourceHandle,
+  ResourceRecord,
+  StylesheetRecord,
+} from './records.ts'
 import { repairLosses, settleNesting } from './repair.ts'
 import type {
   GettersSource,
@@ -71,11 +77,15 @@ function signalOf(options: CaptureOptions | undefined): AbortSignalLike | undefi
   }
 }
 
-function* stylesheetStrings({ segments, media }: StylesheetRecord): Iterable<string> {
-  if (media !== undefined) yield media
+function* segmentStrings(segments: readonly CssSegment[]): Iterable<string> {
   for (const segment of segments) {
     if (typeof segment === 'string') yield segment
   }
+}
+
+function* stylesheetStrings({ segments, media }: StylesheetRecord): Iterable<string> {
+  if (media !== undefined) yield media
+  yield* segmentStrings(segments)
 }
 
 /** Every string that can reach the skeleton, for the token prefix to avoid. */
@@ -89,7 +99,9 @@ function* capturedStrings(capture: Capture): Iterable<string> {
       yield op.name
       for (const attribute of op.attributes) {
         yield attribute.name
-        if (typeof attribute.value === 'string') yield attribute.value
+        const { value } = attribute
+        if (typeof value === 'string') yield value
+        else if ('css' in value) yield* segmentStrings(value.css)
       }
     }
   }

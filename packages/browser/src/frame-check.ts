@@ -1,4 +1,4 @@
-import type { AttributeValue } from '@packmein/core'
+import type { AttributeValue, CssSegment } from '@packmein/core'
 import type { ClosedRoots } from './closed-roots.ts'
 import type { SavedGetters } from './getters.ts'
 import { readGetters } from './getters.ts'
@@ -10,10 +10,24 @@ import { type CaptureRead, readCapture, type Tree, type WalkLimits } from './wal
  */
 export type FrameVerdict = 'same' | 'differs' | 'unavailable'
 
-/** Two values are the same text, or handles of the same resource. */
+/** Two values are the same text, handles of the same resource, or the same CSS. */
 function sameValue(a: AttributeValue, b: AttributeValue): boolean {
   if (typeof a === 'string' || typeof b === 'string') return a === b
+  if ('css' in a || 'css' in b) return 'css' in a && 'css' in b && sameSegments(a.css, b.css)
   return a.resource === b.resource
+}
+
+function sameSegments(a: readonly CssSegment[], b: readonly CssSegment[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every((left, at) => {
+      const right = b[at]
+      if (typeof left === 'string' || typeof right === 'string') return left === right
+      return (
+        right !== undefined && left.resource === right.resource && left.context === right.context
+      )
+    })
+  )
 }
 
 function sameAttributes(a: Tree['ops'][number], b: Tree['ops'][number]): boolean {

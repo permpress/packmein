@@ -16,9 +16,8 @@ const ACTIVE_ELEMENTS = new Set([
   'frameset',
   'noscript',
 ])
-/** Attributes that the serializer never writes: each names a destination, a style or a script. */
+/** Attributes that the serializer never writes: each names a destination or a script. */
 const UNWRITTEN_ATTRIBUTES = new Set([
-  'style',
   'action',
   'formaction',
   'ping',
@@ -50,10 +49,20 @@ const isElement = (node: TreeNode): node is TreeElement =>
 /** What a browser strips from an address before it reads the scheme. */
 const cleaned = (value: string) => value.replace(/[\t\n\r]/g, '').replace(/^[\0- ]+/, '')
 
+/** A `url(` whose payload is not an image or a font as a data address: a loader of something else. */
+const LOADING_URL = /url\(\s*(?!["']?data:(?:image|font)\/[a-z0-9.+-]+;base64,)/i
+/** What a written `style` attribute must not hold: markup, an at-rule, a script hook, a loading function. */
+const ACTIVE_STYLE = /<|@|expression\s*\(|behavior|binding|image-set\s*\(|image\s*\(|src\s*\(/i
+
+/** A style may hold declarations and the one data address the packer writes, and nothing that loads or runs. */
+const styleFault = (value: string): string | undefined =>
+  ACTIVE_STYLE.test(value) || LOADING_URL.test(value) ? `style="${value}"` : undefined
+
 function attributeFault(name: string, value: string): string | undefined {
   const lower = name.toLowerCase()
   const address = cleaned(value)
   if (lower.startsWith('on')) return `event handler ${name}`
+  if (lower === 'style') return styleFault(value)
   if (UNWRITTEN_ATTRIBUTES.has(lower)) return `attribute ${name}`
   if (DATA_ONLY_ATTRIBUTES.has(lower) && !BINARY_DATA.test(address)) return `${name}="${value}"`
   const isLink = lower === 'href' || lower.endsWith(':href')

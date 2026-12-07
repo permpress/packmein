@@ -13,7 +13,6 @@ Todos that can be claimed once everything in their `Depends on` is in `done/`. C
 | [B13b](B13b-closed-root-fallback-order-and-this.md) | The closed-root fallback order tested on Node, the hook called with `this` undefined (D168) |
 | [C5d](C5d-frame-capture-follow-ups.md) | A failed target tree is an error, cheaper owner lookup, four Chrome tests that ran on fakes (D167, D172) |
 | [R5](R5-split-hostile-topics-2-and-refresh-slow-tests.md) | Split `hostile-topics-2.test.ts` and re-measure `SLOW_TESTS` |
-| [B11e](B11e-inline-style-attributes.md) | Inline `style` attributes |
 | [B11d](B11d-walker-reads-stylesheets.md) | Walker reads stylesheets |
 | [B11f](B11f-keep-fragment-url-references.md) | Keep a CSS `url(#id)` that loads nothing |
 | [B11g](B11g-oversized-sheet-is-dropped-alone.md) | A stylesheet that grows past the limit after escaping is dropped alone with `style-dropped` (D164) |

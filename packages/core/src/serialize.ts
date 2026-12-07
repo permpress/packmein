@@ -1,5 +1,6 @@
 import { cleanReference, type TokenNames } from './address.ts'
-import { NEUTRAL_URL, rewriteSegments } from './css.ts'
+import { NEUTRAL_URL } from './css.ts'
+import { rewrittenCss, SHEET_SITE, styleAttributeText } from './css-text.ts'
 import { PackmeinError } from './errors.ts'
 import { copyItem } from './items.ts'
 import { MAX_FRAME_DEPTH, MAX_SKELETON_LENGTH, RECORD_LIMITS } from './limits.ts'
@@ -7,7 +8,6 @@ import { createLossLog, type LossCode, type LossLog } from './losses.ts'
 import type {
   Attribute,
   CssResourceSegment,
-  CssSegment,
   ElementOp,
   FrameId,
   FrameRecord,
@@ -42,13 +42,7 @@ import {
   SCRIPTING_ELEMENTS,
   TEXT_ONLY_ELEMENTS,
 } from './rules.ts'
-import {
-  cleanCss,
-  DOCUMENT_SCOPE,
-  FrameSheets,
-  HANDLE_WRITTEN_LENGTH,
-  isKeptMedia,
-} from './sheets.ts'
+import { DOCUMENT_SCOPE, FrameSheets, isKeptMedia } from './sheets.ts'
 import {
   buildSource,
   invalidInput,
@@ -357,10 +351,11 @@ function keptAttributeValue(
     return undefined
   }
   if (name === 'style') {
-    writer.log.note('style-dropped', 'style attribute')
-    return undefined
+    return styleAttributeText(writer.log, value, (segment) => sheetUrl(writer, segment))
   }
   if (typeof value !== 'string') {
+    // The copy of an operation refuses CSS on any other name, so this guards the type alone.
+    if ('css' in value) throw new PackmeinError('INVALID_INPUT', `attribute "${name}" holds CSS`)
     // A handle holds no text to scan, so the name alone decides. Checked before the address is
     // claimed, so a dropped handle takes no token.
     if (isPresentationAttribute(name)) {
@@ -506,48 +501,16 @@ function sheetUrl(writer: Writer, { resource, context }: CssResourceSegment): st
   return address === undefined ? NEUTRAL_URL : `url("${address}")`
 }
 
-/**
- * The text of a sheet after the rewriter has neutralized what the file may not load, noting each
- * loss. Text is cleaned before it is read, so that the rewriter reads exactly what is written: a
- * control character is a delimiter in CSS, and the replacement that follows it is part of a name.
- */
 function sheetText(writer: Writer, sheet: StylesheetRecord): string {
-  let hadControlCharacter = false
-  const cleaned = sheet.segments.map((segment) => {
-    if (typeof segment !== 'string') return segment
-    const clean = cleanCss(segment)
-    hadControlCharacter ||= clean.hadControlCharacter
-    return clean.text
-  })
-  if (hadControlCharacter) writer.log.note('control-character-replaced', 'style element')
-  const rewritten = rewriteSegments(cleaned)
-  for (const part of rewritten.neutralized) {
-    if (part.what === 'reference') writer.log.note('reference-dropped', 'stylesheet url()')
-    else writer.log.note('style-dropped', part.name)
-  }
-  if (isTooLongOnceWritten(rewritten.segments)) {
-    // Escapes and neutral values make text longer, so a sheet within the limit can pass it here.
-    writer.log.note('style-dropped', 'sheet too long once rewritten')
-    return ''
-  }
-  const text = rewritten.segments
-    .map((segment) => (typeof segment === 'string' ? segment : sheetUrl(writer, segment)))
-    .join('')
+  const text = rewrittenCss(writer.log, sheet.segments, SHEET_SITE, (segment) =>
+    sheetUrl(writer, segment),
+  )
   // An invariant, not a loss: the rewriter writes every `<` as an escape and a data address holds
   // none. Raw text ends at `</style`, so one that got here would end the sheet early.
   if (text.includes('<')) {
     throw new PackmeinError('UNSAFE_OUTPUT', 'the rewritten stylesheet holds a "<"')
   }
   return text
-}
-
-/** Whether a sheet would pass the verifier's limit once its handles are written, known before any of them takes a token. */
-function isTooLongOnceWritten(segments: readonly CssSegment[]): boolean {
-  let length = 0
-  for (const segment of segments) {
-    length += typeof segment === 'string' ? segment.length : HANDLE_WRITTEN_LENGTH
-  }
-  return length > RECORD_LIMITS.textLength
 }
 
 /** Writes one stylesheet record as a `style` element, or nothing when its text is empty or its `media` cannot be kept. */
