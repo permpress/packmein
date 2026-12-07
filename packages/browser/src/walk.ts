@@ -67,27 +67,25 @@ const TEXT_NODE = 3
 /** The most distinct element names that one loss lists. */
 const MAX_NAMES_LISTED = 20
 const MAX_NAME_LENGTH = 40
+/** Nodes read in all, left-out frames included, as a multiple of `limits.nodes`. */
+const VISIT_FACTOR = 2
 
 function refuse(message: string): never {
   throw new PackmeinError('INVALID_INPUT', message)
 }
 
+/** The record-limit refusal thrown last, with its detail: a number and a fixed limit name, never page text. */
+let lastRecordLimit: { error: PackmeinError; detail: string } | undefined
+
 /**
  * A record limit that one document broke. It fails the capture for the top frame, but a frame
- * inside the page loses only itself. The class is private to the walker, so a page cannot throw
- * one. `detail` holds numbers and fixed limit names only, never text of the page.
+ * inside the page loses only itself. A catch tells it from any other error by identity (`===`),
+ * because `instanceof` can be hooked by the page through `Symbol.hasInstance`.
  */
-class RecordLimitRefusal extends PackmeinError {
-  readonly detail: string
-
-  constructor(message: string, detail: string) {
-    super('INVALID_INPUT', message)
-    this.detail = detail
-  }
-}
-
 function refuseOverLimit(message: string, detail: string): never {
-  throw new RecordLimitRefusal(message, detail)
+  const error = new PackmeinError('INVALID_INPUT', message)
+  lastRecordLimit = { error, detail }
+  throw error
 }
 
 /** The limits that one walk obeys, after they are checked. */
@@ -309,8 +307,10 @@ interface Reading {
   readonly saved: SavedGetters
   readonly limits: WalkLimits
   readonly closedRoots: ClosedRoots | undefined
-  /** Elements, shadow roots and text of every frame so far, against `limits.nodes`. */
+  /** Elements, shadow roots and text of every frame so far, against `limits.nodes`. A frame left out gives its nodes back. */
   nodesRead: number
+  /** Every node read, left-out frames included and never given back, so that a page cannot make the walk do unbounded work. */
+  nodesVisited: number
   /** The id the next frame found will take, so also the first id that no frame has used. The top frame is 0. */
   firstFreeFrame: FrameId
   /** The tree of each frame that was read, by frame id. */
@@ -433,6 +433,7 @@ interface IframePlace {
 interface ReadingMark {
   nodesRead: number
   requests: number
+  losses: number
   readsFrames: boolean
 }
 
@@ -443,6 +444,7 @@ interface ReadingMark {
 function rollBack(reading: Reading, frame: FrameId, mark: ReadingMark): void {
   reading.nodesRead = mark.nodesRead
   reading.requests.length = mark.requests
+  reading.losses.length = mark.losses
   reading.readsFrames = mark.readsFrames
   for (let id = frame; id < reading.firstFreeFrame; id++) delete reading.trees[id]
 }
@@ -479,17 +481,20 @@ function claimChildFrame(
   const mark: ReadingMark = {
     nodesRead: reading.nodesRead,
     requests: reading.requests.length,
+    losses: reading.losses.length,
     readsFrames: reading.readsFrames,
   }
   reading.readsFrames = true
   try {
     readDocument(reading, document, frame, frameLevel + 1)
   } catch (error) {
-    if (!(error instanceof RecordLimitRefusal)) throw error
+    const refusal = lastRecordLimit
+    if (refusal === undefined || error !== refusal.error) throw error
+    lastRecordLimit = undefined
     rollBack(reading, frame, mark)
     saved.append(reading.losses, {
       code: 'frame-over-limit',
-      detail: `frame ${frame}: ${error.detail}`,
+      detail: `frame ${frame}: ${refusal.detail}`,
     })
   }
   return frame
@@ -547,7 +552,11 @@ function readDocument(
 
   const claimId = (): number => {
     reading.nodesRead += 1
-    if (reading.nodesRead > reading.limits.nodes) {
+    reading.nodesVisited += 1
+    if (
+      reading.nodesRead > reading.limits.nodes ||
+      reading.nodesVisited > reading.limits.nodes * VISIT_FACTOR
+    ) {
       refuse(`the page holds more than ${reading.limits.nodes} nodes (limits.nodes)`)
     }
     idsUsed += 1
@@ -657,6 +666,7 @@ export function readCapture(
     limits,
     closedRoots,
     nodesRead: 0,
+    nodesVisited: 0,
     firstFreeFrame: 1,
     trees: saved.plain() as Record<number, Tree | undefined>,
     requests: [],

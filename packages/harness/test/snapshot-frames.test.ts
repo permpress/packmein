@@ -596,6 +596,48 @@ test(
   },
 )
 
+test(
+  'nested frames over a limit give one loss, for the outermost frame left out',
+  BROWSER_TEST,
+  async () => {
+    const result = await walked(
+      sessions.pageWorld,
+      OVER_LIMIT_FRAME(
+        `const grandchild = inner.createElement('iframe')
+       inner.body.append(grandchild)
+       grandchild.contentDocument.body.append(grandchild.contentDocument.createTextNode('x'.repeat(1048577)))
+       inner.body.append(inner.createTextNode('x'.repeat(1048577)))`,
+      ),
+    )
+    assert.deepEqual(
+      overLimitLosses(result).map((detail) => detail.slice(0, 8)),
+      ['frame 1:'],
+    )
+    assert.deepEqual(frameIds(result), [0])
+  },
+)
+
+test(
+  'a page that hooks instanceof cannot make a frame give back the node limit',
+  BROWSER_TEST,
+  async () => {
+    const result = await attemptWalk(
+      sessions.pageWorld,
+      `await loadFrame(${sameFrameUrl()})
+     Object.defineProperty(Error, Symbol.hasInstance, { value: () => true, configurable: true })
+     Object.defineProperty(Error.prototype, 'detail', { get: () => 'page text', configurable: true })
+     globalThis.restoreError = () => {
+       delete Error[Symbol.hasInstance]
+       delete Error.prototype.detail
+     }`,
+      hookWalkExpression(HOOK, '{ limits: { nodes: 12 } }'),
+    )
+    await sessions.pageWorld.evaluate('restoreError()')
+    assert.ok(!result.ok && result.code === 'INVALID_INPUT')
+    assert.match(result.ok ? '' : result.message, /limits\.nodes/)
+  },
+)
+
 test('the top frame over a limit still fails the capture', BROWSER_TEST, async () => {
   const result = await attemptWalk(
     sessions.pageWorld,

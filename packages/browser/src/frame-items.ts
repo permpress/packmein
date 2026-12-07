@@ -127,7 +127,9 @@ export async function* itemsWithHostFrames(
     if (signal?.aborted === true) throw new PackmeinError('ABORTED', ABORTED_MESSAGE)
     const { frame, url, parent, index } = walked.frameRequests[at] as FrameIdentity
     // A literal, frozen with the saved `Object.freeze`: a hook cannot change it for the next request.
-    const request = saved.freeze({ frame, url, parent, index, firstFreeFrame })
+    const request = { frame, url, parent, index, firstFreeFrame }
+    // The result is not used: a page's own `freeze` in a late install could return another object.
+    saved.freeze(request)
     const captured = await captureHostFrame(saved, captureFrame, request, signal)
     if (captured === undefined) continue
     firstFreeFrame = captured.firstFreeFrame
