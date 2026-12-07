@@ -41,7 +41,13 @@ import {
   SCRIPTING_ELEMENTS,
   TEXT_ONLY_ELEMENTS,
 } from './rules.ts'
-import { cleanCss, DOCUMENT_SCOPE, FrameSheets, isKeptMedia } from './sheets.ts'
+import {
+  cleanCss,
+  DOCUMENT_SCOPE,
+  FrameSheets,
+  HANDLE_WRITTEN_LENGTH,
+  isKeptMedia,
+} from './sheets.ts'
 import {
   buildSource,
   invalidInput,
@@ -475,11 +481,6 @@ function sheetUrl(writer: Writer, { resource, context }: CssResourceSegment): st
   return address === undefined ? NEUTRAL_URL : `url("${address}")`
 }
 
-/** The longest `url("data:...")` a handle can become, so that the size of a sheet is known before any token is claimed. */
-const LONGEST_RESOURCE_TYPE = Math.max(
-  ...Object.values(CSS_RESOURCE_SLOTS).flatMap((types) => [...types].map((type) => type.length)),
-)
-
 /**
  * The text of a sheet after the rewriter has neutralized what the file may not load, noting each
  * loss. Text is cleaned before it is read, so that the rewriter reads exactly what is written: a
@@ -499,7 +500,11 @@ function sheetText(writer: Writer, sheet: StylesheetRecord): string {
     if (part.what === 'reference') writer.log.note('reference-dropped', 'stylesheet url()')
     else writer.log.note('style-dropped', part.name)
   }
-  checkWrittenLength(writer, rewritten.segments)
+  if (isTooLongOnceWritten(rewritten.segments)) {
+    // Escapes and neutral values make text longer, so a sheet within the limit can pass it here.
+    writer.log.note('style-dropped', 'sheet too long once rewritten')
+    return ''
+  }
   const text = rewritten.segments
     .map((segment) => (typeof segment === 'string' ? segment : sheetUrl(writer, segment)))
     .join('')
@@ -511,25 +516,13 @@ function sheetText(writer: Writer, sheet: StylesheetRecord): string {
   return text
 }
 
-/** Refuses a sheet that would pass the verifier's limit once its handles are written, before any of them takes a token. */
-function checkWrittenLength(writer: Writer, segments: readonly CssSegment[]): void {
-  const handleLength =
-    'url("data:'.length +
-    LONGEST_RESOURCE_TYPE +
-    ';base64,'.length +
-    writer.context.tokenPrefix.length +
-    COUNTER_WIDTH +
-    '")'.length
+/** Whether a sheet would pass the verifier's limit once its handles are written, known before any of them takes a token. */
+function isTooLongOnceWritten(segments: readonly CssSegment[]): boolean {
   let length = 0
   for (const segment of segments) {
-    length += typeof segment === 'string' ? segment.length : handleLength
+    length += typeof segment === 'string' ? segment.length : HANDLE_WRITTEN_LENGTH
   }
-  if (length > RECORD_LIMITS.textLength) {
-    throw new PackmeinError(
-      'INVALID_INPUT',
-      `a stylesheet would hold ${length} code units once written, over ${RECORD_LIMITS.textLength}`,
-    )
-  }
+  return length > RECORD_LIMITS.textLength
 }
 
 /** Writes one stylesheet record as a `style` element, or nothing when its text is empty or its `media` cannot be kept. */
@@ -859,6 +852,8 @@ function copiedSheets(frame: FrameId, stylesheets: unknown): FrameSheets {
   for (let index = 0; index < count; index += 1) {
     const copy = copyItem(stylesheets[index])
     if (copy.kind !== 'stylesheet') throw invalidInput(frame, `record ${index} is not a stylesheet`)
+    if (copy.frame !== frame)
+      throw invalidInput(frame, `record ${index} belongs to frame ${copy.frame}`)
     copies.push(copy)
   }
   return new FrameSheets(copies)

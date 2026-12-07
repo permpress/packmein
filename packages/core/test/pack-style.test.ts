@@ -202,3 +202,41 @@ test('the style warning goes to a repaired frame that has a sheet, and to no oth
   assert.match(withSheetInTop[0] ?? '', /^top document: .*style rules may no longer match$/)
   assert.match(withSheetInTop[1] ?? '', /^frame .*split p \(1\)$/)
 })
+
+test('a sheet in a nested frame is written and its token replaced, at depth one and two', async () => {
+  const out = collectingSink()
+  const report = await pack(
+    [
+      ...pageItems(pageOf(h('style'), iframeOf(1))),
+      { ...TOP, frame: 1 },
+      ...nodesItems(build(pageOf(h('style'), iframeOf(2))), 1),
+      { ...TOP, frame: 2 },
+      ...nodesItems(build(pageOf(h('style'), h('p', {}, 'x'))), 2),
+      sheet(['@font-face{src:', { resource: 'f', context: 'font' }, '}'], {
+        frame: 1,
+        owner: STYLE_ID,
+      }),
+      sheet(['@font-face{src:', { resource: 'f', context: 'font' }, '}'], {
+        frame: 2,
+        owner: STYLE_ID,
+      }),
+      ...resourceItems('f', FONT, undefined, { mediaType: 'font/woff2' }),
+    ],
+    setupFor(out.sink),
+  )
+  const html = text(out.bytes())
+  assert.doesNotMatch(html, TOKEN_PATTERN)
+  assert.equal(report.status, 'complete')
+  assert.equal(html.split('data:font/woff2;base64,').length - 1, 2)
+})
+
+test('a sheet whose handles would pass the size limit once written is refused when it is read', async () => {
+  const many = Array.from({ length: 20_000 }, () => ['', { resource: 'f', context: 'font' }]).flat()
+  await assert.rejects(
+    pack(
+      [...pageItems(pageOf(h('style'))), sheet(many as CssSegment[], { owner: STYLE_ID })],
+      setupFor(collectingSink().sink),
+    ),
+    { code: 'INVALID_INPUT' },
+  )
+})

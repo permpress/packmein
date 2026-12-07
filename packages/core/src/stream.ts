@@ -21,6 +21,7 @@ import type {
   StateRecord,
   StylesheetRecord,
 } from './records.ts'
+import { HANDLE_WRITTEN_LENGTH, SEGMENT_UNITS } from './sheets.ts'
 import { isRecordObject } from './source.ts'
 import type { Spool } from './spool.ts'
 
@@ -136,7 +137,9 @@ function stateUnits(item: StateRecord): number {
 function stylesheetUnits(record: StylesheetRecord): number {
   const segments = record.segments.reduce(
     (units, segment) =>
-      units + (typeof segment === 'string' ? segment.length : segment.resource.length),
+      units +
+      SEGMENT_UNITS +
+      (typeof segment === 'string' ? segment.length : HANDLE_WRITTEN_LENGTH),
     0,
   )
   return segments + (record.media?.length ?? 0)

@@ -13,6 +13,7 @@ import type {
   StylesheetRecord,
 } from './records.ts'
 import { CSS_CONTEXTS } from './records.ts'
+import { HANDLE_WRITTEN_LENGTH } from './sheets.ts'
 import { copyOperationOrRefuse, isRecordObject } from './source.ts'
 
 function refuse(message: string): never {
@@ -103,11 +104,11 @@ function copyStylesheet(raw: Record<string, unknown>): StylesheetRecord {
   let textLength = 0
   for (let index = 0; index < length; index += 1) {
     const segment = copySegment(segments[index], index)
-    if (typeof segment === 'string') {
-      textLength += segment.length
-      if (textLength > RECORD_LIMITS.textLength) {
-        refuse(`a stylesheet holds more than ${RECORD_LIMITS.textLength} code units`)
-      }
+    textLength += typeof segment === 'string' ? segment.length : HANDLE_WRITTEN_LENGTH
+    if (textLength > RECORD_LIMITS.textLength) {
+      refuse(
+        `a stylesheet would hold more than ${RECORD_LIMITS.textLength} code units once written`,
+      )
     }
     copy.segments.push(segment)
   }

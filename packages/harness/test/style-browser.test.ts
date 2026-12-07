@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
-import type { CaptureItem, CssSegment, StylesheetRecord } from '@packmein/core'
+import type { CaptureItem, CssSegment, StylesheetRecord, TreeNode } from '@packmein/core'
 import { readLiveBoxes, readSavedBoxes } from '../src/boxes.ts'
 import { compare, compareBoxes, comparePixels, compareResources } from '../src/compare.ts'
 import { type ChromeSession, chromeVerify } from '../src/in-chrome.ts'
@@ -28,6 +28,26 @@ import { documentOf, el, records, resourceItems } from './hostile-build.ts'
 import { type Outcome, runPack, skeletonOf } from './hostile-run.ts'
 import { BROWSER_TEST, scratchPages } from './offline-helpers.ts'
 import { FILE_SESSION_LIMIT_MS, openLimitedSession } from './step-limit.ts'
+
+/** Makes the same edit in the first `style` element of the tree that the test makes in the file. */
+function moveTokenToImport(nodes: TreeNode[]): boolean {
+  for (const node of nodes) {
+    if (typeof node === 'string' || !('children' in node)) continue
+    if (node.name === 'style') {
+      node.children = node.children.map((child) =>
+        typeof child === 'string'
+          ? child.replace(
+              /url\("(data:font\/ttf;base64,pm[0-9a-f]{32}[0-9a-z]{8})"\)/,
+              '@import "$1";',
+            )
+          : child,
+      )
+      return true
+    }
+    if (moveTokenToImport(node.children)) return true
+  }
+  return false
+}
 
 // Under Bun the browser tests are skipped, and so are their hooks.
 const isBun = 'bun' in process.versions
@@ -171,8 +191,12 @@ test(
       '@import "$1";',
     )
     assert.notEqual(moved, skeleton.html)
-    const verdict = await chromeVerify(session)(new TextEncoder().encode(moved), skeleton.tree)
+    // The tree is edited the same way, so that only the check of the sheet can refuse the file.
+    const tree = structuredClone(skeleton.tree)
+    assert.ok(moveTokenToImport([tree.root]))
+    const verdict = await chromeVerify(session)(new TextEncoder().encode(moved), tree)
     assert.equal(verdict.ok, false)
+    assert.equal(verdict.ok === false && verdict.reason, 'violation')
   },
 )
 

@@ -1,6 +1,16 @@
 import type { NodeId, StylesheetRecord } from './records.ts'
 
 /** The scope of a sheet that belongs to the document and not to a shadow root. */
+/**
+ * The most a handle can add to a sheet once it is written as `url("data:TYPE;base64,TOKEN")`: the
+ * longest type, a 34-character prefix and an 8-character counter fit with room to spare. The
+ * reader and the serializer both use it, so a sheet's size is known before any token is claimed.
+ */
+export const HANDLE_WRITTEN_LENGTH = 80
+
+/** What one segment costs the reader besides its text: the slot in the list that holds it. */
+export const SEGMENT_UNITS = 4
+
 export const DOCUMENT_SCOPE: NodeId = 0
 
 function addTo(map: Map<NodeId, StylesheetRecord[]>, key: NodeId, sheet: StylesheetRecord): void {

@@ -301,6 +301,22 @@ test('a sheet in a shadow root that a parser would not attach is not written', (
   assert.deepEqual(lossCodes(result), ['element-dropped', 'style-dropped'])
 })
 
+test('an adopted sheet is left out at the depth limit, as its template still is written', () => {
+  const written = (depth: number) => {
+    let host: Piece = withShadow(h('div'), ['x'])
+    for (let level = 1; level < depth; level += 1) host = h('div', {}, host)
+    // html 1, head 2, body 3, then one div for each level, the host last, its shadow root next.
+    const shadowId = depth + 4
+    const result = serializePage([host], { stylesheets: [sheet(['a{}'], { scope: shadowId })] })
+    return { sheet: result.html.includes('<style>a{}'), losses: lossCodes(result) }
+  }
+  assert.deepEqual(written(10), { sheet: true, losses: [] })
+  let depth = 10
+  while (written(depth).sheet) depth += 1
+  assert.ok(depth < 520, `the sheet was written at ${depth} levels`)
+  assert.deepEqual(written(depth).losses, ['style-dropped'])
+})
+
 test('records of the wrong shape are refused', () => {
   const page = h('html', {}, h('head'), h('body'))
   const run = (sheets: unknown) =>
@@ -374,18 +390,23 @@ test('a control character before a url() cannot join its name: the text is clean
   }
 })
 
-test('a sheet that grows past the limit once its handles are written is refused before any token is taken', () => {
+test('a sheet that grows past the limit once rewritten is dropped before any token is taken', () => {
   const context = contextFor(loadedResource('i', 'image/png'))
-  const nearlyFull = 'a'.repeat(RECORD_LIMITS.textLength - 20)
-  assert.throws(
-    () => serializePage([h('p')], { context, stylesheets: [sheet([nearlyFull, image('i')])] }),
-    { code: 'INVALID_INPUT' },
-  )
-  const many = Array.from({ length: 30_000 }, () => [image('i'), ','] as CssSegment[]).flat()
-  assert.throws(
-    () => serializePage([h('p')], { context, stylesheets: [sheet(['a{b:', ...many, '}'])] }),
-    { code: 'INVALID_INPUT' },
-  )
+  const counter = createTokenCounter()
+  const growing = `a{content:"${'<'.repeat(300_000)}"}`
+  const result = serializePage([h('p')], {
+    context: { ...context, nextToken: counter },
+    stylesheets: [sheet(['b{c:', image('i'), '}', growing])],
+  })
+  assert.equal(bodyHtml(result).includes('<style'), false)
+  assert.deepEqual(lossCodes(result), ['style-dropped'])
+  assert.equal(counter(), 'tok00000000')
+})
+
+test('a record that belongs to another frame is refused', () => {
+  assert.throws(() => serializePage([h('p')], { stylesheets: [{ ...sheet(['a{}']), frame: 1 }] }), {
+    code: 'INVALID_INPUT',
+  })
 })
 
 test('each property of a stylesheet record is read once', () => {

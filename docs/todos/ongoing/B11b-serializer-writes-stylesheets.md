@@ -74,7 +74,7 @@ Replace the drop of D24 for `style` elements and stylesheet records. `serializeF
 |---|---|
 | One record, owner a `style` element | One `style` element at that position; the page's own children are not written twice |
 | A record whose owner is a dropped `link` | A `style` at the link's position; the link's own policy loss stays |
-| Two records in the shadow scope 5 | Two `style` elements first in the template, in order |
+| Two records in the shadow scope 5 | Two `style` elements last in the template, in order (adopted sheets come after owned ones in the cascade) |
 | A record in a child frame | Written inside that frame's `srcdoc`; its token appears in the nested attribute and is replaced once |
 | A resource segment of type `image/png` in a `font` context | `media-type-refused`; the reference is neutralized |
 | A resource segment whose `context` is `font` but whose reference sits in a `background` declaration, and the reverse (D80) | The reference is neutralized; `style-dropped`; the unit test names the context pair |
