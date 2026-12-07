@@ -83,6 +83,29 @@ export function treeOfRecords(records: readonly CaptureRecord[]): TrueElement {
 export const opsOf = (result: WalkResult): NodeOp[] =>
   result.records.flatMap((record) => (record.kind === 'nodes' ? record.ops : []))
 
+/** How many `shadow` operations a walk recorded. */
+export const shadowOpsOf = (result: WalkResult): number =>
+  opsOf(result).filter((op) => op.op === 'shadow').length
+
+/** The mode and the text directly inside each shadow root of a walk, in order. */
+export function shadowContentsOf(result: WalkResult): string[][] {
+  const ops = opsOf(result)
+  return ops.flatMap((op) =>
+    op.op === 'shadow'
+      ? [
+          [
+            op.mode,
+            ops
+              .flatMap((child) =>
+                child.op === 'text' && child.parent === op.id ? [child.text] : [],
+              )
+              .join(''),
+          ],
+        ]
+      : [],
+  )
+}
+
 /** The ops from `<body>` on, as `name#id<parent`, `shadow#id@host:mode` and `"text"<parent`. */
 export function outline(result: WalkResult): string[] {
   const ops = opsOf(result)

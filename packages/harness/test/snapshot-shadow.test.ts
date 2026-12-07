@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 import type { WalkResult } from '@packmein/browser'
 import { compare } from '../src/compare.ts'
-import { evaluateInChrome } from '../src/in-chrome.ts'
+import { type ChromeSession, evaluateInChrome } from '../src/in-chrome.ts'
 import { readSavedText } from '../src/reference.ts'
 import { startFixtureServer } from '../src/server.ts'
 import { BROWSER_TEST } from './offline-helpers.ts'
@@ -22,6 +22,7 @@ import {
   type RunResult,
   randomHookName,
   runExpression,
+  shadowOpsOf,
 } from './snapshot-helpers.ts'
 import { checkSavedFixture, useWalkSessions, walkerFor } from './snapshot-sessions.ts'
 import { openLimitedSession } from './step-limit.ts'
@@ -538,6 +539,213 @@ test('a late walk with an open root is not flagged as replaced', BROWSER_TEST, a
   assert.deepEqual(textsOf(result).slice(-2), ['inside', 'light'])
   assert.equal(result.shadowRoots, 'open-only')
 })
+
+/** A page whose `firstChild` getter is a JavaScript function, as a library that wraps it would leave it. */
+const WRAP_FIRST_CHILD = `(() => {
+  const native = Object.getOwnPropertyDescriptor(Node.prototype, 'firstChild').get
+  Object.defineProperty(Node.prototype, 'firstChild', { get() { return native.call(this) }, configurable: true })
+})()`
+
+/** Runs `use` in a session of its own, with `earlyScripts` first: the page keeps what a test breaks. */
+async function inOwnSession<Answer>(
+  earlyScripts: { source: string }[],
+  use: (session: ChromeSession) => Promise<Answer>,
+): Promise<Answer> {
+  const own = await openLimitedSession({
+    url: sessions.pages.url('plain.html'),
+    localOrigins: sessions.pages.server.origins,
+    earlyScripts,
+  })
+  try {
+    return await use(own)
+  } finally {
+    await own.close()
+  }
+}
+
+/** Closed root on `#a`, a host with two light children, made by script in the page's own world. */
+const CLOSED_ROOT_WITH_LIGHT_CHILDREN = body(
+  '<div id="a"><i>one</i><u>two</u></div>',
+  `document.getElementById('a').attachShadow({ mode: 'closed' }).innerHTML = '<p>closed text</p>'`,
+)
+
+test(
+  'a host hook that answers null for a root that the tracker knows falls back to the tracker',
+  BROWSER_TEST,
+  async () => {
+    const result = await walked(
+      sessions.pageWorld,
+      CLOSED_ROOT_WITH_LIGHT_CHILDREN,
+      hookWalkExpression(HOOK, '{ closedShadowRoot: () => null }'),
+    )
+    assert.equal(shadowOpsOf(result), 1)
+    assert.deepEqual(textsOf(result).slice(-3), ['closed text', 'one', 'two'])
+    assert.equal(result.losses.length, 0)
+    assert.equal(result.shadowRoots, 'tracked')
+  },
+)
+
+test('a host hook that answers undefined falls back to the tracker too', BROWSER_TEST, async () => {
+  const result = await walked(
+    sessions.pageWorld,
+    CLOSED_ROOT_WITH_LIGHT_CHILDREN,
+    hookWalkExpression(HOOK, '{ closedShadowRoot: () => undefined }'),
+  )
+  assert.equal(shadowOpsOf(result), 1)
+  assert.ok(textsOf(result).includes('closed text'))
+})
+
+test(
+  'a replaced attachShadow makes the report open-only even when the host passes a hook',
+  BROWSER_TEST,
+  async () => {
+    const result = await inOwnSession([{ source: installScript('new-document', HOOK) }], (own) =>
+      walked(
+        own,
+        `${CLOSED_ROOT_WITH_LIGHT_CHILDREN}
+         const original = Element.prototype.attachShadow
+         Element.prototype.attachShadow = function (init) { return original.call(this, init) }`,
+        hookWalkExpression(HOOK, '{ closedShadowRoot: () => null }'),
+      ),
+    )
+    assert.equal(result.shadowRoots, 'open-only')
+    assert.ok(textsOf(result).includes('closed text'))
+  },
+)
+
+test(
+  'the tracker adds no second root for an element that the host already answered',
+  BROWSER_TEST,
+  async () => {
+    // Two roots cannot share a host, so "the host's root wins over a different one" cannot be built:
+    // this shows that the tracker adds no second root. That the host is asked first is shown by the
+    // forged-answer test below: asking the tracker first would read the real root.
+    const result = await walked(
+      sessions.pageWorld,
+      `${body('<div id="a"><i>one</i><u>two</u></div>')}
+       const mine = document.getElementById('a').attachShadow({ mode: 'closed' })
+       mine.innerHTML = '<p>closed text</p>'`,
+      hookWalkExpression(HOOK, "{ closedShadowRoot: (host) => (host.id === 'a' ? mine : null) }"),
+    )
+    assert.equal(shadowOpsOf(result), 1)
+    assert.deepEqual(textsOf(result).slice(-3), ['closed text', 'one', 'two'])
+    assert.equal(result.losses.length, 0)
+  },
+)
+
+test(
+  'a host hook with no answer and an empty tracker means no root, with no loss',
+  BROWSER_TEST,
+  async () => {
+    const result = await walked(
+      sessions.pageWorld,
+      body('<div id="a"><i>one</i></div>'),
+      hookWalkExpression(HOOK, '{ closedShadowRoot: () => null }'),
+    )
+    assert.equal(
+      opsOf(result).some((op) => op.op === 'shadow'),
+      false,
+    )
+    assert.deepEqual(result.losses, [])
+    assert.equal(result.shadowRoots, 'tracked')
+  },
+)
+
+test(
+  'a forged answer is refused and does not fall back to the real root of the tracker',
+  BROWSER_TEST,
+  async () => {
+    const run = (await sessions.pageWorld.evaluate(`(async () => {
+      ${CLOSED_ROOT_WITH_LIGHT_CHILDREN}
+      return ${runExpression(HOOK, '{}', '{ closedShadowRoot: (host) => ({ host, nodeType: 11, firstChild: null }) }')}
+    })()`)) as RunResult
+    assert.deepEqual(
+      run.report.losses.map((loss) => loss.code),
+      ['shadow-root-dropped'],
+    )
+    assert.equal(run.report.status, 'partial')
+    assert.doesNotMatch(bytesOf(run).toString('utf8'), /closed text/)
+  },
+)
+
+test('a throwing host hook does not fall back to the tracker either', BROWSER_TEST, async () => {
+  const result = await walked(
+    sessions.pageWorld,
+    CLOSED_ROOT_WITH_LIGHT_CHILDREN,
+    hookWalkExpression(HOOK, "{ closedShadowRoot: () => { throw new Error('no') } }"),
+  )
+  assert.deepEqual(
+    result.losses.map((loss) => loss.code),
+    ['shadow-root-dropped'],
+  )
+  assert.equal(textsOf(result).includes('closed text'), false)
+})
+
+test(
+  'an early install that finds a suspect getter reports getters-replaced and open-only',
+  BROWSER_TEST,
+  async () => {
+    const result = await inOwnSession(
+      [{ source: WRAP_FIRST_CHILD }, { source: installScript('new-document', HOOK) }],
+      (own) => walked(own, CLOSED_ROOT_WITH_LIGHT_CHILDREN, hookWalkExpression(HOOK)),
+    )
+    assert.deepEqual(
+      result.losses.map((loss) => loss.code),
+      ['getters-replaced'],
+    )
+    assert.equal(result.shadowRoots, 'open-only')
+    assert.ok(textsOf(result).includes('closed text'))
+  },
+)
+
+/** `shadowRoots` of a late capture of a page where `setup` ran first, with the host's hook or without. */
+async function lateShadowRoots(setup: string, withHook: boolean): Promise<string | undefined> {
+  const hooks = withHook ? '{ closedShadowRoot: () => null }' : 'undefined'
+  return inOwnSession([], async (own) => {
+    const run = (await own.evaluate(
+      `(async () => { ${setup}; return ${runExpression(randomHookName(), '{}', hooks)} })()`,
+    )) as RunResult
+    return run.report.shadowRoots
+  })
+}
+
+test('a late install with no suspects and no hook reports open-only', BROWSER_TEST, async () => {
+  assert.equal(await lateShadowRoots('', false), 'open-only')
+})
+
+test('a late install with no suspects and a host hook reports tracked', BROWSER_TEST, async () => {
+  assert.equal(await lateShadowRoots('', true), 'tracked')
+})
+
+test(
+  'a late install with a suspect getter and a host hook reports open-only',
+  BROWSER_TEST,
+  async () => {
+    assert.equal(await lateShadowRoots(WRAP_FIRST_CHILD, true), 'open-only')
+  },
+)
+
+test(
+  'a late install that only the frame comparison flags leaves shadowRoots as the hook says',
+  BROWSER_TEST,
+  async () => {
+    // A Proxy around the native getter looks native, so only the read through a fresh frame differs.
+    const proxied = `(() => {
+      const native = Object.getOwnPropertyDescriptor(Node.prototype, 'nextSibling').get
+      const fake = new Proxy(native, { apply(target, self, args) { const next = Reflect.apply(target, self, args); return self && self.id === 'victim' ? null : next } })
+      Object.defineProperty(Node.prototype, 'nextSibling', { get: fake, configurable: true })
+      document.body.innerHTML = '<div id="victim"></div><p>after</p>'
+    })()`
+    const reportOf = await inOwnSession([], async (own) => {
+      const run = (await own.evaluate(
+        `(async () => { ${proxied}; return ${runExpression(randomHookName(), '{}', '{ closedShadowRoot: () => null }')} })()`,
+      )) as RunResult
+      return run.report
+    })
+    assert.equal(reportOf.getters, 'late-flagged')
+    assert.equal(reportOf.shadowRoots, 'tracked')
+  },
+)
 
 /** The fixtures, saved by the bundle: the file scores like the hand-written one in every engine. */
 const FIXTURE_CASES = [
