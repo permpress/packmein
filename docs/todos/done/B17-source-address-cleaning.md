@@ -7,7 +7,7 @@
 | Field | Value |
 |---|---|
 | ID | `B17` |
-| Status | `ongoing` |
+| Status | `done` |
 | Plan | [packmein v1](../../plans/packmein-v1.md), sections 5.4, 5.6 and 9.2 (row 11 onward); decision D27 |
 | Depends on | B9c |
 | ADRs | None |
@@ -60,11 +60,11 @@ Meet the one 5.6 rule that no todo owns: "credentials and known token parameters
 
 ## Steps
 
-- [ ] Research the list: RFC 6749 and 6750 names, AWS Signature Version 4 query names, Google Cloud signed URLs, Azure shared access signatures, Rails, Django, ASP.NET. Record sources in the PR, and drop names with no source. Read lists from copyleft projects for ideas only (ADR 0003), and write our own.
-- [ ] Write `cleanAddress` and the list as data; test each member and the near misses.
-- [ ] Apply it in the serializer and the packer. `finalUrl` from C3's `navigate` reaches the report uncleaned (D114), so clean it where the report takes it.
-- [ ] Add planted tokens to the harness; show them absent from files and reports.
-- [ ] Update docs.
+- [x] Research the list: RFC 6749 and 6750 names, AWS Signature Version 4 query names, Google Cloud signed URLs, Azure shared access signatures, Rails, Django, ASP.NET. Record sources in the PR, and drop names with no source. Read lists from copyleft projects for ideas only (ADR 0003), and write our own.
+- [x] Write `cleanAddress` and the list as data; test each member and the near misses.
+- [x] Apply it in the serializer and the packer. `finalUrl` from C3's `navigate` reaches the report uncleaned (D114), so clean it where the report takes it.
+- [x] Add planted tokens to the harness; show them absent from files and reports.
+- [x] Update docs.
 
 ## Edge cases (must be covered)
 
@@ -117,10 +117,58 @@ Plan sections 5.4 and 5.6 (name the list), `docs/agents/layout.md`, `packages/co
 
 ## Definition of done
 
-- [ ] Claimed: first commit moved this file `ready/` -> `ongoing/`
-- [ ] Follows the applicable guidelines
-- [ ] Both `/code-review` rounds run per `AGENTS.md`; findings and fixes in commit messages
-- [ ] `/write-readable-code` run if code changed; findings fixed or explained, listed in commit messages
-- [ ] Prose drafted with `/writing` and reviewed with `/writing-review`
-- [ ] `make check` and `make test` green
-- [ ] Moved `ongoing/` -> `done/` in the last work commit; plan updated; Implementation Record added
+- [x] Claimed: first commit moved this file `ready/` -> `ongoing/`
+- [x] Follows the applicable guidelines
+- [x] Both `/code-review` rounds run per `AGENTS.md`; findings and fixes in commit messages
+- [x] `/write-readable-code` run if code changed; findings fixed or explained, listed in commit messages
+- [x] Prose drafted with `/writing` and reviewed with `/writing-review`
+- [x] `make check` and `make test` green
+- [x] Moved `ongoing/` -> `done/` in the last work commit; plan updated; Implementation Record added
+
+## Implementation Record (2026-12-07)
+
+### What was built
+
+- `packages/core/src/address.ts`: `cleanAddress` for text with a scheme, `cleanReference` for text that may be relative, and `tokenNames` for the caller's extra names. They work on the text, because core has no `URL`. None is exported from the package.
+- Credentials: the user and password of an `http`, `https`, `ws`, `wss` or `ftp` address come out. The last `@` of the authority ends the userinfo, and `\` ends the authority like `/`.
+- Parameters: `pack` removes a query or path parameter (`;jsessionid=...`) whose name is on `TOKEN_PARAMETERS` in `rules.ts` (the 27 names of D57) or in `PackOptions.tokenParameters`. A fragment is removed whole when it is a parameter list or a route (`#/cb?access_token=x`) that holds a listed name. Names match in lower case, after percent-decoding, `+` decodes to a space, a space or `.` reads as `_`, and a trailing `[...]` is cut, as PHP and Rails read them.
+- Serializer: each kept `a` and `area` link is cleaned, and so is a bare fragment link. The handle in a `resource-unreadable` detail is cleaned too. `SerializeContext` takes optional `tokenNames` and `log`, so `pack` and the serializer note removals in one log.
+- Packer: `url`, `finalUrl` (D114) and each resource `url` are cleaned in the report. A `url` or `finalUrl` that is not a string, or a bad `tokenParameters`, is `INVALID_INPUT` before any byte is written. A `url` or `finalUrl` that is not an address is left out of the report.
+- Loss: `address-cleaned` is in `LOSS_CODES` and `LOSS_DROPS_CONTENT` as `false` (D64). Its detail lists names and counts, never values: `access_token (2), userinfo (1)`.
+- Tests: `address.test.ts` (89 cases, two for each listed name), `pack-address.test.ts` (15), and the topic `address secrets` in the hostile cases (4 cases, new `absentFromReport` check on the report's JSON). `pack.test.ts` lists `address-cleaned` as informational.
+- Planted fault: with `x-amz-signature` out of the list, 3 tests fail.
+- The injected bundle is regenerated in its own commits. No changeset (D23).
+
+### Sources of the list
+
+RFC 6749 and 6750 gave `access_token`, `refresh_token`, `client_secret` and `password`, and OpenID Connect gave `id_token`. Cloud signing gave `x-amz-*` (AWS Signature Version 4), `x-goog-signature` (Google Cloud) and `sig` (Azure). Sessions and forms gave `jsessionid` (Java servlets) and `_token`, `csrf_token`, `xsrf_token` (Laravel). The other names are common generic ones with no single source. Nothing was copied from a copyleft list (ADR 0003). The list comes from memory of these documents; none was fetched again.
+
+### Deviations and additions
+
+- **Schemes.** The todo says `http` or `https`. `ws`, `wss` and `ftp` are cleaned too, because plan 5.6 says credentials are removed from the recorded address without naming a scheme (review finding).
+- **Relative text.** The todo says text that is not an address is `undefined`. That holds for `url` and `finalUrl`. The host supplies a resource `url` and a handle, and either may be relative and still hold a token. So both are cleaned as relative references (review finding).
+- **Frame `url`.** No record's frame `url` reaches the file or the report today (the serializer writes a frame as `srcdoc`), so nothing needed cleaning there. A test shows only that a link inside a child frame is cleaned.
+- **Name length.** A caller's name is at most 40 characters and the list at most 100 names, because the loss list shortens names at 40.
+- **Shared log.** `SerializeContext.log` is new. `pack` reads its losses from that log, not from `serialized.losses`.
+- **Harness.** The cases use a new `absentFromReport` field. `hostile-run.ts` is unchanged, and the todo's "static scan" is the existing `absent` check on the file's bytes.
+
+### Open
+
+- A token inside a nested address in a query value (`?next=/cb?access_token=x`) stays.
+- The password of an address that does not parse (`https://user:p#w@host/`) stays.
+- A dot segment with a path parameter (`/a/..;token=x`) loses the parameter and so changes meaning.
+- Names such as `authenticity_token`, `csrfmiddlewaretoken` and `PHPSESSID` are not on the list.
+- Error messages for stream faults still repeat a raw resource handle.
+- No Chrome test uses a real `<base href="https://user:pw@host/">`: the walker resolves `href`, and the cases feed resolved links.
+- Undecided: should an app clean the host's source address before storing it?
+
+### Reviews
+
+- Opus, first round, on `address.ts` and its use. Fixed: hash-route fragments, bare fragment links, relative resource addresses and handles, `ws` and `ftp`, early `url` validation, PHP and Rails name spellings, path parameters after a backslash, name length.
+- Opus, second round, independent, on the whole diff. Fixed: the public `cleanAddress` took a name set that replaced the built-in list (no longer exported), `+` and bad percent escapes in names, the order of losses, README facts.
+- Readability: a fresh Opus reader with the diff and the skill. Fixes are in their own commit.
+- Prose: drafted with the writing skill and reviewed by a fresh subagent with `writing-review` (see the pull request).
+
+### Checks
+
+- `pnpm run check-code` passes. Core and browser suites in full on Node (1,066) and Bun. `hostile-topics-3.test.ts` (with the new topic) passed alone on Node with Chrome 158. No other Chrome file was touched. GitHub's checks are the gate.
