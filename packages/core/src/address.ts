@@ -29,6 +29,7 @@ export function tokenNames(extra: unknown): TokenNames {
   try {
     if (!Array.isArray(extra))
       throw new PackmeinError('INVALID_INPUT', 'tokenParameters is not a list')
+    // The list may be a page's Proxy: read its length once and index it, touching it as little as possible.
     const length: number = extra.length
     if (length > MAX_EXTRA_NAMES) {
       throw new PackmeinError(
@@ -109,14 +110,26 @@ function withoutPathParameters(path: string, names: TokenNames, removed: string[
     .join('')
 }
 
-/** A fragment may hold a parameter list, or a route with one (`#/callback?access_token=x`). */
-function holdsListedName(fragment: string, names: TokenNames, removed: string[]): boolean {
+/**
+ * True when the fragment holds a listed parameter, which removes it whole; a fragment may be a
+ * parameter list or a route with one (`#/callback?access_token=x`). Adds the names it finds to
+ * `removed`.
+ */
+function collectFragmentRemovals(fragment: string, names: TokenNames, removed: string[]): boolean {
   const found = fragment
     .split(/[&;?#/!]/)
     .map((piece) => listedName(piece, names))
     .filter((name) => name !== undefined)
   removed.push(...found)
   return found.length > 0
+}
+
+/** The host part (with any userinfo) and the path of what follows the slashes after a scheme. */
+function splitAuthority(rest: string, hasAuthority: boolean): { authority: string; path: string } {
+  if (!hasAuthority) return { authority: '', path: rest }
+  const end = rest.search(/[/\\]/)
+  if (end < 0) return { authority: rest, path: '' }
+  return { authority: rest.slice(0, end), path: rest.slice(end) }
 }
 
 function withoutBlanks(address: string): string {
@@ -149,25 +162,23 @@ function cleanText(address: string, scheme: string | undefined, names: TokenName
   const query = queryAt < 0 ? undefined : beforeFragment.slice(queryAt + 1)
 
   const schemePart = scheme === undefined ? '' : text.slice(0, text.indexOf(':') + 1)
-  const [, opening = '', rest = ''] =
-    /^([/\\]*)(.*)$/s.exec(beforeQuery.slice(schemePart.length)) ?? []
-  const hasAuthority = scheme !== undefined || opening.length >= 2
-  const authorityEnd = hasAuthority ? rest.search(/[/\\]/) : 0
-  const authority = !hasAuthority ? '' : authorityEnd < 0 ? rest : rest.slice(0, authorityEnd)
-  const path = !hasAuthority ? rest : authorityEnd < 0 ? '' : rest.slice(authorityEnd)
+  const afterScheme = beforeQuery.slice(schemePart.length)
+  const [, slashes = '', rest = ''] = /^([/\\]*)(.*)$/s.exec(afterScheme) ?? []
+  const hasAuthority = scheme !== undefined || slashes.length >= 2
+  const { authority, path } = splitAuthority(rest, hasAuthority)
   const userinfoEnd = authority.lastIndexOf('@')
   if (userinfoEnd >= 0) removed.push(USERINFO)
 
   const cleanedPath = withoutPathParameters(path, names, removed)
   const cleanedQuery = query === undefined ? undefined : withoutListedPieces(query, names, removed)
-  const dropsFragment = fragment !== undefined && holdsListedName(fragment, names, removed)
+  const dropsFragment = fragment !== undefined && collectFragmentRemovals(fragment, names, removed)
 
   if (removed.length === 0) return { address, removed }
   const host = authority.slice(userinfoEnd + 1)
   const queryText = cleanedQuery ? `?${cleanedQuery}` : ''
   const fragmentText = fragment === undefined || dropsFragment ? '' : `#${fragment}`
   return {
-    address: `${schemePart}${opening}${host}${cleanedPath}${queryText}${fragmentText}`,
+    address: `${schemePart}${slashes}${host}${cleanedPath}${queryText}${fragmentText}`,
     removed,
   }
 }
@@ -182,8 +193,8 @@ export function cleanAddress(
 }
 
 /**
- * Like `cleanAddress`, for text that may be relative (`/a?token=x`, `//user:pw@host/a`): a host's
- * name for a resource, or a link's fragment. An address with a scheme is cleaned as before.
+ * Like `cleanAddress`, but also takes relative references (`/a?token=x`, `//user:pw@host/a`,
+ * `#access_token=x`), so it never returns `undefined`.
  */
 export function cleanReference(
   text: string,

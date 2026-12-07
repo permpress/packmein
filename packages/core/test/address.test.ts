@@ -59,10 +59,7 @@ test('a backslash ends the authority like a slash, as in a browser', () => {
 })
 
 test('slashes before the host are kept as written', () => {
-  assert.equal(
-    cleaned('https:/user:pw@example.com/'),
-    'https:/user:pw@example.com/'.replace('user:pw@', ''),
-  )
+  assert.equal(cleaned('https:/user:pw@example.com/'), 'https:/example.com/')
   assert.equal(cleaned('https:///user:pw@example.com/'), 'https:///example.com/')
 })
 

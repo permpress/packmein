@@ -254,8 +254,8 @@ function buildReport(
 ): Report {
   for (const name of removed) cleaning.log.note('address-cleaned', name)
   const resources = reportedResources(capture, skeleton, cleaning)
-  // The log holds the serializer's losses and the removals above; `serialized.losses` was read
-  // before the report's addresses were cleaned.
+  // `serializeFrame` wrote into `cleaning.log`, so the log already holds its losses; adding
+  // `serialized.losses`, an earlier snapshot of the same log, would count them twice.
   const losses = [...copiedLosses(setup.losses), ...cleaning.log.losses(), ...repairs]
   const hasMissingContent =
     losses.some(dropsContent) || resources.some((resource) => resource.outcome !== 'embedded')

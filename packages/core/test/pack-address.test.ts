@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { PackmeinError, pack, type Report } from '../src/index.ts'
+import { type CaptureItem, PackmeinError, pack, type Report } from '../src/index.ts'
 import { build, h, iframeOf } from './helpers.ts'
 import {
   collectingSink,
@@ -19,9 +19,7 @@ const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes)
 async function packText(
   page: ReturnType<typeof pageOf>,
   overrides: Parameters<typeof setupFor>[1] = {},
-  extraItems: Parameters<typeof pack>[0] extends Iterable<infer Item> | AsyncIterable<infer Item>
-    ? Item[]
-    : never = [],
+  extraItems: CaptureItem[] = [],
 ): Promise<{ html: string; report: Report }> {
   const out = collectingSink()
   const report = await pack([...pageItems(page), ...extraItems], setupFor(out.sink, overrides))
@@ -83,7 +81,7 @@ test('a report address that is no string is refused', async () => {
   )
 })
 
-test('the kept link of a page whose base carries a password has no password', async () => {
+test('kept links lose credentials and token parameters, and mailto links are untouched', async () => {
   const { html, report } = await packText(
     pageOf(
       h('a', { href: 'https://user:pw-secret@host.test/x?token=tok-secret&ok=1' }, 'link'),
