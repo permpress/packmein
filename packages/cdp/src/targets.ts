@@ -20,7 +20,16 @@ export interface Target {
   readonly kind: TargetKind
   /** The session this target was attached under; none for the capture's own page. */
   readonly parentSessionId: string | undefined
+  /** The frame that holds this one (Chrome's `parentFrameId`); none for the capture's page and for a worker. */
+  readonly parentFrameId: string | undefined
   readonly url: string
+  /**
+   * Whether Chrome is holding the target before its first line of code. It is the value of
+   * `attachedToTarget.waitingForDebugger` while the setups run, so a setup that sees `false` runs
+   * late: the target's first scripts may have run already. It is `false` once the tree has sent
+   * `Runtime.runIfWaitingForDebugger`.
+   */
+  readonly waitingForDebugger: boolean
   /** Set when Chrome reported `Inspector.targetCrashed` on its session. */
   readonly crashed: boolean
   /**
@@ -45,6 +54,12 @@ export interface LocalFrame {
 }
 
 export interface TargetTreeOptions {
+  /**
+   * Runs once when a prerendered page becomes the document on show (Chrome reports it by dropping
+   * the `prerender` subtype of the target), so that settings that only the shown page takes, such
+   * as the viewport, can be applied then. A failure fails the capture, as a failed setup does.
+   */
+  onPrerenderShown?: ((target: Target) => Promise<void>) | undefined
   /**
    * Runs for each frame and worker, before Chrome lets it run; the target is not resumed until it
    * returns. It gets no signal: a setup that must give up after a time limit does so itself, by
@@ -88,7 +103,10 @@ interface TargetDetails {
   type: string
   kind: TargetKind
   parentSessionId: string | undefined
+  parentFrameId: string | undefined
   url: string
+  waitingForDebugger: boolean
+  isPrerender: boolean
 }
 
 class TrackedTarget implements Target {
@@ -97,7 +115,11 @@ class TrackedTarget implements Target {
   readonly type: string
   readonly kind: TargetKind
   readonly parentSessionId: string | undefined
+  readonly parentFrameId: string | undefined
   url: string
+  waitingForDebugger: boolean
+  /** Whether Chrome still holds it as a prerendered page, which is not yet on show. */
+  isPrerender: boolean
   crashed = false
   readonly gone: AbortSignal
   readonly session: CdpSession
@@ -109,7 +131,10 @@ class TrackedTarget implements Target {
     this.type = details.type
     this.kind = details.kind
     this.parentSessionId = details.parentSessionId
+    this.parentFrameId = details.parentFrameId
     this.url = details.url
+    this.waitingForDebugger = details.waitingForDebugger
+    this.isPrerender = details.isPrerender
     this.gone = this.#goneController.signal
     const base = client.session(details.sessionId)
     this.session = {
@@ -141,11 +166,19 @@ function record(value: unknown): Record<string, unknown> {
 /** The target that `Target.attachedToTarget` announces; undefined when the event is malformed. */
 function readAttached(params: unknown) {
   const { sessionId, targetInfo } = record(params)
-  const { targetId, type, url, subtype } = record(targetInfo)
+  const { targetId, type, url, subtype, parentFrameId } = record(targetInfo)
   if (typeof sessionId !== 'string' || typeof targetId !== 'string' || typeof type !== 'string') {
     return undefined
   }
-  return { sessionId, targetId, type, url: text(url) ?? '', subtype: text(subtype) }
+  return {
+    sessionId,
+    targetId,
+    type,
+    url: text(url) ?? '',
+    subtype: text(subtype),
+    parentFrameId: text(parentFrameId),
+    waitingForDebugger: record(params).waitingForDebugger === true,
+  }
 }
 
 /**
@@ -157,6 +190,8 @@ function readAttached(params: unknown) {
 export class TargetTree {
   readonly #client: CdpClient
   readonly #onTarget: (target: Target) => Promise<void>
+  readonly #onPrerenderShown: ((target: Target) => Promise<void>) | undefined
+  readonly #setups: Array<(target: Target) => Promise<void>> = []
   readonly #maxTargets: number
   readonly #targets = new Map<string, TrackedTarget>()
   readonly #localFrames = new Map<string, LocalFrame>()
@@ -170,6 +205,7 @@ export class TargetTree {
   private constructor(client: CdpClient, page: TrackedTarget, options: TargetTreeOptions) {
     this.#client = client
     this.#onTarget = options.onTarget
+    this.#onPrerenderShown = options.onPrerenderShown
     const maxTargets = options.maxTargets ?? DEFAULT_MAX_TARGETS
     if (!Number.isInteger(maxTargets) || maxTargets < 1) {
       throw new PackmeinError('INVALID_INPUT', 'maxTargets must be a whole number of 1 or more')
@@ -200,7 +236,10 @@ export class TargetTree {
       type: 'page',
       kind: 'page',
       parentSessionId: undefined,
+      parentFrameId: undefined,
       url: '',
+      waitingForDebugger: false,
+      isPrerender: false,
     })
     const tree = new TargetTree(client, root, options)
     try {
@@ -211,6 +250,19 @@ export class TargetTree {
       throw error
     }
     return tree
+  }
+
+  /**
+   * Adds a setup that runs, after `onTarget`, for each frame and worker that attaches from now on,
+   * before Chrome lets it run. A capture adds its own, for what it sets up in every target, because
+   * it knows its names only after the tree has started. Returns the call that removes it.
+   */
+  addSetup(setup: (target: Target) => Promise<void>): () => void {
+    this.#setups.push(setup)
+    return () => {
+      const at = this.#setups.indexOf(setup)
+      if (at >= 0) this.#setups.splice(at, 1)
+    }
   }
 
   /** Aborts with the error of a `onTarget` that threw; later targets are left paused. */
@@ -313,10 +365,12 @@ export class TargetTree {
       return
     }
     // A page that Chrome prerenders can become the capture's document, so it is set up like a frame.
-    const kind = attached.subtype === 'prerender' ? 'frame' : (KINDS.get(attached.type) ?? 'other')
+    const isPrerender = attached.subtype === 'prerender'
+    const kind = isPrerender ? 'frame' : (KINDS.get(attached.type) ?? 'other')
     const target = new TrackedTarget(this.#client, {
       ...attached,
       kind,
+      isPrerender,
       parentSessionId: parent.sessionId,
     })
     // A frame that moved to its own process is a target now, not a frame of its parent's.
@@ -338,10 +392,15 @@ export class TargetTree {
         // Another target's setup may have failed while this one waited for its own commands.
         if (this.#halted()) return
         await this.#onTarget(target)
+        for (const setup of [...this.#setups]) {
+          if (this.#halted()) return
+          await setup(target)
+        }
       }
       // A capture that has failed leaves what is still waiting paused.
       if (this.#halted()) return
       await target.session.send('Runtime.runIfWaitingForDebugger')
+      target.waitingForDebugger = false
     } catch (error) {
       // A target that went away while it was set up has nothing left to protect; the capture goes on.
       if (!target.gone.aborted) this.#fail(error)
@@ -365,10 +424,23 @@ export class TargetTree {
 
   #infoChanged(info: Record<string, unknown>): void {
     const url = text(info.url)
-    if (url === undefined) return
     for (const target of this.#targets.values()) {
-      if (target.targetId === info.targetId) target.url = url
+      if (target.targetId !== info.targetId) continue
+      if (url !== undefined) target.url = url
+      if (target.isPrerender && text(info.subtype) !== 'prerender' && !this.#halted()) {
+        target.isPrerender = false
+        this.#showPrerender(target)
+      }
     }
+  }
+
+  #showPrerender(target: TrackedTarget): void {
+    if (this.#onPrerenderShown === undefined) return
+    const work = this.#onPrerenderShown(target).catch((error: unknown) => {
+      if (!target.gone.aborted) this.#fail(error)
+    })
+    this.#admitting.add(work)
+    void work.finally(() => this.#admitting.delete(work))
   }
 
   /** A frame that the process of `owner` reports; `url` is unknown until it navigates. */

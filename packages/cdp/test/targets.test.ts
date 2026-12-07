@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
+  applyPageSettings,
+  applyViewport,
   CdpClient,
   createContext,
   openPage,
@@ -57,13 +59,25 @@ function fakeChrome() {
     emit(method: string, params: object, sessionId?: string) {
       connection.receive({ method, params, ...(sessionId ? { sessionId } : {}) })
     },
-    attach(parent: string, sessionId: string, type: string, url = `http://a.test/${sessionId}`) {
+    attach(
+      parent: string,
+      sessionId: string,
+      type: string,
+      url = `http://a.test/${sessionId}`,
+      extra: { waitingForDebugger?: boolean; parentFrameId?: string } = {},
+    ) {
+      const { waitingForDebugger = true, parentFrameId } = extra
       this.emit(
         'Target.attachedToTarget',
         {
           sessionId,
-          targetInfo: { targetId: `t-${sessionId}`, type, url },
-          waitingForDebugger: true,
+          targetInfo: {
+            targetId: `t-${sessionId}`,
+            type,
+            url,
+            ...(parentFrameId === undefined ? {} : { parentFrameId }),
+          },
+          waitingForDebugger,
         },
         parent,
       )
@@ -77,11 +91,12 @@ async function startTree(
   chrome: Chrome,
   onTarget: TargetTreeOptions['onTarget'] = async () => {},
   maxTargets?: number,
+  onPrerenderShown?: TargetTreeOptions['onPrerenderShown'],
 ) {
   return TargetTree.start(
     chrome.client,
     { targetId: 't-page', session: chrome.client.session('page') },
-    { onTarget, maxTargets },
+    { onTarget, maxTargets, onPrerenderShown },
   )
 }
 
@@ -439,4 +454,150 @@ test('an answer without an id is a protocol failure', async () => {
   const chrome = fakeChrome()
   chrome.connection.onWrite = () => chrome.connection.receive({ id: 1, result: {} })
   await assert.rejects(createContext(chrome.client), { kind: 'protocol' })
+})
+
+test('waitingForDebugger is true while the setup runs and false after the resume', async () => {
+  const chrome = fakeChrome()
+  const seenBySetup: boolean[] = []
+  const tree = await startTree(chrome, async (target) => {
+    seenBySetup.push(target.waitingForDebugger)
+  })
+  chrome.attach('page', 'frame-1', 'iframe')
+  await tree.settled()
+  assert.deepEqual(seenBySetup, [true])
+  assert.equal(tree.targets()[1]?.waitingForDebugger, false)
+  assert.equal(tree.targets()[0]?.waitingForDebugger, false)
+})
+
+test('a target that attached unpaused says so to its setup', async () => {
+  const chrome = fakeChrome()
+  const seenBySetup: boolean[] = []
+  const tree = await startTree(chrome, async (target) => {
+    seenBySetup.push(target.waitingForDebugger)
+  })
+  chrome.attach('page', 'frame-1', 'iframe', undefined, { waitingForDebugger: false })
+  await tree.settled()
+  assert.deepEqual(seenBySetup, [false])
+})
+
+test('a target carries the frame that holds it', async () => {
+  const chrome = fakeChrome()
+  const tree = await startTree(chrome)
+  chrome.attach('page', 'frame-1', 'iframe', undefined, { parentFrameId: 'top' })
+  chrome.attach('page', 'frame-2', 'iframe')
+  await tree.settled()
+  assert.deepEqual(
+    tree.targets().map((target) => target.parentFrameId),
+    [undefined, 'top', undefined],
+  )
+})
+
+test('a setup that is added runs after the first, for targets that attach later, until it is removed', async () => {
+  const chrome = fakeChrome()
+  const order: string[] = []
+  const tree = await startTree(chrome, async (target) => {
+    order.push(`first ${target.sessionId}`)
+  })
+  const remove = tree.addSetup(async (target) => {
+    order.push(`added ${target.sessionId}`)
+  })
+  chrome.attach('page', 'frame-1', 'iframe')
+  await tree.settled()
+  remove()
+  chrome.attach('page', 'frame-2', 'iframe')
+  await tree.settled()
+  assert.deepEqual(order, ['first frame-1', 'added frame-1', 'first frame-2'])
+})
+
+test('an added setup that throws fails the capture and leaves the target paused', async () => {
+  const chrome = fakeChrome()
+  const tree = await startTree(chrome)
+  tree.addSetup(async () => {
+    throw new Error('added setup broke')
+  })
+  chrome.attach('page', 'frame-1', 'iframe')
+  await assert.rejects(tree.settled(), /added setup broke/)
+  assert.ok(!chrome.methods().includes('Runtime.runIfWaitingForDebugger@frame-1'))
+})
+
+function prerenderedPage(chrome: Chrome) {
+  chrome.emit(
+    'Target.attachedToTarget',
+    {
+      sessionId: 'pre',
+      targetInfo: { targetId: 't-pre', type: 'page', subtype: 'prerender', url: 'http://a.test/' },
+      waitingForDebugger: true,
+    },
+    'page',
+  )
+}
+
+test('a prerendered page that becomes the shown document is reported once', async () => {
+  const chrome = fakeChrome()
+  const shown: string[] = []
+  const tree = await startTree(chrome, undefined, undefined, async (target) => {
+    shown.push(target.sessionId)
+  })
+  prerenderedPage(chrome)
+  await tree.settled()
+  assert.deepEqual(shown, [], 'not yet: it is still a prerender')
+  chrome.emit(
+    'Target.targetInfoChanged',
+    {
+      targetInfo: { targetId: 't-pre', type: 'page', subtype: 'prerender', url: 'http://a.test/2' },
+    },
+    'page',
+  )
+  assert.deepEqual(shown, [], 'a change that keeps the subtype is not an activation')
+  const activated = { targetInfo: { targetId: 't-pre', type: 'page', url: 'http://a.test/2' } }
+  chrome.emit('Target.targetInfoChanged', activated, 'page')
+  chrome.emit('Target.targetInfoChanged', activated, 'page')
+  await tree.settled()
+  assert.deepEqual(shown, ['pre'])
+})
+
+test('a prerendered page that is shown gets the viewport and nothing before', async () => {
+  const chrome = fakeChrome()
+  const settings = {
+    javascript: true,
+    viewport: { width: 640, height: 480, scale: 2 },
+    userAgent: 'agent',
+  }
+  const tree = await startTree(
+    chrome,
+    (target) => applyPageSettings(target, settings),
+    undefined,
+    (target) => applyViewport(target, settings),
+  )
+  prerenderedPage(chrome)
+  await tree.settled()
+  const viewportCommands = () =>
+    chrome.sent.filter(({ method }) => method === 'Emulation.setDeviceMetricsOverride')
+  assert.equal(viewportCommands().length, 0)
+  chrome.emit(
+    'Target.targetInfoChanged',
+    { targetInfo: { targetId: 't-pre', type: 'page', url: 'http://a.test/' } },
+    'page',
+  )
+  await tree.settled()
+  assert.deepEqual(
+    viewportCommands().map(({ sessionId, params }) => [sessionId, params]),
+    [['pre', { width: 640, height: 480, deviceScaleFactor: 2, mobile: false }]],
+  )
+})
+
+test('a viewport that fails to apply to a shown prerender fails the capture', async () => {
+  const chrome = fakeChrome()
+  const tree = await startTree(chrome, undefined, undefined, async () => {
+    throw new Error('viewport broke')
+  })
+  prerenderedPage(chrome)
+  await tree.settled()
+  chrome.emit(
+    'Target.targetInfoChanged',
+    { targetInfo: { targetId: 't-pre', type: 'page', url: 'http://a.test/' } },
+    'page',
+  )
+  await assert.rejects(tree.settled(), /viewport broke/)
+  assert.ok(tree.failed.aborted)
 })
