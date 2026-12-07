@@ -116,3 +116,4 @@ make ci
   - `refusedConnections` does not race the wait against a lost page, so a page that crashes during the wait reports the refusal before the crash.
   - No test checks that the bound's timer is cleared on an early end; the test run exits promptly, which shows it only indirectly.
 - **make ci:** see the pull request for the run (GitHub's `code` job with Bun is the gate) and for whether the local queue ran.
+- **Owner decisions, 2026-12-07 (D139 to D142):** 'Yes (Recommended)' for each of the first three open items, in a new todo, [B10g](../ready/B10g-sinkhole-unreadable-request-and-bad-settlems.md): a connection that cannot be parsed is listed at once (D139), `refusedConnections` races its wait against a lost page (D140), and a bad `settleMs` is a `RangeError` (D141). For the extra tests (a Chrome test for skipping callers, a timer-cleared test, 15 to 20 forced-stall runs) the owner chose 'None of them (Recommended)' (D142).
