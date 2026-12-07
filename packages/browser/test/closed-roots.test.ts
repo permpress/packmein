@@ -21,6 +21,8 @@ function fakePage() {
   const saved = {
     call: (fn: never, self: object, args: unknown[] = []) => nativeApply(fn, self, args),
     plain: () => Object.create(null),
+    ownValue: (object: object, name: string) =>
+      Object.getOwnPropertyDescriptor(object, name)?.value,
     shadowRoot: function (this: FakeElement) {
       return this.open
     },
