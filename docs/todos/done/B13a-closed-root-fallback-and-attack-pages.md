@@ -166,3 +166,4 @@ The browser README (the table of how the walk ran, and the fallback rule), the c
 
 - The owner questions are in the PR and the hand-back report.
 - Answered 2026-12-07 (D168): the hook gets `this` undefined and a replaced `ShadowRoot.host` getter keeps `shadow-root-dropped`. [B13b](../ready/B13b-closed-root-fallback-order-and-this.md) builds it.
+- Answered 2026-12-07 (D174): until C5c is built, a Chrome-route page with unreadable closed roots is `partial` with `shadow-root-dropped`. [C5e](../ready/C5e-report-partial-for-unreadable-closed-roots.md) builds it.
