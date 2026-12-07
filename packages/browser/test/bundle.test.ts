@@ -49,3 +49,13 @@ test('the version in the reports is the version of the package', async () => {
   const manifest = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
   assert.equal(VERSION, manifest.version)
 })
+
+test('a namespace object of a bundled module is built from own keys and a descriptor with no prototype', () => {
+  for (const script of [INSTALL_SCRIPT, INJECTED_SCRIPT]) {
+    assert.doesNotMatch(script, /for \(var name in all\)/)
+    if (script.includes('__export')) {
+      assert.match(script, /for \(var name of Object\.keys\(all\)\)/)
+      assert.match(script, /\{ __proto__: null, get: all\[name\], enumerable: true \}/)
+    }
+  }
+})
