@@ -193,7 +193,7 @@ function hasImageType(saved: SavedGetters, map: NamedNodeMap, length: number): b
 }
 
 /** Names the resource that the element's `src` stands for. */
-type ClaimImage = (element: Element, isInput: boolean) => ResourceHandle
+type ClaimImage = (element: Element, isInput: boolean, hasEmptySrc: boolean) => ResourceHandle
 
 function readAttributes(
   saved: SavedGetters,
@@ -226,9 +226,10 @@ function readAttributes(
     if (isInput && isPlain && attributeName === 'value') continue
     // The address is not copied: the handle stands for it, and the host fetches it.
     if (hasImageSrc && isPlain && attributeName === 'src') {
+      const hasEmptySrc = call(saved.attrValue, attr).length === 0
       saved.append(attributes, {
         name: attributeName,
-        value: { resource: claimImage(element, isInput) },
+        value: { resource: claimImage(element, isInput, hasEmptySrc) },
       })
       continue
     }
@@ -509,8 +510,8 @@ function readDocument(
 
   const ops: (ElementOp | TextOp | ShadowOp)[] = []
   const unreadable = createNameCounts(saved)
-  const claimFor: ClaimImage = (element, isInput) =>
-    claimImage(saved, reading.resources, frame, element, isInput)
+  const claimFor: ClaimImage = (element, isInput, hasEmptySrc) =>
+    claimImage(saved, reading.resources, frame, element, isInput, hasEmptySrc)
   // `open[openDepth]` is the node whose children are being read (an element or a shadow root) and
   // `openIds[openDepth]` is its id; `resumes[openDepth]` is set for a shadow root. Depth -1 means that no
   // node is open yet.

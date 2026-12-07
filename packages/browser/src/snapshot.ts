@@ -197,6 +197,8 @@ export async function snapshotWith(
     {
       signal: read.signal,
       totalBytes: typeof read.totalBytes === 'number' ? read.totalBytes : DEFAULT_TOTAL_BYTES,
+      resourceBytes:
+        typeof read.resourceBytes === 'number' ? read.resourceBytes : DEFAULT_RESOURCE_BYTES,
     },
     hostFrames,
   )

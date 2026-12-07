@@ -43,13 +43,14 @@ async function collect(
   hook: unknown,
   signal?: { aborted: boolean },
   totalBytes = 1_000_000,
+  resourceBytes = 1_000_000,
 ): Promise<CaptureItem[]> {
   const items: CaptureItem[] = []
   for await (const item of itemsWithResources(
     saved,
     walked,
     hook as FetchResource,
-    { signal: signal as AbortSignalLike | undefined, totalBytes },
+    { signal: signal as AbortSignalLike | undefined, totalBytes, resourceBytes },
     undefined,
   )) {
     items.push(item)
@@ -233,4 +234,25 @@ test('the bytes that the hook gives are counted, and a capture past totalBytes i
   const two = walkedWith(request('a'), request('b'))
   await assert.doesNotReject(collect(two, hook, undefined, 1_200))
   await assert.rejects(collect(two, hook, undefined, 1_199), refusal('INVALID_INPUT'))
+})
+
+test('an oversized resource leaves the byte budget, as D26 says it cannot fail the call', async () => {
+  const hook = async function* (asked: { url: string }) {
+    yield header(asked.url)
+    yield { ...lastChunk(asked.url), data: new Uint8Array(600) }
+  }
+  const two = walkedWith(request('a'), request('b'))
+  // Each is over resourceBytes (500), so neither counts toward totalBytes (700).
+  const items = await collect(two, hook, undefined, 700, 500)
+  assert.equal(items.length, 4)
+})
+
+test('a hook that throws its own INVALID_INPUT before its header leaves the resource failed', async () => {
+  const hook = () => ({
+    [Symbol.asyncIterator]: () => ({
+      next: () => Promise.reject(new PackmeinError('INVALID_INPUT', 'host says no')),
+    }),
+  })
+  const items = await collect(walkedWith(request('a')), hook)
+  assert.equal(items[0]?.kind === 'resource' && items[0].status, 'failed')
 })

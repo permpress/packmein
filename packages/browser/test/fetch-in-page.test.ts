@@ -11,6 +11,8 @@ const nativeTools = readGetters(globalThis).saved
 
 type Handler = (request: IncomingMessage, response: ServerResponse) => void
 
+const growingClosed = Promise.withResolvers<void>()
+
 const routes: Record<string, Handler> = {
   '/ok.png': (_, response) => {
     response.writeHead(200, { 'content-type': 'image/png' }).end(PNG)
@@ -36,7 +38,10 @@ const routes: Record<string, Handler> = {
   '/growing': (request, response) => {
     response.writeHead(200)
     const timer = setInterval(() => response.write(Buffer.alloc(1_024, 1)), 1)
-    request.on('close', () => clearInterval(timer))
+    request.on('close', () => {
+      clearInterval(timer)
+      growingClosed.resolve()
+    })
   },
   '/stalled': (request, response) => {
     response.writeHead(200)
@@ -162,6 +167,8 @@ test('a body that grows past the limit with no length is cut and oversized', asy
   const { header, chunks } = await fetched('/growing', 10_000)
   assert.equal(header.status, 'oversized')
   assert.deepEqual(chunks, [])
+  // Reading stopped: the server saw the connection close.
+  await growingClosed.promise
 })
 
 test('an abort during the body rejects with ABORTED', async () => {
@@ -293,4 +300,45 @@ test('a data address is shown by its head only, and other addresses as they are'
     'https://cdn.test/a.png?x=a@b',
   )
   assert.equal(shownAddress(`DATA:${'x'.repeat(500)}`).length < 120, true)
+})
+
+test('a network error is tried once more past the cache, and a second error is failed', async () => {
+  const caches: unknown[] = []
+  const nativeFetch = nativeTools.fetch as (...args: unknown[]) => Promise<unknown>
+  const retrying = {
+    ...nativeTools,
+    fetch: function (this: unknown, url: string, init: { cache: string }) {
+      caches.push(init.cache)
+      return caches.length === 1
+        ? Promise.reject(new TypeError('cors'))
+        : nativeFetch.call(globalThis, url, init)
+    },
+  } as unknown as SavedGetters
+  assert.equal((await fetched('/ok.png', 1_000, undefined, retrying)).header.status, 'loaded')
+  assert.deepEqual(caches, ['force-cache', 'no-cache'])
+
+  caches.length = 0
+  const failing = {
+    ...nativeTools,
+    fetch: (_url: string, init: { cache: string }) => {
+      caches.push(init.cache)
+      return Promise.reject(new TypeError('cors'))
+    },
+  } as unknown as SavedGetters
+  assert.equal((await fetched('/ok.png', 1_000, undefined, failing)).header.status, 'failed')
+  assert.deepEqual(caches, ['force-cache', 'no-cache'])
+})
+
+test('a status outside 2xx is not tried again', async () => {
+  let calls = 0
+  const nativeFetch = nativeTools.fetch as (...args: unknown[]) => Promise<unknown>
+  const counting = {
+    ...nativeTools,
+    fetch: (url: string, init: unknown) => {
+      calls += 1
+      return nativeFetch.call(globalThis, url, init)
+    },
+  } as unknown as SavedGetters
+  await fetched('/missing', 1_000, undefined, counting)
+  assert.equal(calls, 1)
 })

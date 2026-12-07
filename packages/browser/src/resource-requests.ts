@@ -4,6 +4,7 @@ import {
   type ResourceHandle,
   type ResourceRequest,
 } from '@packmein/core'
+import { shownAddress } from './fetch-in-page.ts'
 import type { SavedGetters } from './getters.ts'
 
 /**
@@ -28,10 +29,16 @@ export interface PageResourceRequest {
 export interface ResourceRequests {
   readonly list: PageResourceRequest[]
   readonly byAddress: Record<string, PageResourceRequest | undefined>
+  /** The handles in use, so that two addresses that are shown alike still get two. */
+  readonly handles: Record<string, true | undefined>
 }
 
 export function createResourceRequests(saved: SavedGetters): ResourceRequests {
-  return { list: [], byAddress: saved.plain() as unknown as Record<string, PageResourceRequest> }
+  return {
+    list: [],
+    byAddress: saved.plain() as unknown as Record<string, PageResourceRequest>,
+    handles: saved.plain() as unknown as Record<string, true>,
+  }
 }
 
 const IMAGE_LOWER = 'image'
@@ -75,7 +82,19 @@ function imageAddressOf(
 }
 
 /**
- * The handle for the image of `element`, listed once per address. An address too long to be a
+ * The address as the report shows it, which the loss details repeat: credentials and the payload
+ * of a `data:` address are left out. Two addresses that are shown alike get a number each.
+ */
+function uniqueHandle(requests: ResourceRequests, url: string): ResourceHandle {
+  const shown = shownAddress(url)
+  let handle = shown
+  for (let number = 2; requests.handles[handle] === true; number++) handle = `${shown} (${number})`
+  requests.handles[handle] = true
+  return handle
+}
+
+/**
+ * The handle for the image of `element`, listed once per address, named by the address as shown. An address too long to be a
  * record is listed as no address, which fails. If any element shows the address loaded, it is
  * fetched.
  */
@@ -85,16 +104,24 @@ export function claimImage(
   frame: FrameId,
   element: Element,
   isInput: boolean,
+  hasEmptySrc: boolean,
 ): ResourceHandle {
   const found = imageAddressOf(saved, element, isInput)
   const url = found.url.length > RECORD_LIMITS.attributeLength ? '' : found.url
-  const loaded = found.loaded && url !== ''
+  // An empty `src` resolves to the page's own address, which is no image.
+  const loaded = found.loaded && url !== '' && !hasEmptySrc
   const known = requests.byAddress[url]
   if (known !== undefined) {
     if (loaded) known.loaded = true
     return known.handle
   }
-  const request: PageResourceRequest = { handle: url, url, frame, kind: 'image', loaded }
+  const request: PageResourceRequest = {
+    handle: uniqueHandle(requests, url),
+    url,
+    frame,
+    kind: 'image',
+    loaded,
+  }
   requests.byAddress[url] = request
   saved.append(requests.list, request)
   return request.handle

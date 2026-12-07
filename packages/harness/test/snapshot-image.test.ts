@@ -334,7 +334,7 @@ test(
 )
 
 test(
-  "an image that sits behind a cookie is read with the page's own cookie",
+  "an image behind a cookie is not shown without it, and is fetched with the page's own cookie when it is",
   SLOW_BROWSER_TEST,
   async () => {
     const shut = await captured(
@@ -383,6 +383,29 @@ test(
     assert.equal(report.resources[0]?.url, 'data:image/png;base64,...')
     assert.match(report.resources[1]?.url ?? '', /^blob:/)
     assert.equal(dataAddresses(file), 2)
+  },
+)
+
+test(
+  'credentials in an image address stay out of the report, in its loss detail too',
+  SLOW_BROWSER_TEST,
+  async () => {
+    const address = sameOrigin('quarters.png').replace('http://', 'http://user:secret@')
+    const { report } = await captured(sessions.pageWorld, `<img src="${address}">`)
+    assert.equal(report.status, 'partial')
+    assert.equal(JSON.stringify(report).includes('secret'), false)
+  },
+)
+
+test(
+  'an input of type image with an empty src is failed and not fetched',
+  SLOW_BROWSER_TEST,
+  async () => {
+    const { report } = await captured(sessions.pageWorld, `<input type="image" src="">`)
+    assert.deepEqual(
+      report.resources.map(({ outcome }) => outcome),
+      ['failed'],
+    )
   },
 )
 

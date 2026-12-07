@@ -3,6 +3,7 @@ import {
   type CaptureItem,
   type FetchResource,
   PackmeinError,
+  type ResourceChunk,
   type ResourceRecord,
 } from '@packmein/core'
 import { shownAddress } from './fetch-in-page.ts'
@@ -12,11 +13,16 @@ import type { WalkResult } from './walk.ts'
 
 const ABORTED_MESSAGE = 'the capture was aborted'
 
+/** The refusals that this module makes itself: only these end the capture when a hook is being read. */
+const ownRefusals = new WeakSet<Error>()
+
 function refuse(request: PageResourceRequest, why: string): never {
-  throw new PackmeinError(
+  const error = new PackmeinError(
     'INVALID_INPUT',
     `the resource hook for "${shownAddress(request.url)}" ${why}`,
   )
+  ownRefusals.add(error)
+  throw error
 }
 
 /** An object with no prototype, so that yielding it never asks `Object.prototype` for a `then`. */
@@ -52,8 +58,8 @@ function ownedItem(
   if (kind !== (hasHeader ? 'chunk' : 'resource')) {
     refuse(request, hasHeader ? `gave a ${kind} after its header` : `began with a ${kind}`)
   }
-  if (item.kind === 'chunk') {
-    const { index, data, last } = item
+  if (kind === 'chunk') {
+    const { index, data, last } = item as ResourceChunk
     return plainItem(saved, { kind: 'chunk', handle: request.handle, index, data, last })
   }
   const { url, status, mediaType, bytes, sha256, via } = item as ResourceRecord
@@ -69,15 +75,25 @@ function ownedItem(
   } as ResourceRecord)
 }
 
-/** What the fetched resources of one capture add up to, against the most the file may embed. */
+/**
+ * What the fetched resources of one capture add up to, against the most the file may embed. A
+ * resource that passes `resourceBytes` is oversized and never embedded (D26), so its bytes leave
+ * the sum. Types that the serializer refuses still count: this guards memory, not the file.
+ */
 interface ByteBudget {
   fetched: number
   readonly limit: number
+  readonly resourceBytes: number
 }
 
-function spend(budget: ByteBudget, item: CaptureItem): void {
+/** Counts the bytes of one request's chunk; `own` is what that request has given so far. */
+function spend(budget: ByteBudget, own: { bytes: number }, item: CaptureItem): void {
   if (item.kind !== 'chunk') return
+  const before = own.bytes
+  own.bytes += item.data.length
+  if (before > budget.resourceBytes) return
   budget.fetched += item.data.length
+  if (own.bytes > budget.resourceBytes) budget.fetched -= own.bytes
   if (budget.fetched > budget.limit) {
     throw new PackmeinError(
       'INVALID_INPUT',
@@ -99,17 +115,18 @@ async function* itemsOfRequest(
   budget: ByteBudget,
 ): AsyncGenerator<CaptureItem> {
   let hasHeader = false
+  const own = { bytes: 0 }
   try {
     const { url, frame, kind } = request
     for await (const item of fetchResource({ url, frame, kind }, signal)) {
       const owned = ownedItem(saved, request, item, hasHeader)
-      spend(budget, owned)
+      spend(budget, own, owned)
       hasHeader = true
       yield owned
     }
   } catch (cause) {
     if (signal?.aborted === true) throw new PackmeinError('ABORTED', ABORTED_MESSAGE, { cause })
-    if (hasHeader || (cause instanceof PackmeinError && cause.code === 'INVALID_INPUT')) throw cause
+    if (hasHeader || (cause instanceof Error && ownRefusals.has(cause))) throw cause
     yield failedHeader(saved, request)
     return
   }
@@ -127,11 +144,11 @@ export async function* itemsWithResources(
   saved: SavedGetters,
   walked: WalkResult,
   fetchResource: FetchResource,
-  options: { signal: AbortSignalLike | undefined; totalBytes: number },
+  options: { signal: AbortSignalLike | undefined; totalBytes: number; resourceBytes: number },
   before: AsyncIterable<CaptureItem> | undefined,
 ): AsyncGenerator<CaptureItem> {
   const { signal } = options
-  const budget = { fetched: 0, limit: options.totalBytes }
+  const budget = { fetched: 0, limit: options.totalBytes, resourceBytes: options.resourceBytes }
   if (before === undefined) {
     for (let at = 0; at < walked.records.length; at++) yield walked.records[at] as CaptureItem
   } else {

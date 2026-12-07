@@ -15,6 +15,8 @@ export interface PageFetcherOptions {
   saved: SavedGetters
 }
 
+type SavedFetch = NonNullable<SavedGetters['fetch']>
+
 type Outcome = { status: 'loaded'; bytes: Uint8Array } | { status: 'failed' | 'oversized' }
 
 const ABORTED_MESSAGE = 'the capture was aborted'
@@ -154,30 +156,52 @@ function createReader(saved: SavedGetters, resourceBytes: number) {
     }
   }
 
+  /** One request. `'rejected'` is a network or CORS error, which another cache mode may cure. */
+  async function attempt(
+    url: string,
+    signal: AbortSignal,
+    cache: 'force-cache' | 'no-cache',
+  ): Promise<Outcome | 'rejected'> {
+    // Every member is set: `fetch` reads its options as a dictionary, so one that is left out
+    // would be taken from `Object.prototype`. Cookies go only to the page's own origin.
+    const init = saved.plain() as Record<string, unknown>
+    init.method = 'GET'
+    init.mode = 'cors'
+    init.redirect = 'follow'
+    init.credentials = 'same-origin'
+    init.cache = cache
+    init.signal = signal
+    let response: unknown
+    try {
+      response = await call(saved.fetch as SavedFetch, saved.global, [url, init])
+    } catch (cause) {
+      if (signal.aborted) throw cause
+      return 'rejected'
+    }
+    if (typeof response !== 'object' || response === null) return { status: 'failed' }
+    return readResponse(response)
+  }
+
+  async function retried(url: string, signal: AbortSignal): Promise<Outcome> {
+    const second = await attempt(url, signal, 'no-cache')
+    return second === 'rejected' ? { status: 'failed' } : second
+  }
+
   return async function read(url: string, signal: AbortSignalLike | undefined): Promise<Outcome> {
     if (saved.fetch === undefined) return { status: 'failed' }
     // `fetch` takes only a real `AbortSignal`, and the host's may be any `AbortSignalLike`.
     const controller = new AbortController()
     const stop = () => controller.abort()
-    if (signal?.aborted === true) stop()
-    signal?.addEventListener('abort', stop)
     try {
-      // Every member is set: `fetch` reads its options as a dictionary, so one that is left out
-      // would be taken from `Object.prototype`. Cookies go only to the page's own origin, and the
-      // HTTP cache supplies what the page already drew.
-      const init = saved.plain() as Record<string, unknown>
-      init.method = 'GET'
-      init.mode = 'cors'
-      init.redirect = 'follow'
-      init.credentials = 'same-origin'
-      init.cache = 'force-cache'
-      init.signal = controller.signal
-      const response = await call(saved.fetch, saved.global, [url, init])
-      if (typeof response !== 'object' || response === null) return { status: 'failed' }
-      return await readResponse(response)
+      if (signal?.aborted === true) stop()
+      signal?.addEventListener('abort', stop)
+      // The HTTP cache first, which supplies what the page already drew. A server that sends its
+      // CORS header only to a request that has an origin leaves a cached copy that fails the check,
+      // so a rejection is tried once more past the cache.
+      const first = await attempt(url, controller.signal, 'force-cache')
+      return first === 'rejected' ? await retried(url, controller.signal) : first
     } catch (cause) {
       if (signal?.aborted === true) throw new PackmeinError('ABORTED', ABORTED_MESSAGE, { cause })
-      // A network error, or a cross-origin answer that the page may not read.
       return { status: 'failed' }
     } finally {
       signal?.removeEventListener('abort', stop)
