@@ -12,8 +12,13 @@ export type FetchResource = (
   signal?: AbortSignalLike,
 ) => AsyncIterable<CaptureItem>
 
+/**
+ * Captures the frame that the page could not read, and answers with its records: a `frame` record
+ * for `request.frame`, then its `nodes`. A frame nested in it takes its id from `firstFreeFrame` on,
+ * so that its ids meet none that the page's own walk or another hook's frame used.
+ */
 export type CaptureFrame = (
-  request: { frame: FrameId; url: string },
+  request: { frame: FrameId; url: string; firstFreeFrame: FrameId },
   signal?: AbortSignalLike,
 ) => AsyncIterable<CaptureItem>
 

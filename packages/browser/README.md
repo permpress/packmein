@@ -48,9 +48,27 @@ The frozen hook object does not carry the lookup, so a page that finds the hook'
 
 - a root that the HTML parser makes from `<template shadowrootmode="closed">`, which never passes through `attachShadow`;
 - a root made by `setHTMLUnsafe`, or by cloning a host with a clonable root;
-- a root made through another realm's `attachShadow`, such as an `iframe`'s;
+- a root made through another realm's `attachShadow`, such as an `iframe`'s (see the next section);
 - a root made before a late install;
 - manual slot assignment (`slot.assign`), which the walk does not read.
+
+## Frames: the walker reads what the page can read, and the host supplies the rest
+
+The walker reads each `iframe` through the saved `contentDocument` getter, in the same synchronous step as the rest of the page. A frame is readable when its document is HTML, has an `html` root, is no longer `loading`, and is not the first `about:blank` of a frame whose `src` or `srcdoc` names a page. The walker reads it in document order, gives it the next frame id of the capture (the top frame is 0), and numbers its nodes from 1. The `iframe`'s operation carries `childFrame`. All frames share `limits.nodes`, and `limits.frameDepth` (default 8, at most 64) stops the descent.
+
+| Frame                                                                                                                       | What the walker does                                | In the file                                                                        |
+| --------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| Same origin, `srcdoc` that has loaded, `about:blank`, a sandbox with `allow-same-origin`                                    | Reads it                                            | Its text, in a sandboxed `srcdoc` frame                                            |
+| Another origin, a sandbox without `allow-same-origin`, a `src` or `srcdoc` that has not loaded, a document that is not HTML | Sets `childFrame`, adds an entry to `frameRequests` | The records of the `captureFrame` hook, else an empty frame and `frame-unreadable` |
+| Deeper than `limits.frameDepth`                                                                                             | Reads nothing, sets no `childFrame`, asks no hook   | An empty frame and `frame-unreadable`                                              |
+
+A frame that has not loaded still shows its first `about:blank`. The walker never reads that as an empty page: it asks the hook instead.
+
+`snapshot(document, options, { captureFrame })` calls the hook for each entry of `frameRequests` after the copy, one frame at a time, with `{ frame, url, firstFreeFrame }`. The hook answers with the records of that frame: a `frame` record for `frame`, then its `nodes`. A frame nested in its answer takes ids from `firstFreeFrame` on, and the next request starts after the highest id that the hook used. `snapshot` holds a hook's records until its iterator ends, so a hook that throws leaves nothing of its frame behind. A hook may define only the frame it was asked for and frames from `firstFreeFrame` on. It may write only into frames it defined. A hook that breaks either rule, names a child below `firstFreeFrame`, or returns more than `RECORD_LIMITS.nodes` items fails the capture with `INVALID_INPUT`. An abort is passed on as `ABORTED`. Any other throw leaves the frame empty.
+
+A frame that the walker reads through its parent has its own `attachShadow`, which the tracker never wrapped. The walk therefore reports `shadowRoots: 'open-only'` once it reads any frame, unless the host passed a `closedShadowRoot` lookup, which covers every element. The `captureFrame` hook's own records are the host's to report.
+
+The parent's saved getters read the child's nodes, so a child's scripts cannot swap the functions it reads with. Only E10's one cross-realm trick was tried against this. A late walk's getters may already be replaced, in frames as on the top page. The serializer drops the `src` of every frame it writes and reports `reference-dropped`, so a page with frames is `partial` today.
 
 ## Two scripts let a host read the page before page code runs
 
@@ -58,8 +76,8 @@ The frozen hook object does not carry the lookup, so a page that finds the hook'
 
 The host wraps `INSTALL_SCRIPT` in a function with two parameters, `PACKMEIN_MODE` and `PACKMEIN_HOOK` (a random name), and registers it with `Page.addScriptToEvaluateOnNewDocument`, with a `worldName` for an isolated world. The script saves the getters and defines one frozen object on `window[PACKMEIN_HOOK]`, which cannot be assigned, redefined or deleted. The object carries a `walk(document, options)` made at document start, so a page that replaces a built-in later cannot change the code that reads it.
 
-`INJECTED_SCRIPT` is an expression, to be evaluated with a `PACKMEIN_HOOK` parameter in the same world. Its value has two methods: `walk(optionsJson)` and `run(optionsJson)`, which returns the report and the file as base64 chunks of at most 8 MiB of raw bytes. Without a hook it installs late. A host must wrap it as described, because a bare script would take its hook name from a page global. It brings the packer and the serializer into the page, and `Array`, `Map`, `Set` and `JSON` there are the page's own: a page that replaced them before it ran can change what `run` packs and verifies. Only `walk` on the hook, and `run` in an isolated world, are held against such a page. The Chrome route should take the records from the hook and pack them in the host.
+`INJECTED_SCRIPT` is an expression, to be evaluated with a `PACKMEIN_HOOK` parameter in the same world. Its value has two methods, `walk(optionsJson)` and `run(optionsJson, hooks)`. `hooks` is an object of functions in the same page. `run` returns the report and the file as base64 chunks of at most 8 MiB of raw bytes. Without a hook it installs late. A host must wrap it as described, because a bare script would take its hook name from a page global. It brings the packer and the serializer into the page, and `Array`, `Map`, `Set` and `JSON` there are the page's own: a page that replaced them before it ran can change what `run` packs and verifies. Only `walk` on the hook, and `run` in an isolated world, are held against such a page. The Chrome route should take the records from the hook and pack them in the host.
 
 ## Only Chrome has been tested
 
-The tests in `packages/harness` run the scripts in Chrome only. Saved files are also opened offline in Firefox and WebKit. These are untested: the scripts in those engines, a Content Security Policy that forbids injected scripts, extension worlds, and frames that the hook does not cover (`srcdoc`, `document.write`, popups). `dist/` declarations of `walk`, `snapshot` and the hook types name DOM types, so a package that compiles against them needs `lib: dom` or `skipLibCheck`.
+The tests in `packages/harness` run the scripts in Chrome only. Saved files are also opened offline in Firefox and WebKit. These are untested: the scripts in those engines, a Content Security Policy that forbids injected scripts, extension worlds, and popups, and cross-origin frames that `captureFrame` does not answer. `dist/` declarations of `walk`, `snapshot` and the hook types name DOM types, so a package that compiles against them needs `lib: dom` or `skipLibCheck`.

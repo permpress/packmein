@@ -38,7 +38,7 @@ Finish three things that B13's review left open. A host's `closedShadowRoot` tha
 **Out of scope:**
 
 - Exposing the lookup on the hook object, a rename of `tracked`, wrapping `setHTMLUnsafe`, `cloneNode` or an iframe's `attachShadow` (D151, D152).
-- Frames: [B14](B14-frames.md) keeps one `shadowRoots` value for the whole capture.
+- Frames: [B14](../done/B14-frames.md) keeps one `shadowRoots` value for the whole capture.
 - The `shadow-root-dropped` detail text, confirmed as built (D155).
 
 ## Target files

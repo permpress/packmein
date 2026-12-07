@@ -8,15 +8,11 @@ import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 import type { WalkResult } from '@packmein/browser'
 import { compare } from '../src/compare.ts'
-import { type ChromeSession, evaluateInChrome } from '../src/in-chrome.ts'
-import { loadManifest } from '../src/manifest.ts'
-import { checkOffline } from '../src/open-offline.ts'
+import { evaluateInChrome } from '../src/in-chrome.ts'
 import { readSavedText } from '../src/reference.ts'
 import { startFixtureServer } from '../src/server.ts'
 import { BROWSER_TEST } from './offline-helpers.ts'
 import {
-  type Attempt,
-  attempting,
   bytesOf,
   hookWalkExpression,
   injectedExpression,
@@ -26,10 +22,9 @@ import {
   type RunResult,
   randomHookName,
   runExpression,
-  type ServedPages,
-  servePages,
 } from './snapshot-helpers.ts'
-import { FILE_SESSION_LIMIT_MS, openLimitedSession } from './step-limit.ts'
+import { checkSavedFixture, useWalkSessions, walkerFor } from './snapshot-sessions.ts'
+import { openLimitedSession } from './step-limit.ts'
 import { assertScoresLikeSavedFixture, readLiveMeasures } from './text-scores.ts'
 
 const SLOW_BROWSER_TEST = { ...BROWSER_TEST, timeout: 300_000 }
@@ -47,54 +42,8 @@ const BUILT = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title
   open.append(...document.getElementById('open').childNodes)
 </script></body></html>`
 
-let pages: ServedPages
-let pageWorld: ChromeSession
-let isolated: ChromeSession
-let late: ChromeSession
-// Bun runs a hook even when every test is skipped, and three sessions outlast its 5 s hook limit.
-const runsBrowsers = !BROWSER_TEST.skip
-before(async () => {
-  if (!runsBrowsers) return
-  pages = await servePages({ 'plain.html': PLAIN, 'built.html': BUILT })
-  const common = { timeLimitMs: FILE_SESSION_LIMIT_MS, localOrigins: pages.server.origins }
-  pageWorld = await openLimitedSession({
-    ...common,
-    url: pages.url('plain.html'),
-    earlyScripts: [{ source: installScript('new-document', HOOK) }],
-  })
-  isolated = await openLimitedSession({
-    ...common,
-    url: pages.url('plain.html'),
-    earlyScripts: [{ source: installScript('isolated-world', HOOK), worldName: WORLD }],
-    world: WORLD,
-  })
-  late = await openLimitedSession({ ...common, url: pages.url('plain.html') })
-}, BROWSER_TEST)
-after(async () => {
-  if (!runsBrowsers) return
-  try {
-    await Promise.all([pageWorld?.close(), isolated?.close(), late?.close()])
-  } finally {
-    await pages?.close()
-  }
-}, BROWSER_TEST)
-
-/** Runs `setup` (page script that builds a body) in `session`, then `walk`, and gives the result or the refusal. */
-async function attemptWalk(
-  session: ChromeSession,
-  setup: string,
-  walk = hookWalkExpression(HOOK),
-): Promise<Attempt<WalkResult>> {
-  const expression = `(() => { ${setup}; return ${walk} })()`
-  return (await session.evaluate(attempting(expression))) as Attempt<WalkResult>
-}
-
-async function walked(session: ChromeSession, setup: string, walk?: string): Promise<WalkResult> {
-  const result = await attemptWalk(session, setup, walk)
-  assert.equal(result.ok, true, result.ok ? '' : `${result.code}: ${result.message}`)
-  if (!result.ok) throw new Error('unreachable')
-  return result.value
-}
+const sessions = useWalkSessions({ 'plain.html': PLAIN, 'built.html': BUILT }, HOOK, WORLD)
+const { walked, assertNodeLimitIsTight } = walkerFor(HOOK)
 
 /** `document.body.innerHTML = html` and then the `attach` calls, as one setup script. */
 const body = (html: string, attach = ''): string =>
@@ -108,7 +57,7 @@ test(
   'a closed root made after the install is read, and written open with its text',
   SLOW_BROWSER_TEST,
   async () => {
-    const result = (await pageWorld.evaluate(`(() => {
+    const result = (await sessions.pageWorld.evaluate(`(() => {
     document.body.innerHTML = '<div id="h"></div>'
     document.getElementById('h').attachShadow({ mode: 'closed' }).innerHTML = '<p>Secret closed text.</p>'
     return ${runExpression(HOOK)}
@@ -130,7 +79,7 @@ test(
   BROWSER_TEST,
   async () => {
     const result = await walked(
-      pageWorld,
+      sessions.pageWorld,
       body(
         '<div id="a"><span>light</span></div><div id="b"></div><x-card></x-card>',
         `document.getElementById('a').attachShadow({ mode: 'open' }).innerHTML = '<p>inside</p>'
@@ -162,7 +111,7 @@ test(
   BROWSER_TEST,
   async () => {
     const result = await walked(
-      pageWorld,
+      sessions.pageWorld,
       body(
         '<div id="a"></div>',
         `const one = document.getElementById('a').attachShadow({ mode: 'closed' })
@@ -185,7 +134,7 @@ test(
   BROWSER_TEST,
   async () => {
     const result = await walked(
-      pageWorld,
+      sessions.pageWorld,
       body(
         '<x-card><h2 slot="title">Title</h2><p>Body</p></x-card>',
         `document.querySelector('x-card').attachShadow({ mode: 'closed' }).innerHTML =
@@ -211,7 +160,7 @@ test(
   BROWSER_TEST,
   async () => {
     const result = await walked(
-      pageWorld,
+      sessions.pageWorld,
       body(
         '<div id="h"><p id="p">Assigned by script</p></div>',
         `const root = document.getElementById('h').attachShadow({ mode: 'closed', slotAssignment: 'manual' })
@@ -230,7 +179,7 @@ test(
 
 test('a root with no children and a root with a text node are read', BROWSER_TEST, async () => {
   const result = await walked(
-    pageWorld,
+    sessions.pageWorld,
     body(
       '<div id="a"><b>kept</b></div><div id="b"></div>',
       `document.getElementById('a').attachShadow({ mode: 'closed' })
@@ -253,8 +202,8 @@ test(
   BROWSER_TEST,
   async () => {
     const own = await openLimitedSession({
-      url: pages.url('plain.html'),
-      localOrigins: pages.server.origins,
+      url: sessions.pages.url('plain.html'),
+      localOrigins: sessions.pages.server.origins,
       earlyScripts: [{ source: installScript('new-document', HOOK) }],
     })
     try {
@@ -282,8 +231,8 @@ test(
   async () => {
     // Its own session: the page replaces built-ins and never puts them back.
     const own = await openLimitedSession({
-      url: pages.url('plain.html'),
-      localOrigins: pages.server.origins,
+      url: sessions.pages.url('plain.html'),
+      localOrigins: sessions.pages.server.origins,
       earlyScripts: [{ source: installScript('new-document', HOOK) }],
     })
     try {
@@ -310,7 +259,7 @@ test(
 )
 
 test('the hook object does not carry the lookup of closed roots', BROWSER_TEST, async () => {
-  const answer = await pageWorld.evaluate(
+  const answer = await sessions.pageWorld.evaluate(
     `(() => { const hook = window[${JSON.stringify(HOOK)}]; return [typeof hook.walk, hook.closedRoots === undefined, Object.isFrozen(hook)] })()`,
   )
   assert.deepEqual(answer, ['function', true, true])
@@ -321,7 +270,7 @@ test(
   BROWSER_TEST,
   async () => {
     const result = await walked(
-      isolated,
+      sessions.isolated,
       body('<div id="a"></div>'),
       hookWalkExpression(
         HOOK,
@@ -336,7 +285,7 @@ test(
   'the wrapper keeps the name, the length, the descriptor and the native look of attachShadow',
   BROWSER_TEST,
   async () => {
-    const seen = (await pageWorld.evaluate(`(() => {
+    const seen = (await sessions.pageWorld.evaluate(`(() => {
     const method = Element.prototype.attachShadow
     const descriptor = Object.getOwnPropertyDescriptor(Element.prototype, 'attachShadow')
     return {
@@ -370,8 +319,8 @@ test('the tracker leaves the tree of the page as it was', SLOW_BROWSER_TEST, asy
   const [tracked, plain] = await Promise.all(
     ['new-document', undefined].map(async (mode) => {
       const [answer] = await evaluateInChrome([read], {
-        url: pages.url('built.html'),
-        localOrigins: pages.server.origins,
+        url: sessions.pages.url('built.html'),
+        localOrigins: sessions.pages.server.origins,
         ...(mode === undefined
           ? {}
           : { earlyScripts: [{ source: installScript('new-document', randomHookName()) }] }),
@@ -387,8 +336,8 @@ test(
   SLOW_BROWSER_TEST,
   async () => {
     const [result] = (await evaluateInChrome([runExpression(randomHookName())], {
-      url: pages.url('built.html'),
-      localOrigins: pages.server.origins,
+      url: sessions.pages.url('built.html'),
+      localOrigins: sessions.pages.server.origins,
     })) as [RunResult]
     const file = bytesOf(result).toString('utf8')
     assert.match(file, /Open at load\./)
@@ -405,7 +354,7 @@ test(
 
 test('in an isolated world open roots are read and closed ones are not', BROWSER_TEST, async () => {
   const result = await walked(
-    isolated,
+    sessions.isolated,
     body(
       '<div id="a"></div><div id="b"></div>',
       `document.getElementById('a').attachShadow({ mode: 'open' }).innerHTML = '<p>open</p>'
@@ -422,7 +371,7 @@ test(
   BROWSER_TEST,
   async () => {
     const result = await walked(
-      isolated,
+      sessions.isolated,
       `${body('<div id="a"></div><div id="b"><i>light</i></div>')}
      const rootA = document.getElementById('a').attachShadow({ mode: 'closed' })
      rootA.innerHTML = '<p>from the hook</p>'`,
@@ -453,7 +402,7 @@ test(
     }
     for (const [name, answer] of Object.entries(answers)) {
       const result = await walked(
-        isolated,
+        sessions.isolated,
         `${body('<div id="a"><b>kept</b></div>')}
        const other = document.createElement('div').attachShadow({ mode: 'closed' })`,
         hookWalkExpression(
@@ -478,7 +427,7 @@ test(
   async () => {
     for (const answer of ['null', 'undefined']) {
       const result = await walked(
-        isolated,
+        sessions.isolated,
         body('<div id="a"></div>'),
         hookWalkExpression(HOOK, `{ closedShadowRoot: () => ${answer} }`),
       )
@@ -498,14 +447,14 @@ test(
   async () => {
     try {
       const result = await walked(
-        isolated,
+        sessions.isolated,
         `${body('<div id="a"></div>')}
      Object.prototype.closedShadowRoot = () => { throw new Error('planted') }`,
       )
       assert.deepEqual(result.losses, [])
       assert.equal(result.shadowRoots, 'open-only')
     } finally {
-      await isolated.evaluate('delete Object.prototype.closedShadowRoot')
+      await sessions.isolated.evaluate('delete Object.prototype.closedShadowRoot')
     }
   },
 )
@@ -515,8 +464,8 @@ test(
   BROWSER_TEST,
   async () => {
     const own = await openLimitedSession({
-      url: pages.url('plain.html'),
-      localOrigins: pages.server.origins,
+      url: sessions.pages.url('plain.html'),
+      localOrigins: sessions.pages.server.origins,
       earlyScripts: [{ source: installScript('new-document', HOOK) }],
     })
     try {
@@ -540,8 +489,8 @@ test(
   BROWSER_TEST,
   async () => {
     const own = await openLimitedSession({
-      url: pages.url('plain.html'),
-      localOrigins: pages.server.origins,
+      url: sessions.pages.url('plain.html'),
+      localOrigins: sessions.pages.server.origins,
     })
     try {
       const answer = (await own.evaluate(`(async () => {
@@ -568,25 +517,13 @@ test(
      document.getElementById('b').attachShadow({ mode: 'open' })`,
     )
     // html, head, meta, title, title text, body, 2 divs, 2 roots, p and its text.
-    const whole = opsOf(await walked(pageWorld, setup)).length
-    const exact = await attemptWalk(
-      pageWorld,
-      setup,
-      hookWalkExpression(HOOK, `{ limits: { nodes: ${whole} } }`),
-    )
-    assert.equal(exact.ok, true)
-    const over = await attemptWalk(
-      pageWorld,
-      setup,
-      hookWalkExpression(HOOK, `{ limits: { nodes: ${whole - 1} } }`),
-    )
-    assert.ok(!over.ok && over.code === 'INVALID_INPUT' && /limits\.nodes/.test(over.message))
+    await assertNodeLimitIsTight(sessions.pageWorld, setup, (result) => opsOf(result).length)
   },
 )
 
 test('a late walk with an open root is not flagged as replaced', BROWSER_TEST, async () => {
   const result = await walked(
-    late,
+    sessions.late,
     body(
       '<div id="a"><i>light</i></div>',
       `document.getElementById('a').attachShadow({ mode: 'open' }).innerHTML = '<p>inside</p>'`,
@@ -620,42 +557,9 @@ for (const { fixture, mode } of FIXTURE_CASES) {
     `the ${fixture} fixture, saved in ${mode} mode, scores like the hand-written file`,
     SLOW_BROWSER_TEST,
     async () => {
-      const server = await startFixtureServer()
-      try {
-        const url = `${server.origins[0]}/${fixture}/page.html`
-        const hook = randomHookName()
-        const isolatedMode = mode === 'isolated-world'
-        const [result] = (await evaluateInChrome([runExpression(hook)], {
-          url,
-          localOrigins: server.origins,
-          earlyScripts: [
-            { source: installScript(mode, hook), ...(isolatedMode ? { worldName: WORLD } : {}) },
-          ],
-          ...(isolatedMode ? { world: WORLD } : {}),
-        })) as [RunResult]
-
-        const path = join(folder, `${fixture}-${mode}.html`)
-        await writeFile(path, bytesOf(result))
-        for (const engine of ['chromium', 'firefox', 'webkit'] as const) {
-          assert.deepEqual(await checkOffline(path, { engine }), [], engine)
-        }
-        await assertScoresLikeSavedFixture(
-          fixture,
-          path,
-          await readLiveMeasures(url, server.origins),
-        )
-
-        assert.equal(result.report.status, 'complete')
-        const expected = (await loadManifest(fixture)).routes.page
-        assert.deepEqual(
-          result.report.losses.map((loss) => loss.code),
-          expected.losses,
-        )
-        assert.deepEqual(result.report.resources, expected.resources)
-        assert.equal(result.report.shadowRoots, mode === 'new-document' ? 'tracked' : 'open-only')
-      } finally {
-        await server.close()
-      }
+      const result = await checkSavedFixture(fixture, mode, WORLD, folder)
+      assert.equal(result.report.status, 'complete')
+      assert.equal(result.report.shadowRoots, mode === 'new-document' ? 'tracked' : 'open-only')
     },
   )
 }

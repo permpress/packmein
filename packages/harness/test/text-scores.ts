@@ -19,13 +19,13 @@ import { readLiveState, readSavedState } from '../src/state.ts'
 import {
   FIXTURE_BOX_LIMIT_PX,
   FIXTURE_BOX_THRESHOLDS,
-  FIXTURE_PIXEL_THRESHOLDS,
   FIXTURE_PIXEL_TOLERANCE,
   FIXTURE_RESOURCE_THRESHOLDS,
   FIXTURE_SIZE_THRESHOLDS,
   FIXTURE_STATE_THRESHOLDS,
   FIXTURE_THRESHOLDS,
   failedScores,
+  fixturePixelThresholds,
 } from '../src/thresholds.ts'
 
 /** Every measure of the harness, for the file at `path` against the live measures `live`. */
@@ -71,7 +71,7 @@ export async function assertScoresLikeSavedFixture(
   assert.deepEqual(failedScores(made.text, FIXTURE_THRESHOLDS), [])
   assert.deepEqual(failedScores(made.resources, FIXTURE_RESOURCE_THRESHOLDS), [])
   assert.deepEqual(failedScores(made.boxes, FIXTURE_BOX_THRESHOLDS), [])
-  assert.deepEqual(failedScores(made.pixels, FIXTURE_PIXEL_THRESHOLDS), [])
+  assert.deepEqual(failedScores(made.pixels, fixturePixelThresholds(fixture)), [])
   assert.deepEqual(failedScores(made.state, FIXTURE_STATE_THRESHOLDS), [])
   assert.deepEqual(failedScores(made.size, FIXTURE_SIZE_THRESHOLDS), [])
   assert.deepEqual(made, handWritten)

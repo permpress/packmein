@@ -1,14 +1,8 @@
-import {
-  type GettersSource,
-  type Loss,
-  PackmeinError,
-  RECORD_LIMITS,
-  type ReportFlag,
-} from '@packmein/core'
+import { type GettersSource, type Loss, PackmeinError, type ReportFlag } from '@packmein/core'
 import type { ClosedRoots } from './closed-roots.ts'
 import { compareWithFrame } from './frame-check.ts'
 import { type SavedGetters, saveGetters } from './getters.ts'
-import type { Tree, WalkOptions, WalkResult } from './walk.ts'
+import type { CaptureRead, WalkLimits, WalkOptions, WalkResult } from './walk.ts'
 
 /**
  * Where the install script runs. `new-document` is the page's own world at document start,
@@ -45,7 +39,12 @@ export interface Installed {
    * very records that are returned. Always an own property, for the reason above.
    */
   readonly judge:
-    | ((document: Document, read: Tree, closedRoots: ClosedRoots | undefined) => Judgement)
+    | ((
+        document: Document,
+        read: CaptureRead,
+        limits: WalkLimits,
+        closedRoots: ClosedRoots | undefined,
+      ) => Judgement)
     | undefined
   /**
    * The closed shadow roots that the page made after document start, when the install script wrapped
@@ -109,10 +108,11 @@ function listed(names: readonly string[]): string {
 function late(saved: SavedGetters, suspects: readonly string[]): Installed {
   const judge = (
     document: Document,
-    read: Tree,
+    read: CaptureRead,
+    limits: WalkLimits,
     closedRoots: ClosedRoots | undefined,
   ): Judgement => {
-    const verdict = compareWithFrame(document, saved, read, RECORD_LIMITS.nodes, closedRoots)
+    const verdict = compareWithFrame(document, saved, read, limits, closedRoots)
     const differs = verdict === 'differs'
     const flagged = suspects.length > 0 || differs
     const flags: ReportFlag[] = []

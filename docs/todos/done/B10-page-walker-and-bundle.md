@@ -28,7 +28,7 @@ Make the first fixture pass end to end. The walker reads the live `text` fixture
 
 **In scope:** `walk` for documents, elements, text and attributes of the light tree; `snapshot`; the option check of the page route; the bundle and its build; the hook types that need a DOM type; the first end-to-end test.
 
-**Out of scope, one todo each in row 11 (now written: B11a to B18 and the research todos E11 and E12, in [plan 9.4](../../plans/packmein-v1.md)):** CSS rewriting and computed styles (the styles todo; until then every `style` element and attribute is dropped with the loss `style-dropped`, D24); resources and their fetching (`fetchResource` hook); open and closed shadow trees (the `closedShadowRoot` hook is only typed here); form and canvas state and secrets; frames (`captureFrame` hook is only typed here); scrolling; lazy content.
+**Out of scope, one todo each in row 11 (now written: B11a to B18 and the research todos E11 and E12, in [plan 9.4](../../plans/packmein-v1.md)):** CSS rewriting and computed styles (the styles todo; until then every `style` element and attribute is dropped with the loss `style-dropped`, D24); resources and their fetching (`fetchResource` hook); open and closed shadow trees (the `closedShadowRoot` hook is only typed here); form and canvas state and secrets; frames (`captureFrame` hook is only typed here; [B14](B14-frames.md) built it); scrolling; lazy content.
 
 ## The owner's decisions that shape this todo
 
