@@ -67,6 +67,10 @@ export interface Report {
    * Whether closed shadow roots were tracked (`tracked`) or only open ones could be read
    * (`open-only`). A closed root is written open and adds no loss (D59), so this field is how a
    * caller learns that some closed roots may be missing. A route that reads no live page leaves it out.
+   * `tracked` means that the lookup was there, not that it found every closed root. It misses roots
+   * that the HTML parser makes from `<template shadowrootmode="closed">`, roots made by
+   * `setHTMLUnsafe`, roots made by cloning a host with a clonable root, roots made through an
+   * `iframe`'s realm, and roots made before a late injection. Suspect getters make it `open-only`.
    */
   shadowRoots?: ShadowRootsSource
   /** `frame-unavailable`: the frame that a late check compares with could not be made or read. */

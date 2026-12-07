@@ -639,6 +639,8 @@ function appendAll<Item>(saved: SavedGetters, target: Item[], items: readonly It
 /**
  * The host's hook if the options carry one, else the early hook's. The hook is read as an own data
  * property, so that a function a page put on `Object.prototype` is never taken for the host's.
+ * With both, the host answers first and the early hook only for a host that the host's hook gave
+ * `null` or `undefined`: a throw or a refused answer is the host's and never falls back.
  */
 function closedRootsFor(
   saved: SavedGetters,
@@ -646,9 +648,19 @@ function closedRootsFor(
   options: WalkOptions,
 ): ClosedRoots | undefined {
   const hook = saved.ownValue(options, 'closedShadowRoot')
-  if (typeof hook !== 'function') return installed.closedRoots
-  // A host's hook has no wrapper to lose, so it always counts as tracking.
-  return { lookup: hook as ClosedShadowRootOf, isIntact: () => true, coversFrames: true }
+  const tracker = installed.closedRoots
+  if (typeof hook !== 'function') return tracker
+  const lookup: ClosedShadowRootOf = (host) => {
+    const answer = saved.call<ShadowRoot | null | undefined>(hook as ClosedShadowRootOf, options, [
+      host,
+    ])
+    const hostKnowsNothing = answer === null || answer === undefined
+    if (!hostKnowsNothing || tracker === undefined) return answer ?? null
+    return saved.call<ShadowRoot | null>(tracker.lookup, tracker, [host])
+  }
+  // A wrapper that the page replaced may have missed a root, host's hook or not; without one, the
+  // host's hook is all there is and counts as tracking.
+  return { lookup, isIntact: tracker?.isIntact ?? (() => true), coversFrames: true }
 }
 
 /**
@@ -679,9 +691,12 @@ export function walkInstalled(
   const flags: ReportFlag[] = []
   appendAll(saved, flags, installed.flags)
   if (judgement !== undefined) appendAll(saved, flags, judgement.flags)
-  // A frame read through its parent has closed roots that only a host's lookup could have seen.
+  // Suspect getters may fake the checks that vouch for a lookup's answer. A frame read through its
+  // parent has closed roots that only a host's lookup could have seen.
   const tracksEveryRoot =
-    closedRoots?.isIntact() === true && (closedRoots.coversFrames || !read.readsFrames)
+    !installed.getterSuspects &&
+    closedRoots?.isIntact() === true &&
+    (closedRoots.coversFrames || !read.readsFrames)
   const top = read.trees[0] as Tree
   return {
     url: top.url,

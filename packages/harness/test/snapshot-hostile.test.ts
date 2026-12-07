@@ -10,6 +10,7 @@ import {
   hookWalkExpression,
   inPool,
   installScript,
+  opsOf,
   type RunResult,
   randomHookName,
   runExpression,
@@ -18,7 +19,12 @@ import {
   treeOfRecords,
   walkExpression,
 } from './snapshot-helpers.ts'
-import { ATTACKS, pageHtml } from './snapshot-pages.ts'
+import {
+  ATTACKS,
+  pageHtml,
+  SHADOW_OPS_OF_BASE_BODY,
+  SHADOW_OPS_READ_LATE,
+} from './snapshot-pages.ts'
 import { openLimitedSession } from './step-limit.ts'
 
 const SLOW_BROWSER_TEST = { ...BROWSER_TEST, timeout: 600_000 }
@@ -72,6 +78,9 @@ async function read(
   }
 }
 
+const shadowOpsOf = (walked: WalkResult): number =>
+  opsOf(walked).filter((op) => op.op === 'shadow').length
+
 const named = (index: number) => `"${ATTACKS[index]?.id}"`
 const everyAttack = ATTACKS.map((_, index) => index)
 
@@ -94,6 +103,11 @@ for (const via of ['hook', 'injected'] as const) {
           }
           if (walked.getters !== 'early') problems.push(`getters is ${walked.getters}`)
           if (walked.flags.length > 0) problems.push('flags is not empty')
+          const roots = shadowOpsOf(walked)
+          if (roots !== SHADOW_OPS_OF_BASE_BODY) problems.push(`${roots} shadow roots were read`)
+          const expectedRoots = ATTACKS[index]?.shadowRoots ?? 'tracked'
+          if (walked.shadowRoots !== expectedRoots)
+            problems.push(`shadowRoots is ${walked.shadowRoots}`)
           if (walked.losses.length > 0) problems.push(`losses: ${JSON.stringify(walked.losses)}`)
           return problems.length > 0 ? `${named(index)}: ${problems.join('; ')}` : undefined
         })
@@ -191,6 +205,8 @@ test(
           problems.push('no getters-unverified loss')
         if (expected === 'unflagged' || expected === 'frame-unavailable') {
           if (walked.getters !== 'late-unflagged') problems.push(`getters is ${walked.getters}`)
+          if (expected === 'unflagged' && shadowOpsOf(walked) !== SHADOW_OPS_READ_LATE)
+            problems.push(`${shadowOpsOf(walked)} shadow roots were read late`)
           if (detail !== '') problems.push(`flagged: ${detail}`)
           try {
             assert.deepEqual(treeOfRecords(walked.records), truth)
