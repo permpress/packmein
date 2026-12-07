@@ -11,16 +11,19 @@ export const DEFAULT_LOAD_MS = 30_000
 export const DEFAULT_SETTLE_MS = 3_000
 /** How long the network must have stood still to count as quiet. */
 export const QUIET_MS = 500
+/** How long scrolling for lazy content may take, from the first wheel event to the last step. */
+export const DEFAULT_SCROLL_MS = 10_000
 /** The share of `totalMs` kept for the copy, the fetches and the pack. */
 export const COPY_RESERVE = 0.25
 
 /** The longest time a timer takes; a longer one fires at once. */
-const MAX_TIMER_MS = 2_147_483_647
+export const MAX_TIMER_MS = 2_147_483_647
 
 export interface Timeouts {
   totalMs?: number | undefined
   loadMs?: number | undefined
   settleMs?: number | undefined
+  scrollMs?: number | undefined
 }
 
 export type StopReason = 'settled' | 'load-timeout' | 'settle-timeout'
@@ -30,6 +33,7 @@ export interface ResolvedTimeouts {
   totalMs: number
   loadMs: number
   settleMs: number
+  scrollMs: number
 }
 
 export function resolveTimeouts(timeouts: Timeouts = {}): ResolvedTimeouts {
@@ -38,6 +42,7 @@ export function resolveTimeouts(timeouts: Timeouts = {}): ResolvedTimeouts {
     totalMs: timeouts.totalMs === undefined ? DEFAULT_TOTAL_MS : timeouts.totalMs,
     loadMs: timeouts.loadMs === undefined ? DEFAULT_LOAD_MS : timeouts.loadMs,
     settleMs: timeouts.settleMs === undefined ? DEFAULT_SETTLE_MS : timeouts.settleMs,
+    scrollMs: timeouts.scrollMs === undefined ? DEFAULT_SCROLL_MS : timeouts.scrollMs,
   }
   for (const [name, value] of Object.entries(limits)) {
     if (typeof value !== 'number' || !(value > 0 && value <= MAX_TIMER_MS)) {
@@ -53,6 +58,14 @@ export function resolveTimeouts(timeouts: Timeouts = {}): ResolvedTimeouts {
 /** When waiting must end, on the clock's scale: the capture's start plus `totalMs` less the reserve. */
 export function waitDeadline(startedAt: number, totalMs: number): number {
   return startedAt + totalMs * (1 - COPY_RESERVE)
+}
+
+/**
+ * When putting a scrolled page back must end: half of the copy's reserve is spent past the
+ * waits' deadline, so that a slow restore cannot leave the copy with no time.
+ */
+export function restoreDeadline(startedAt: number, totalMs: number): number {
+  return startedAt + totalMs * (1 - COPY_RESERVE / 2)
 }
 
 /** Time as the waits read it, so that a test can run the deadlines without waiting for them. */
@@ -99,7 +112,7 @@ export interface WaitLimits {
 }
 
 /** A timer that can be cancelled; `fired` settles when it runs out and not when it is cancelled. */
-function timer(clock: Clock, ms: number) {
+export function timer(clock: Clock, ms: number) {
   // A limit that is not a number ends the wait at once instead of never.
   const wait = Number.isFinite(ms) ? Math.max(0, ms) : 0
   const stopper = new AbortController()

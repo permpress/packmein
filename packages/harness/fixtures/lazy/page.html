@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Lazy shelf</title>
+    <style>
+      header { position: sticky; top: 0; background: #fff; height: 40px; }
+      .shelf { margin-top: 9000px; }
+      .shelf img { display: block; margin-bottom: 300px; }
+    </style>
+  </head>
+  <body>
+    <header>Sticky header</header>
+    <p>Ten tiles sit below the fold and load only when they come near the screen.</p>
+    <div class="shelf">
+      <img loading="lazy" src="tile-0.png" width="40" height="40" alt="Tile 0">
+      <img loading="lazy" src="tile-1.png" width="40" height="40" alt="Tile 1">
+      <img loading="lazy" src="tile-2.png" width="40" height="40" alt="Tile 2">
+      <img loading="lazy" src="tile-3.png" width="40" height="40" alt="Tile 3">
+      <img loading="lazy" src="tile-4.png" width="40" height="40" alt="Tile 4">
+      <img loading="lazy" src="tile-5.png" width="40" height="40" alt="Tile 5">
+      <img loading="lazy" src="tile-6.png" width="40" height="40" alt="Tile 6">
+      <img loading="lazy" src="tile-7.png" width="40" height="40" alt="Tile 7">
+      <img loading="lazy" src="tile-8.png" width="40" height="40" alt="Tile 8">
+      <img loading="lazy" src="tile-9.png" width="40" height="40" alt="Tile 9">
+    </div>
+    <div id="marker"></div>
+    <div style="height: 2000px"></div>
+    <script>
+      // A section that exists only once a reader has scrolled to its marker.
+      new IntersectionObserver((entries, observer) => {
+        if (!entries.some((entry) => entry.isIntersecting)) return
+        observer.disconnect()
+        const section = document.createElement('section')
+        // Written in two parts so that the script's own source does not hold the sentence.
+        section.innerHTML = `<p>${'This section was added'} when its marker came into view.</p>`
+        document.body.append(section)
+      }).observe(document.getElementById('marker'))
+    </script>
+  </body>
+</html>

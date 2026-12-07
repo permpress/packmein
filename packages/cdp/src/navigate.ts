@@ -333,7 +333,10 @@ export async function navigate(
   }
 }
 
-function timedOut(stopReason: Exclude<StopReason, 'settled'>, limits: ResolvedTimeouts): Loss {
+function timedOut(
+  stopReason: Exclude<StopReason, 'settled'>,
+  limits: Pick<ResolvedTimeouts, 'loadMs' | 'settleMs' | 'totalMs'>,
+): Loss {
   const detail =
     stopReason === 'load-timeout'
       ? `the page's load event had not fired within ${limits.loadMs} ms, or the capture's time limit of ${limits.totalMs} ms came first`
