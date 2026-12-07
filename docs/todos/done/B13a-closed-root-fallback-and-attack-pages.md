@@ -158,7 +158,7 @@ The browser README (the table of how the walk ran, and the fallback rule), the c
 
 - `pnpm run check-code` passes.
 - Whole suites: `packages/core` 726 pass, `packages/browser` 43 pass.
-- Chrome files, each alone under `perl -e 'alarm N; exec @ARGV'`: `snapshot-shadow` (37 before the last additions, all pass after), `snapshot-hook` 1, `snapshot-hostile` 7. Load was above 100 for a while; no test failed from load.
+- Chrome files, each alone under `perl -e 'alarm N; exec @ARGV'`: `snapshot-shadow` 39 pass, `snapshot-hook` 1, `snapshot-hostile` 7. Load was above 100 for a while; no test failed from load.
 - `make ci` with Bun: GitHub's `code` job is the gate. The local queue was not used, because other agents' suites were running and the load average was over 100.
 - No changeset (D23).
 
