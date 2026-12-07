@@ -3,11 +3,11 @@
 | Field | Value |
 |---|---|
 | ID | `B12c` |
-| Status | `ready` |
+| Status | `ongoing` |
 | Plan | [packmein v1](../../plans/packmein-v1.md), sections 5.7 and 9.2 (row 11 onward, resources) |
 | Depends on | B12b |
 | ADRs | None |
-| Branch | `feat/b12c-srcset-and-picture` |
+| Branch | `feat/b12c` |
 | PR title | `feat(browser): embed the chosen srcset or picture candidate` |
 | Size | S to M planned (about 150 lines of source, 300 of tests); expect M |
 | PR | — |
