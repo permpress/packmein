@@ -14,7 +14,7 @@
 
 ## Goal
 
-Today `matchTrees` ([B9d](../done/B9d-browser-verifier.md)) treats every `style` attribute as a violation, and the serializer writes no `style` element. Teach it to accept `style` elements and attributes whose text passes a small allowlist check that shares no code with the rewriter ([B11a](../done/B11a-css-reference-rewriter.md)). This is the loosening that D28 allows "with evidence, when the styles todo needs `style` attributes", and it comes before the serializer writes any CSS ([B11b](../ongoing/B11b-serializer-writes-stylesheets.md)) so that no pull request releases an unchecked file.
+Today `matchTrees` ([B9d](../done/B9d-browser-verifier.md)) treats every `style` attribute as a violation, and the serializer writes no `style` element. Teach it to accept `style` elements and attributes whose text passes a small allowlist check that shares no code with the rewriter ([B11a](../done/B11a-css-reference-rewriter.md)). This is the loosening that D28 allows "with evidence, when the styles todo needs `style` attributes", and it comes before the serializer writes any CSS ([B11b](../done/B11b-serializer-writes-stylesheets.md)) so that no pull request releases an unchecked file.
 
 ## Context
 
@@ -27,7 +27,7 @@ Today `matchTrees` ([B9d](../done/B9d-browser-verifier.md)) treats every `style`
 
 **In scope:** an allowlist scan of style text, called by `matchTrees` for `style` elements (HTML namespace only, inside `head`, `body` or a shadow template) and `style` attributes; the new violation names; tests with hand-built trees.
 
-**Out of scope:** writing CSS ([B11b](../ongoing/B11b-serializer-writes-stylesheets.md)); `link` elements stay banned; SVG `style` stays banned with the other foreign elements ([B18](B18-svg-and-mathml.md)).
+**Out of scope:** writing CSS ([B11b](../done/B11b-serializer-writes-stylesheets.md)); `link` elements stay banned; SVG `style` stays banned with the other foreign elements ([B18](B18-svg-and-mathml.md)).
 
 ## Target files
 
@@ -46,7 +46,7 @@ Style text passes only if, after decoding escapes and reading by token: it holds
 
 - [x] Write `css-check.ts` on its own tokenizer, so a bug in B11a cannot hide here.
 - [x] Change `match.ts`: a `style` element or attribute is a violation only if `cssViolation` says so; name the violation (`css-violation` plus the path).
-- [x] Leave the B9e style rows alone: the serializer still writes no CSS here, and [B11b](../ongoing/B11b-serializer-writes-stylesheets.md) and [B11e](B11e-inline-style-attributes.md) change them. Add the new cases next to them.
+- [x] Leave the B9e style rows alone: the serializer still writes no CSS here, and [B11b](../done/B11b-serializer-writes-stylesheets.md) and [B11e](B11e-inline-style-attributes.md) change them. Add the new cases next to them.
 - [x] Test that the neutral value of B11a (`url("data:image/png;base64,iVBORw0KGgo=")`) is accepted.
 - [x] Add E8's 14 CSS cases and 200 seeded mutations of an accepted sheet as hand-built trees.
 - [x] Run each accepted tree through Chrome in `verify-browser.test.ts` and prove no request goes out (sealed, sinkholed session).

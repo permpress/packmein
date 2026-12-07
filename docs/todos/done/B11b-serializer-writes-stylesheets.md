@@ -7,7 +7,7 @@
 | Field | Value |
 |---|---|
 | ID | `B11b` |
-| Status | `ongoing` |
+| Status | `done` |
 | Plan | [packmein v1](../../plans/packmein-v1.md), sections 5.2, 5.7 and 9.2 (row 11 onward, the styles todo); decisions D24, D27 and D28 |
 | Depends on | B11a, B11c, B12a, B9e, B9g |
 | ADRs | None |
@@ -32,7 +32,7 @@ Replace the drop of D24 for `style` elements and stylesheet records. `serializeF
 
 **In scope:** records of kind `stylesheet` in the document, in a shadow root and in a frame; `media` on the written element; CSS resource slots (image and font types); the loss rules for what stays dropped; the B9e style rows; the end-to-end test from hand-built records.
 
-**Out of scope:** `style` attributes ([B11e](B11e-inline-style-attributes.md)); reading sheets from a page ([B11d](B11d-walker-reads-stylesheets.md)); the `fonts` option and the move of `@font-face` out of shadow trees ([B12d](B12d-fonts.md)); fetching bytes ([B12b](../done/B12b-page-fetch-and-images.md)).
+**Out of scope:** `style` attributes ([B11e](../ready/B11e-inline-style-attributes.md)); reading sheets from a page ([B11d](../ready/B11d-walker-reads-stylesheets.md)); the `fonts` option and the move of `@font-face` out of shadow trees ([B12d](../ready/B12d-fonts.md)); fetching bytes ([B12b](../done/B12b-page-fetch-and-images.md)).
 
 ## Target files
 
@@ -46,7 +46,7 @@ Replace the drop of D24 for `style` elements and stylesheet records. `serializeF
 | `packages/core/src/losses.ts` | document which cases still note `style-dropped` |
 | `packages/core/src/repair.ts` | the repair loop sees `style` elements as ordinary elements; add the loss detail named below |
 | `packages/core/test/serialize-style.test.ts`, `pack-style.test.ts` | (new) |
-| `packages/harness/test/hostile-cases-style.ts`, `hostile-cases*.ts` | the style rows with a `style` element or a sheet (all but the attribute row, which [B11e](B11e-inline-style-attributes.md) owns) and `shadow-root-with-a-stylesheet` change from `serializer`/absent to neutralized, with the layer that stops each |
+| `packages/harness/test/hostile-cases-style.ts`, `hostile-cases*.ts` | the style rows with a `style` element or a sheet (all but the attribute row, which [B11e](../ready/B11e-inline-style-attributes.md) owns) and `shadow-root-with-a-stylesheet` change from `serializer`/absent to neutralized, with the layer that stops each |
 | `packages/harness/test/style-browser.test.ts` | (new) hand-built records of the `stylesheet` and `font` fixtures, packed, opened, scored |
 | `docs/agents/layout.md`, `packages/core/README.md` | say what the serializer now writes |
 
@@ -61,12 +61,12 @@ Replace the drop of D24 for `style` elements and stylesheet records. `serializeF
 
 ## Steps
 
-- [ ] Write `CSS_RESOURCE_SLOTS` (the font signatures and types come from [B12a](../done/B12a-media-type-and-hash-in-packer.md)) and a test that every type it allows is on B11c's list, and tests that each context takes only its types (E8: a `video/webm` label was accepted on a poster).
-- [ ] Check (D80, from B11a's open item) that each resource segment's `context` fits the place where `rewriteSegments` leaves its reference: a `font` handle only in an `@font-face` `src`, an image handle only where an image is valid. A handle in the wrong place is neutralized, noted as `style-dropped`, and never written as a live `url()`. Add the rows below.
-- [ ] Teach `source.ts` to attach stylesheet records to their scope and owner; teach `serialize.ts` to write them; remove them from `ignored`.
-- [ ] Change B9e's style rows to the new expectation, each naming the layer that stops it (rewriter, anchor, verifier scan).
-- [ ] Write the unit tests, then `style-browser.test.ts`; confirm the offline check passes a file that holds a neutralized reference.
-- [ ] Update docs.
+- [x] Write `CSS_RESOURCE_SLOTS` (the font signatures and types come from [B12a](../done/B12a-media-type-and-hash-in-packer.md)) and a test that every type it allows is on B11c's list, and tests that each context takes only its types (E8: a `video/webm` label was accepted on a poster).
+- [x] Check (D80, from B11a's open item) that each resource segment's `context` fits the place where `rewriteSegments` leaves its reference: a `font` handle only in an `@font-face` `src`, an image handle only where an image is valid. A handle in the wrong place is neutralized, noted as `style-dropped`, and never written as a live `url()`. Add the rows below.
+- [x] Teach `source.ts` to attach stylesheet records to their scope and owner; teach `serialize.ts` to write them; remove them from `ignored`.
+- [x] Change B9e's style rows to the new expectation, each naming the layer that stops it (rewriter, anchor, verifier scan).
+- [x] Write the unit tests, then `style-browser.test.ts`; confirm the offline check passes a file that holds a neutralized reference.
+- [x] Update docs.
 
 ## Edge cases (must be covered)
 
@@ -107,16 +107,50 @@ Plan sections 5.7 and 9.2, the paragraph that says "from B9 to B10 CSS is droppe
 ## Risks and open questions
 
 - **Context field.** A wrong context refuses fonts or images; the slot-pair tests guard it. D80 adds the check of a handle's context against its position, which B11a left open.
-- **Cascade order with `link` sheets** that the page loaded after inline sheets: the record stream order must be the document order; [B11d](B11d-walker-reads-stylesheets.md) owns that.
+- **Cascade order with `link` sheets** that the page loaded after inline sheets: the record stream order must be the document order; [B11d](../ready/B11d-walker-reads-stylesheets.md) owns that.
 - **`style-dropped` stays informational (D27, D63).** Decided 2026-12-05: the owner chose 'Informational (Recommended)'. A page that loses its whole stylesheet to a removed `@import` stays `complete`.
 - **Retag and split with CSS** may change appearance. The loss text is only a warning; the harness boxes and pixels measures are the check, and no fixture yet has a repaired page with CSS. Proposal: add one in this todo.
 
 ## Definition of done
 
-- [ ] Claimed: first commit moved this file `ready/` -> `ongoing/`
-- [ ] Follows the applicable guidelines
-- [ ] Both `/code-review` rounds run per `AGENTS.md`; findings and fixes in commit messages
-- [ ] `/write-readable-code` run if code changed; findings fixed or explained, listed in commit messages
-- [ ] Prose drafted with `/writing` and reviewed with `/writing-review`
-- [ ] `make check` and `make test` green
-- [ ] Moved `ongoing/` -> `done/` in the last work commit; plan updated; Implementation Record added
+- [x] Claimed: first commit moved this file `ready/` -> `ongoing/`
+- [x] Follows the applicable guidelines
+- [x] Both `/code-review` rounds run per `AGENTS.md`; findings and fixes in commit messages
+- [x] `/write-readable-code` run if code changed; findings fixed or explained, listed in commit messages
+- [x] Prose drafted with `/writing` and reviewed with `/writing-review`
+- [x] `make check` and `make test` green
+- [x] Moved `ongoing/` -> `done/` in the last work commit; plan updated; Implementation Record added
+
+## Implementation Record (2026-12-06)
+
+### What was built
+
+- `packages/core/src/sheets.ts` hands each stylesheet record of a frame to the element or scope that owns it, and applies the `media` allowlist, the control-character cleaning and the size bounds. `serialize.ts` writes each record as a `style` element. `stream.ts` and `items.ts` keep a sheet's segments and charge them against the reader's budget.
+- `CSS_RESOURCE_SLOTS` in `rules.ts` names the types each context takes. A handle becomes `url("data:TYPE;base64,TOKEN")` through the same checks as an image attribute. `rewriteSegments` neutralizes a handle whose context does not fit its position (D80), noted as `style-dropped`.
+- `style` text is written without HTML escapes (`UNESCAPED_TEXT_ELEMENTS`) and never holds a `<`. The packer keeps the verification nonce out of every sheet string.
+- `repairLosses` adds "style rules may no longer match" to the `nesting-repaired` detail of a frame that holds a `style` element.
+- `bundle.mjs` builds esbuild's namespace objects from own keys. Without it the injected script broke under `Object.prototype` pollution, now that css-tree's token types are in the bundle.
+- Tests: `serialize-style.test.ts` and `pack-style.test.ts` in core, and `style-browser.test.ts` in the harness. The hostile style rows now run and pass, each naming the layer that stops it. A planted fault moves a token from `url()` to `@import` in the saved file and in the expected tree; the verifier refuses the file as a `violation`.
+
+### Deviations and decisions
+
+- The repair warning applies to every repair kind, not only split and retag.
+- Adopted sheets go last in the body or template, not first, because the cascade puts them after owned sheets. The edge-case row now says so.
+- A control character in a sheet becomes a space, not U+FFFD, so that it cannot join the names beside it.
+- A `style` under `html`, `select`, `optgroup`, `option` or `colgroup` is not written, because a parser would move it. It is noted as `style-dropped`.
+- A sheet counts as two nodes in the budget. Each segment costs four units and each handle 80 units of the reader's budget, so segments cannot pile up unseen.
+- The `media` rule keeps only letters, digits, spaces and `,():./-`. A query with `<`, `>` or `=` drops its whole record (D42).
+
+### Reviews
+
+- First Opus review: control characters were cleaned after the rewrite, the size limit was not checked once handles grew, a sheet under `colgroup` moved, and two tests could not fail. 
+- Readability review (fresh subagent): renames, braces, comments and a smaller `accept` function. Fixed in their own commit. Left open: renaming `ignored` to `stateRecords` and an options object for `serializeFrame`, which change the public API.
+- Second Opus review: the reader did not bound the memory of segments , the planted-fault test could pass for the wrong reason, a record's frame was not checked, and the todo's shadow row said first where the code writes last. All fixed.
+
+### Still open
+
+- When escapes grow a sheet past 1 MiB (each `<` becomes four to eight characters), the whole pack is refused with `INVALID_INPUT`, as B11a's rewriter does. Question for the owner: drop the one sheet instead? That needs B11a's output limit to change.
+- `css.ts` and `css-output.ts` each define the neutral value; keep one.
+- [B11d](../ready/B11d-walker-reads-stylesheets.md) writes the records, [B11e](../ready/B11e-inline-style-attributes.md) handles `style` attributes and [B12d](../ready/B12d-fonts.md) supplies fonts.
+- No changeset (D23): the owner decides when core's surface ships.
+- `make ci`: see the pull request.
