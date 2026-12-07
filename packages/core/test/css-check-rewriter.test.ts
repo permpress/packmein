@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { rewriteCss } from '../src/css.ts'
 import { cssViolation } from '../src/css-check.ts'
 import type { CssSegment } from '../src/records.ts'
+import { random } from './seeded.ts'
 
 // Whatever the rewriter writes, the verifier's own check must accept: otherwise a file made from
 // an ordinary page would fail verification. The sheets are built from pieces that the rewriter
@@ -34,16 +35,6 @@ const PIECES = [
   'a{background:u\\72l(//h.invalid/e)}',
   'a{background:url(',
 ]
-
-function random(seed: number): () => number {
-  let state = seed
-  return () => {
-    state = (state + 0x6d2b79f5) | 0
-    let value = Math.imul(state ^ (state >>> 15), 1 | state)
-    value = (value + Math.imul(value ^ (value >>> 7), 61 | value)) ^ value
-    return ((value ^ (value >>> 14)) >>> 0) / 4294967296
-  }
-}
 
 /** Writes handles as the serializer does: the whole `url()` with a token as the payload. */
 function written(segments: readonly CssSegment[]): string {

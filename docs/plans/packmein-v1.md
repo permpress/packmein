@@ -364,7 +364,7 @@ Proposed, from E2: verify the encoded UTF-8 bytes, require an exact tree match i
 
 **Decided by the owner (D28):** the browser verifier's scan stays strict. It allows a fragment only on `usemap` and `href`, treats every `style` attribute as a violation (D24 drops all CSS) and bans elements outside HTML and `noscript`. It loosens only with evidence, when the styles todo needs `style` attributes. See [B9d](../todos/done/B9d-browser-verifier.md).
 
-> **Note, 2026-12-06 (B11c):** the verifier's scan now accepts a `style` element and a `style` attribute whose text passes `cssViolation` (`packages/core/src/css-check.ts`, an allowlist with its own reader). Any other `style` text is a violation. The serializer still writes no CSS, so no released file changes yet. The decision text above stays as decided.
+> **Note, 2026-12-06 (B11c):** the verifier's scan accepts a `style` element and a `style` attribute whose text passes `cssViolation` (`packages/core/src/css-check.ts`, an allowlist with its own reader). Any other `style` text is a violation. The serializer still writes no CSS, so no released file changes yet. The decision text above is unchanged.
 
 A caller that streams output receives it only after verification.
 
@@ -452,7 +452,7 @@ These apply to the core (D16). The result pages for [E1](../research/capture-eng
 
 - Add `x-dns-prefetch-control: off` to every document and frame.
 - Remove resource hints, refresh tags, `base`, `ping`, and every `srcset` or `imagesrcset` that is not embedded.
-- Allow a loaded resource only as `data:` on the elements that take it. Ordinary link addresses stay. The verifier's scan is stricter than the first plan text (D28, B9d): a fragment passes only on `usemap` and `href`, any `style` attribute is a violation, an element outside HTML and `noscript` are banned, and `srcset`, `ping` and the like are violations whatever they hold. It loosens only with evidence, when the styles todo needs `style` attributes. (Since 2026-12-06, B11c: `style` text that passes the allowlist check of `css-check.ts` is accepted; see the note under D28.)
+- Allow a loaded resource only as `data:` on the elements that take it. Ordinary link addresses stay. The verifier's scan is stricter than the first plan text (D28, B9d): a fragment passes only on `usemap` and `href`, any `style` attribute is a violation, an element outside HTML and `noscript` are banned, and `srcset`, `ping` and the like are violations whatever they hold. It loosens only with evidence, when the styles todo needs `style` attributes. B11c has loosened it for `style` text that passes the check in `css-check.ts` (note under D28).
 - Move every `@font-face` out of shadow trees, and rewrite fragment links inside frames to `about:srcdoc#id`.
 - Follow E2's serializer table, which includes dropping `noscript` and never writing a closed declarative shadow root. One exception: fragment links inside frames become `about:srcdoc#id`.
 - Drop `fill`, `stroke`, `filter` and the other presentation attributes of the plan table when their value holds a loading function such as `url(` or a character that needs a full CSS reading, on an HTML element (D45, widened by D85). A browser ignores them there, and the offline scan reads them as CSS.

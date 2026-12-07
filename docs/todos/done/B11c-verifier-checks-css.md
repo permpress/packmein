@@ -104,29 +104,30 @@ Plan sections 5.2 and 5.7: add a dated note after the sentence that says any `st
 
 ### What was built
 
-- `packages/core/src/css-check.ts`: `cssViolation(text)`, an allowlist on its own small reader. It imports nothing from `css.ts`; the only shared name is `RECORD_LIMITS.textLength`. It reads comments, strings, at-rule names, hashes, numbers with units, names and functions, decodes escapes first, and refuses what it cannot read to the end. Details are in the header of the file and in `packages/core/README.md`.
+- `packages/core/src/css-check.ts` holds `cssViolation(text)`, an allowlist on its own small reader. It imports nothing from `css.ts`; the only shared name is `RECORD_LIMITS.textLength`. `cssViolation` decodes escapes first, then reads comments, strings, at-rule names, hashes, numbers with units, names and functions. It refuses anything it cannot read to the end.
 - `packages/core/src/match.ts`: `style` left the banned elements. A `style` element must hold text only, and the joined text must pass `cssViolation`. A `style` attribute value must pass too. A failure is a `violation` whose detail starts with `css-violation in style element:` or `css-violation in style attribute:`, with the path of the element.
-- Tests: `css-check.test.ts` (23 accepted rows, 51 refused rows, 200 seeded mutations in two properties), `match-css.test.ts` (the 14 CSS cases, frames, shadow templates, select, svg, mismatches) and `packages/harness/test/verify-css-browser.test.ts` (Chrome parses six accepted pages as meant, the saved file opens offline with no finding, and five refused pages are refused as Chrome reads them). Planted fault: the `@import` rows fail when the at-rule check is removed.
-- The injected bundle was regenerated in its own commits, because core is part of it.
+- Tests: `css-check.test.ts` (23 accepted rows, 56 refused rows, 200 seeded mutations that reach inside blocks), `css-check-rewriter.test.ts` (600 seeded sheets through `rewriteCss`, which the check must accept), `match-css.test.ts` (the 14 CSS cases, frames, shadow templates, select, svg, mismatches) and `packages/harness/test/verify-css-browser.test.ts`. In Chrome, six accepted pages are read as meant and open offline with no finding, and five refused pages are refused. Planted fault: the `@import` rows fail when the at-rule check is removed.
+- I regenerated the injected bundle in its own commits, because it contains core.
 
 ### Deviations and decisions of mine
 
-- The 14 E8 cases were a spike script that is not in the repository. I rebuilt 14 cases from the description in `skeleton-verification.md` (three quote forms in `@font-face` and `background`, `image-set`, a token in a comment, a token moved into the address, an `@import` string, a relative url, a `text/css` import, and the neutral value). They are my reading of that page.
-- The todo's hostile-case rows in `hostile-cases-style.ts` are unchanged. They run through `pack`, which still drops all CSS, so they cannot exercise this check until B11b. The Chrome file above covers the check instead.
-- A `url()` passes as a fragment in any spelling (`url(#a)`, `url("#a")`, `url('#a')`, spaces inside), as B11f needs. A fragment inside `@font-face` is refused, because a font loads bytes (B11f neutralizes it too).
+- The 14 E8 cases were a spike script that is not in the repository. I rebuilt 14 cases from the description in `skeleton-verification.md`: three quote forms in `@font-face` and `background`, `image-set`, a token in a comment, a token moved into the address, an `@import` string, a relative url, a `text/css` import, and B11a's neutral value (`url("data:image/png;base64,iVBORw0KGgo=")`). They are my reading of that page.
+- The hostile-case rows in `hostile-cases-style.ts` are unchanged. They run through `pack`, which still drops all CSS, so they cannot exercise this check until B11b. Until then `verify-css-browser.test.ts` covers the check.
+- A `url()` passes as a fragment in any spelling (`url(#a)`, `url("#a")`, `url('#a')`, spaces inside), as B11f needs. A fragment inside `@font-face` is refused, because a font loads bytes; B11f neutralizes it too.
 - The todo says no string is an address. An address inside an ordinary string is accepted, because every function that takes a string address is banned.
-- Beyond the todo's list the check refuses `image()`, a literal NUL, a function name with a non-ASCII character, and any fragment `url()` in a font face. A parser may split a name at a non-ASCII character, or end a `u+` range after six digits, so those names are refused or read both ways.
+- The check also refuses `image()`, a literal NUL and a function name with a non-ASCII character. Parsers may split a name at a non-ASCII character or end a `u+` range after six digits, so the check refuses such names or tries both readings.
 - `style` elements directly inside `select`, `optgroup` or `option` are refused, as are `xmp`, `noembed`, `noframes`, `iframe`, `textarea`, `title` and `plaintext` there. Chrome's newer select parser keeps those as text where Firefox and WebKit read a real `style`.
-- The detail text is `css-violation ...` and the failure `reason` stays `violation`; no new failure name was added to the public `VerifyFailure` type.
+- The detail text is `css-violation ...` and the failure `reason` stays `violation`. I added no new name to the public `VerifyFailure` type.
 
 ### Reviews
 
-- First Opus review (security of the allowlist): five findings, all fixed with tests (fragment `url()` in `@font-face`; raw-text elements in `select`; NUL before `#`; non-ASCII function names; a `u+` token before `url(`).
-- Second, independent Opus review: a bypass of the font-face rule through a `(`, `[` or function block that holds a `}` (the scope now follows a stack of blocks, as the syntax rules do), a false reject of rewriter output with a string cut by a line break (now read as a parser does; only a `url(` that holds one is refused), a `behavior` class name or value refused (now only as a property), two unicode-range and `#\` tokenizer differences, and an empty payload in B11e's table (changed to the neutral value). Each fixed with a test. New: `css-check-rewriter.test.ts` runs 600 seeded sheets through `rewriteCss` and expects the check to accept the output, and the mutations now reach inside the font face and media blocks.
-- Readability review by a fresh reader: ten findings, fixed in their own commit (names, comments, one message builder).
+- First Opus review (security of the allowlist): five findings, all fixed with tests. They covered fragment urls in `@font-face`, raw-text elements in `select`, NUL, non-ASCII function names and a `u+` token before `url(`.
+- Second, independent Opus review: six findings, all fixed with tests. A `}` inside a `(`, `[` or function block bypassed the font-face rule, so the scope now follows a stack of blocks as the syntax rules do. Rewriter output with a string cut by a line break was wrongly rejected, so the check now reads it as a parser does and refuses only a `url(` that holds one. `behavior` as a class name or value was refused, so it is now refused only as a property. Two unicode-range and `#\` differences from the modern tokenizer were fixed, B11e's table now expects the neutral value instead of an empty payload, and the mutations now reach inside the font face and media blocks.
+- Readability review by a fresh reader: ten findings, fixed in their own commit.
+- Writing review by a fresh reader: this record, the README paragraph and the notes were revised after it. It was independent, not a self-review.
 
 ### Still open
 
-- The check accepts a fragment `url()` in image slots such as `background`, as B11f keeps it. A browser may fetch the document itself there; the scaffold's policy (`img-src data:`) is the second line. Owner question in the pull request.
-- Chrome tests were run alone, one file at a time, because of the machine load. GitHub's `code` job runs `make ci` with Bun. Two Bun tests in `pack-limits.test.ts` timed out under local load before this change was in play (D143).
+- The check accepts a fragment `url()` in image slots such as `background`, as B11f keeps it. A browser may fetch the document itself from such a slot. The scaffold's CSP rule `img-src data:` is the backstop. I ask the owner in the pull request whether that is enough.
+- I ran Chrome tests one file at a time because of the machine load. GitHub's `code` job runs `make ci` with Bun. Two Bun tests in `pack-limits.test.ts` timed out under local load before this change touched them (D143).
 - No changeset (D23).
