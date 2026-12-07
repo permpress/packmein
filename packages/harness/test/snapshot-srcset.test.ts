@@ -242,7 +242,7 @@ test(
       (_, at) => `data-a${at}=""`,
     ).join(' ')
     const attempt = await sessions.pageWorld.evaluate(
-      `(async () => { document.body.innerHTML = ${JSON.stringify(`<img srcset="large.png 1x" ${names}>`)}; await settle(); try { await ${hookWalkExpression(HOOK)}; return 'walked' } catch (error) { return error.code ?? String(error) } })()`,
+      `(async () => { ${SETTLE}; document.body.innerHTML = ${JSON.stringify(`<img srcset="large.png 1x" ${names}>`)}; await settle(); try { await ${hookWalkExpression(HOOK)}; return 'walked' } catch (error) { return error.code ?? String(error) } })()`,
     )
     assert.equal(attempt, 'INVALID_INPUT')
   },
