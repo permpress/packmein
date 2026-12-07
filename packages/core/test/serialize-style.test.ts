@@ -393,14 +393,17 @@ test('a control character before a url() cannot join its name: the text is clean
 test('a sheet that grows past the limit once rewritten is dropped before any token is taken', () => {
   const context = contextFor(loadedResource('i', 'image/png'))
   const counter = createTokenCounter()
-  const growing = `a{content:"${'<'.repeat(300_000)}"}`
+  // Each `<` in a string is written as a four-character escape, so this text is 20 short of the limit
+  // once rewritten, and the handle then takes it past.
+  const pad = 'x'.repeat(RECORD_LIMITS.textLength - 438)
+  const growing = `a{content:"${'<'.repeat(100)}${pad}"}`
   const result = serializePage([h('p')], {
     context: { ...context, nextToken: counter },
     stylesheets: [sheet(['b{c:', image('i'), '}', growing])],
   })
   assert.equal(bodyHtml(result).includes('<style'), false)
   assert.deepEqual(lossCodes(result), ['style-dropped'])
-  assert.equal(counter(), 'tok00000000')
+  assert.equal(counter(), '00000000')
 })
 
 test('a record that belongs to another frame is refused', () => {
