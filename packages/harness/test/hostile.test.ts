@@ -76,7 +76,7 @@ async function runRaw(cases: RawCase[]): Promise<void> {
 }
 
 test(
-  'planted bad files are refused, each against its own chrome.clean tree',
+  'planted bad files are refused, each against its own clean tree',
   LONG_BROWSER_TEST,
   async () => {
     assert.equal(PLANTED.length, 18)

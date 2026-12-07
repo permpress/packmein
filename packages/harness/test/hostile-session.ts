@@ -18,12 +18,16 @@ export function openHostileSession() {
   const pages = scratchPages()
   let session: ChromeSession | undefined
   let clean: Skeleton | undefined
-  before(async () => {
-    session = await openLimitedSession({ timeLimitMs: SESSION_LIMIT_MS })
-    clean = await cleanSkeleton()
-    console.log(`Chrome: ${await session.evaluate('navigator.userAgent')}`)
-  }, BROWSER_TEST)
-  after(() => session?.close(), BROWSER_TEST)
+  // Bun skips the tests but still runs hooks, and shares one module between files, so it would
+  // start a browser here that no test uses.
+  if (!BROWSER_TEST.skip) {
+    before(async () => {
+      session = await openLimitedSession({ timeLimitMs: SESSION_LIMIT_MS })
+      clean = await cleanSkeleton()
+      console.log(`Chrome: ${await session.evaluate('navigator.userAgent')}`)
+    }, BROWSER_TEST)
+    after(() => session?.close(), BROWSER_TEST)
+  }
   return {
     pages,
     get session(): ChromeSession {

@@ -2,4 +2,4 @@
 // with the others. The topic lists are in hostile-topic-list.ts.
 import { defineTopicTests } from './hostile-topics.ts'
 
-defineTopicTests(3)
+defineTopicTests(import.meta.filename)

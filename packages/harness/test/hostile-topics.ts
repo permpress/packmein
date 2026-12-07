@@ -112,8 +112,12 @@ async function referee(hostile: HostileCase, html: string): Promise<void> {
   await openLoaded(hostile, await chrome.pages.write(html))
 }
 
-/** Defines the test of each topic of topics file `fileNumber` (counting from 1). */
-export function defineTopicTests(fileNumber: number): void {
+/**
+ * Defines the test of each topic of the topics file at `testFile` (pass `import.meta.filename`),
+ * whose name gives its number: `hostile-topics-2.test.ts` runs the second list of `TOPIC_FILES`.
+ */
+export function defineTopicTests(testFile: string): void {
+  const fileNumber = Number(/hostile-topics-(\d+)\.test\.ts$/.exec(testFile)?.[1])
   const topicNames = TOPIC_FILES[fileNumber - 1]
   if (!topicNames) throw new Error(`there is no topic list for topics file ${fileNumber}`)
   for (const topic of topicNames) {

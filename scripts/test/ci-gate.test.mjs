@@ -66,6 +66,11 @@ test('a skipped changes, docs or actions-lock job fails the gate', () => {
   }
 })
 
+test('a changes output that is neither true nor false fails the gate', () => {
+  assert.equal(gatePasses({ codeChanged: '', results: SKIPPED }), false)
+  assert.equal(gatePasses({ codeChanged: 'maybe', results: SKIPPED }), false)
+})
+
 test('a failed change classifier fails the gate even with no code output', () => {
   assert.equal(gatePasses({ codeChanged: '', results: { ...SKIPPED, changes: 'failure' } }), false)
 })
