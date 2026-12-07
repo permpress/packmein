@@ -229,7 +229,6 @@ const VIOLATIONS: [string, TreeElement][] = [
   ['xlink:href to a remote host', el('use', [['xlink:href', 'https://x.example/a.svg#b']])],
   ['a link element', el('link', [['rel', 'stylesheet']])],
   ['a base element', el('base', [['href', '#']])],
-  ['a style element', el('style')],
   [
     'srcset that starts with a fragment',
     el('img', [['srcset', '#a 1x, https://x.example/p.png 2x']]),
@@ -274,7 +273,6 @@ const VIOLATIONS: [string, TreeElement][] = [
       ['content', 'default-src *'],
     ]),
   ],
-  ['a style attribute', el('div', [['style', 'color: red']])],
   [
     'meta refresh',
     el('meta', [

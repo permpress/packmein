@@ -1,3 +1,4 @@
+import { cssViolation } from './css-check.ts'
 import {
   ADDRESS_ATTRIBUTES,
   isKeptLinkAddress,
@@ -9,11 +10,10 @@ import type { TreeDocument, TreeElement, TreeNode, VerifyResult } from './tree.t
 
 type Failure = Extract<VerifyResult, { ok: false }>
 
-/** Element names that run code, load or embed something, or whose parse depends on whether scripting is on. */
+/** Element names that run code, load or embed something, or whose parse depends on whether scripting is on. `style` is not here: its text is judged by `cssViolation`. */
 const BANNED_ELEMENTS: ReadonlySet<string> = new Set([
   'script',
   'noscript',
-  'style',
   'link',
   'base',
   'object',
@@ -125,7 +125,7 @@ function attributeProblem(element: TreeElement, name: string, value: string): st
       value === 'open'
     return isOpenRoot ? undefined : `${name}=${shown(value)}`
   }
-  if (lowerName === 'style') return 'style attribute'
+  if (lowerName === 'style') return cssProblem('style attribute', value)
   if (LOADING_ATTRIBUTES.has(localName) && !isAllowedAddress(element, lowerName, value)) {
     return `${name} loads ${shown(value)}`
   }
@@ -133,11 +133,41 @@ function attributeProblem(element: TreeElement, name: string, value: string): st
   return undefined
 }
 
+/** Says why `text` may not stand in `place`, or returns `undefined`. */
+function cssProblem(place: string, text: string): string | undefined {
+  const reason = cssViolation(text)
+  return reason === undefined ? undefined : `css-violation in ${place}: ${reason}`
+}
+
+/** A `style` element may hold text only, and only text that passes the CSS check. */
+function styleElementProblem(element: TreeElement): string | undefined {
+  const texts: string[] = []
+  for (const child of element.children) {
+    if (typeof child !== 'string') return 'css-violation in style element: a node that is not text'
+    texts.push(child)
+  }
+  return cssProblem('style element', texts.join(''))
+}
+
+/** A `style` inside these is read by a parser as it sees fit, so the scan does not accept it. */
+const SELECT_ELEMENTS: ReadonlySet<string> = new Set(['select', 'optgroup', 'option'])
+
+function holdsStyleElement(element: TreeElement): boolean {
+  return (
+    SELECT_ELEMENTS.has(element.name) &&
+    element.children.some(
+      (child) => typeof child === 'object' && !isComment(child) && child.name === 'style',
+    )
+  )
+}
+
 function elementProblem(element: TreeElement): string | undefined {
   // The serializer writes no foreign content, and a foreign element can load through `href` or a CSS `url()`.
   if (element.namespace !== 'html') return `a ${element.namespace} element`
   const name = element.name.toLowerCase()
   if (BANNED_ELEMENTS.has(name)) return `<${name}> is not allowed`
+  if (name === 'style') return styleElementProblem(element)
+  if (holdsStyleElement(element)) return `a <style> inside <${name}>`
   if (name === 'meta') {
     const httpEquiv = attributeOf(element, 'http-equiv')
     const scaffoldContent = httpEquiv === undefined ? undefined : ALLOWED_HTTP_EQUIV.get(httpEquiv)
