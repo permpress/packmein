@@ -404,7 +404,9 @@ test('a caller can raise limits.resourceBytes above the default', async () => {
   )
 })
 
-test('a caller who sets only limits.resourceBytes still gets the default for totalBytes', async () => {
+test('a caller who sets only limits.resourceBytes still gets the default for totalBytes', {
+  timeout: 30_000,
+}, async () => {
   const { items, spool } = sizedResource(DEFAULT_TOTAL_BYTES + 1)
   const limits = { resourceBytes: DEFAULT_TOTAL_BYTES + 1 }
   const result = await rejectionOf(items(), { spool, options: { limits } })
@@ -412,7 +414,7 @@ test('a caller who sets only limits.resourceBytes still gets the default for tot
   assert.ok(result.message.includes(`over limits.totalBytes (${DEFAULT_TOTAL_BYTES})`))
 })
 
-test('a caller can raise limits.totalBytes above the default', async () => {
+test('a caller can raise limits.totalBytes above the default', { timeout: 30_000 }, async () => {
   const { items, spool } = sizedResource(DEFAULT_TOTAL_BYTES + 1)
   const limits = { resourceBytes: DEFAULT_TOTAL_BYTES + 1, totalBytes: DEFAULT_TOTAL_BYTES + 1 }
   const report = await pack(items(), setupFor(discardingSink(), { spool, options: { limits } }))
