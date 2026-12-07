@@ -53,6 +53,26 @@ A Chrome that runs as root on Linux cannot start its sandbox. `launchChrome` doe
 
 `pipeConnection(browser, { maxMessageBytes })` frames messages with a NUL byte over descriptors 3 and 4. It counts the bytes of each message as the chunks arrive. Past `maxMessageBytes` (96 MiB by default) it drops the pieces and closes with a `PipeCloseError` whose `reason` is `message-too-large`, before the message is joined into text. The client's `maxMessageChars` stays as a second check. Other close reasons are `browser-exited` and `spawn-failed`.
 
+## Spool and sinks
+
+`fileSpool(directory, { maxBytes? })` is a `Spool` that keeps each resource in a file, so a large page does not live in memory. It makes a folder of mode 0700 under `directory`, with files of mode 0600, and `release()` removes the folder (twice is fine). `maxBytes` bounds the bytes held at once and defaults to 4 GiB; a write past it fails with `INVALID_INPUT` and the spool stays usable. Pass a folder on a disk with room, because a page of 200 MiB can fill a small `tmpfs`; `TMPDIR` is the usual choice. No option picks the folder for you yet.
+
+`fileSink(path)` writes the packed file safely. It writes to `<path>.<random>.partial` beside `path`, and `close()` renames it over `path`, so a reader never sees half a file and an old file stays until the new one is complete. Call `close()` after `pack` returns and `discard()` when anything failed. A symbolic link at `path` is replaced and its target is not touched. A missing folder or a directory at `path` is refused at once.
+
+`streamSink(writable)` writes to a stream such as `process.stdout`, one write at a time, waiting until the stream takes the bytes. A closed pipe rejects the write. It does not end the stream.
+
+```ts
+const spool = await fileSpool(tmpdir())
+const sink = await fileSink('page.html')
+try {
+  await pack(items, { verify, sink, spool, route: 'chrome', version })
+  await sink.close()
+} catch (error) {
+  await sink.discard()
+  throw error
+}
+```
+
 ## A Chrome that someone else started
 
 `connectEndpoint(url, { connectMs?, maxMessageBytes?, cookies? })` connects to the WebSocket address of a running Chrome, for example the `webSocketDebuggerUrl` in the answer of `http://127.0.0.1:9222/json/version`, or the `DevToolsActivePort` file of a Chrome started with `--remote-debugging-port`. It returns the same `{ connection, version, close }` as `launchChrome`. The connection uses the runtime's built-in `WebSocket`, so no package is added.

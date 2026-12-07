@@ -7,7 +7,7 @@
 | Field | Value |
 |---|---|
 | ID | `C9a` |
-| Status | `ongoing` |
+| Status | `done` |
 | Plan | [packmein v1](../../plans/packmein-v1.md), sections 5.2, 5.1, 9.1 (E4, D18, D26) and 9.4 (row C9a) |
 | Depends on | C2a |
 | ADRs | None |
@@ -104,3 +104,43 @@ make ci
 - [ ] Prose drafted with `/writing` and reviewed with `/writing-review`
 - [ ] `make check` and `make test` green
 - [ ] Moved `ongoing/` -> `done/` in the last work commit; plan updated; Implementation Record added
+
+## Implementation Record (2026-12-07)
+
+### What was built
+
+- `fileSpool(directory, { maxBytes })` makes a folder with `mkdtemp` under `directory` (mode 0700) and keeps each resource in one file of mode 0600. A handle is a key in a map and never a file name. It remembers each chunk's length, so a read gives back the chunks as they were written. `maxBytes` bounds the bytes held at once, and `discard` gives bytes back. The default is 4 GiB (D77).
+- `fileSink(path)` refuses a missing folder and a directory at once, before any capture work. It makes `<path>.<random>.partial` at the first write, and `close()` syncs it and renames it over `path`. `discard()` removes the partial file. A failed write removes it as well and raises an error that names the path.
+- `streamSink(writable)` finishes each write when the stream has taken the bytes. It keeps one error listener for its whole life and fails every write after the first failure. It never ends the stream.
+- `FileSink` adds `close` and `discard` to core's `Sink`, which has only `write`.
+- `test/spool-pack.test.ts` packs a page of eight 24 MiB images (output 268 MB) through `pack` with the file spool and the file sink. A second case plants a verifier failure.
+
+### Measured
+
+On a laptop (macOS, Node 24.19 and Bun 1.4.4): the 200 MiB run took 8 s on Node with a peak resident size of 148 MiB, and 47 s on Bun with 42 MiB. E4 gives no figure that fits this run, so none is asserted. It leaves one output file and no spool folder.
+
+### Deviations
+
+- `fileSpool` is `async` and returns a promise, because the folder is made when the spool is made. The todo does not say.
+- Failures of the file system, such as a full disk, are `INVALID_INPUT` with the path in the message. The plan has no code for them. See the question below.
+- `streamSink` waits for each write's callback, not for `drain`. This also reports an error of that write.
+- The planted-fault check ("write the output file before verification") was not run as a mutation. The refused-page case would fail then, because the sink opens its file at the first write and the verifier runs first.
+
+### Open
+
+- A concurrent `write` to two handles could pass the bound together. `pack` writes in turn, so this is not reachable today.
+- The spool does not stop a page that fills a small `tmpfs`; the README says how to choose the folder.
+- A target on a network share is not measured, as the todo says.
+
+### Questions for the owner
+
+1. Which error code should a file-system failure of the spool or a sink carry? Today it is `INVALID_INPUT`.
+
+### Reviews
+
+- Opus round 1 and round 2, and the readability review: see the commit messages of the PR.
+- Prose: drafted with the writing rules and reviewed with `writing-review`.
+
+### Checks
+
+Locally: `pnpm run check-code`, the node suite on Node and Bun. The sharded GitHub run is the gate. No changeset (D23).
