@@ -1,5 +1,6 @@
 import { cleanReference, type TokenNames } from './address.ts'
 import { NEUTRAL_URL, rewriteSegments } from './css.ts'
+import { cssViolation } from './css-check.ts'
 import { PackmeinError } from './errors.ts'
 import { copyItem } from './items.ts'
 import { MAX_FRAME_DEPTH, MAX_SKELETON_LENGTH, RECORD_LIMITS } from './limits.ts'
@@ -349,9 +350,20 @@ function styleAttributeValue(writer: Writer, value: AttributeValue): string | un
     writer.log.note('style-dropped', 'style attribute')
     return undefined
   }
+  if (typeof value === 'string' && value.length > RECORD_LIMITS.textLength) {
+    writer.log.note('style-dropped', 'style attribute too long')
+    return undefined
+  }
   const segments = typeof value === 'string' ? [value] : value.css
   const text = rewrittenCss(writer, segments, 'style attribute', true)
-  return text === '' ? undefined : text
+  if (text === undefined || text === '') return undefined
+  // The verifier refuses text that the rewriter leaves alone, such as a loader after a `}`: one
+  // attribute is then lost, and not the whole file.
+  if (cssViolation(text) !== undefined) {
+    writer.log.note('style-dropped', 'style attribute refused by the CSS check')
+    return undefined
+  }
+  return text
 }
 
 function keptAttributeValue(

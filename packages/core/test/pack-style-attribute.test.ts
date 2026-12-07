@@ -82,3 +82,13 @@ test('a repair that would copy a style attribute holding a token is refused, not
   )
   assert.equal(out.writes.length, 0)
 })
+
+test('a repair splits an element whose style holds only the neutral value', async () => {
+  const out = collectingSink()
+  const report = await pack(
+    pageItems(pageOf(h('p', { style: 'background:url(x.png)' }, 'a', h('div', {}, 'b'), 'c'))),
+    setupFor(out.sink, { verify: ruleVerifier() }),
+  )
+  assert.ok(report.losses.some(({ detail }) => /split p/.test(detail)))
+  assert.equal(text(out.bytes()).split('iVBORw0KGgo=').length, 3)
+})

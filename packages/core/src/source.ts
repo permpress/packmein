@@ -56,13 +56,19 @@ function copyAttribute(value: unknown): Attribute | undefined {
   if (namespace !== undefined) copied.namespace = namespace
   if (typeof attributeValue === 'string') {
     copied.value = attributeValue
-  } else if (isRecordObject(attributeValue) && typeof attributeValue.resource === 'string') {
-    copied.value = { resource: attributeValue.resource }
-  } else if (isRecordObject(attributeValue) && name === 'style' && 'css' in attributeValue) {
-    // Only a `style` attribute reads CSS; on any other name the shape is one no record has.
-    copied.value = { css: copySegments(attributeValue.css, 'a style attribute') }
-  } else {
+  } else if (!isRecordObject(attributeValue)) {
     return undefined
+  } else {
+    // Each property is read once: a getter could answer a string to the test and an object to the copy.
+    const { resource, css } = attributeValue
+    if (typeof resource === 'string') {
+      copied.value = { resource }
+    } else if (name === 'style' && 'css' in attributeValue) {
+      // Only a `style` attribute reads CSS; on any other name the shape is one no record has.
+      copied.value = { css: copySegments(css, 'a style attribute') }
+    } else {
+      return undefined
+    }
   }
   return copied
 }

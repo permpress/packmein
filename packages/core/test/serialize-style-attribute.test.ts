@@ -301,3 +301,38 @@ test('100 seeded mutations are written inside balanced quotes and accepted by th
     assert.ok(released(result), `seed ${seed}`)
   }
 })
+
+test('a string over the text limit is dropped with a loss and the file goes on', () => {
+  const result = styled('--x:1;'.repeat(200_000))
+  assert.equal(bodyHtml(result), '<p>x</p>')
+  assert.deepEqual(lossCodes(result), ['style-dropped'])
+})
+
+test('text that the rewriter leaves and the verifier refuses costs the attribute, not the file', () => {
+  for (const value of ['x:1}behavior:y', '}behavior:url(x)']) {
+    const result = styled(value)
+    assert.equal(bodyHtml(result), '<p>x</p>', value)
+    assert.ok(lossCodes(result).includes('style-dropped'), value)
+  }
+})
+
+test('a handle name over its limit is refused', () => {
+  const long = { resource: 'h'.repeat(5000), context: 'image' as const }
+  assert.throws(
+    () => styled({ css: ['background:', long] }),
+    (error) => error instanceof PackmeinError && error.code === 'INVALID_INPUT',
+  )
+})
+
+test('a value that answers a string to the test and an object to the copy is not kept as an object', () => {
+  let reads = 0
+  const value = {
+    get resource() {
+      reads += 1
+      return reads === 1 ? 'h' : { length: -1e12 }
+    },
+  }
+  const result = serializePage([h('img', { src: value as unknown as AttributeValue })])
+  assert.ok(reads <= 1)
+  assert.equal(lossCodes(result).length <= 1, true)
+})

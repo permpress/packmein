@@ -116,7 +116,9 @@ function segmentUnits(segments: readonly CssSegment[]): number {
     (units, segment) =>
       units +
       SEGMENT_UNITS +
-      (typeof segment === 'string' ? segment.length : HANDLE_WRITTEN_LENGTH),
+      (typeof segment === 'string'
+        ? segment.length
+        : Math.max(segment.resource.length, HANDLE_WRITTEN_LENGTH)),
     0,
   )
 }
