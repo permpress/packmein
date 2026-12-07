@@ -16,7 +16,7 @@ export interface Sinkhole {
   port: number
   /**
    * One entry for each connection so far that has not been passed on: "name:port", or a note that
-   * none was named. A connection leaves the list when it is passed on.
+   * none was named or that the request could not be read. A connection leaves the list when it is passed on.
    */
   notPassedOn(): string[]
   /** How many connections have arrived so far, those passed on included; it never falls. */
@@ -33,7 +33,7 @@ export interface Sinkhole {
 
 export interface SinkholeOptions {
   /**
-   * The longest `settled()` waits, in milliseconds, from 0 to 2^31-1; `startSinkhole` throws a
+   * The longest `settled()` waits, in milliseconds, from 0 to 2^31-1; `startSinkhole` rejects with a
    * `RangeError` for any other value. Chrome's slowest natural handshake took 279 ms;
    * 5 s also covers a handshake held back for 4 s, and is short against a session's time limit.
    */
@@ -150,10 +150,11 @@ export async function startSinkhole(
   localOrigins: readonly string[] = [],
   { settleMs = DEFAULT_SETTLE_MS }: SinkholeOptions = {},
 ): Promise<Sinkhole> {
-  // A larger delay would fire a timer after 1 ms, and a negative or infinite one is no bound.
+  // Node fires a timer after 1 ms for a delay above 2^31-1, below 1 or NaN, so such a `settleMs` would
+  // end each wait at once. 0 is kept on purpose: it means no wait.
   if (!Number.isFinite(settleMs) || settleMs < 0 || settleMs > MAX_SETTLE_MS)
     throw new RangeError(
-      `settleMs must be from 0 to ${MAX_SETTLE_MS} milliseconds, not ${settleMs}`,
+      `settleMs must be from 0 to ${MAX_SETTLE_MS} milliseconds, not ${JSON.stringify(settleMs) ?? String(settleMs)}`,
     )
   const passedPorts = new Map(localOrigins.map(localDestination))
   // The connections not passed on, by the order of their arrival.

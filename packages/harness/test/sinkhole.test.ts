@@ -123,6 +123,8 @@ const pause = (ms: number) => new Promise((done) => setTimeout(done, ms))
 async function openSilent(sinkhole: Sinkhole): Promise<Socket> {
   const arrivedBefore = sinkhole.arrivals()
   const socket = connect(sinkhole.port, '127.0.0.1')
+  // Small writes must reach the sinkhole as they are, or a test of pieces would not split anything.
+  socket.setNoDelay(true)
   // The sinkhole destroys it at the end of a test; a reset is expected then.
   socket.on('error', () => {})
   while (sinkhole.arrivals() === arrivedBefore) await pause(5)
@@ -369,14 +371,46 @@ test('a page lost after the wait ends does not change the refusals', {
   }
 })
 
-test('a settleMs of 2147483647 or 0 is accepted', { timeout: 5000 }, async () => {
-  for (const settleMs of [2_147_483_647, 0]) {
-    const sinkhole = await startSinkhole([], { settleMs })
+test('a settleMs of 2147483647 is accepted', { timeout: 5000 }, async () => {
+  const sinkhole = await startSinkhole([], { settleMs: 2_147_483_647 })
+  await sinkhole.close()
+})
+
+test('a settleMs of 0 is accepted and settled returns at once', { timeout: 5000 }, async () => {
+  const sinkhole = await startSinkhole([], { settleMs: 0 })
+  try {
+    await openSilent(sinkhole)
+    assert.ok((await timeSettled(sinkhole)) < 1000)
+  } finally {
     await sinkhole.close()
   }
 })
 
+test('a request sent one byte at a time is never read as unreadable', {
+  timeout: 8000,
+}, async () => {
+  await withNamedServer(
+    async (sinkhole, port) => {
+      const socket = await openSilent(sinkhole)
+      for (const byte of socksBytes(CONNECT, port)) {
+        assert.deepEqual(sinkhole.notPassedOn(), [SILENT])
+        socket.write(Buffer.of(byte))
+        await pause(5)
+      }
+      await timeSettled(sinkhole)
+      assert.deepEqual(sinkhole.notPassedOn(), [])
+    },
+    { settleMs: 10_000 },
+  )
+})
+
 test('a settleMs that a timer cannot honour is a RangeError', { timeout: 5000 }, async () => {
-  for (const settleMs of [2_147_483_648, Number.NaN, Number.POSITIVE_INFINITY, -1])
-    await assert.rejects(startSinkhole([], { settleMs }), RangeError)
+  for (const settleMs of [2_147_483_648, Number.NaN, Number.POSITIVE_INFINITY, -1]) {
+    // A sinkhole that started anyway is closed, so that a regression fails here and not by timeout.
+    const starting = startSinkhole([], { settleMs }).then(async (sinkhole) => {
+      await sinkhole.close()
+      return sinkhole
+    })
+    await assert.rejects(starting, RangeError)
+  }
 })
