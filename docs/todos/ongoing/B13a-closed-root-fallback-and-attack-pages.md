@@ -5,7 +5,7 @@
 | Field | Value |
 |---|---|
 | ID | `B13a` |
-| Status | `ready` |
+| Status | `ongoing` |
 | Plan | [packmein v1](../../plans/packmein-v1.md), section 9.2 (follow-up to the shadow-tree row); decisions D59, D151, D153, D154, D156 |
 | Depends on | B13 |
 | ADRs | None |

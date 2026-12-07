@@ -23,7 +23,6 @@ Todos that can be claimed once everything in their `Depends on` is in `done/`. C
 | [B12e](B12e-media-option.md) | Video and audio by the `media` option; a video's current frame as its poster |
 | [B12f](B12f-list-refused-and-empty-resources.md) | Refused and empty resources appear in `Report.resources` with computed bytes and hash; a header hash must be 64 lowercase hex or `INVALID_INPUT` (D106, D109) |
 | [B12g](B12g-avif-and-heic-brand-sniffing.md) | AVIF and HEIC told apart from MP4 by their compatible brands, with a longer head (D108) |
-| [B13a](B13a-closed-root-fallback-and-attack-pages.md) | A host `closedShadowRoot` that answers `null` falls back to the tracker, suspect getters make `shadowRoots` `open-only`, shadow-tree attack pages, and a documented `tracked` gap (D151, D153, D154, D156) |
 | [B15a](B15a-secret-fields-in-markup.md) | Remove secrets from form markup |
 | [B15b](B15b-write-form-state.md) | Serializer writes form and dialog state |
 | [B15c](B15c-walk-form-state.md) | Walker reads form and dialog state |
