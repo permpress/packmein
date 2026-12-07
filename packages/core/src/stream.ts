@@ -110,17 +110,20 @@ interface ReaderEnvironment {
 /** The most UTF-16 code units of page text, names, values and addresses the reader holds, as many as the serializer writes. */
 const MAX_HELD_UNITS = 2 ** 27
 
-/** What a list of segments costs the reader: each slot, and the text or the written handle. */
+/** A handle costs the longer of its name and what is written for it, so many long names cannot hide. */
+function segmentCost(segment: CssSegment): number {
+  const textUnits =
+    typeof segment === 'string'
+      ? segment.length
+      : Math.max(segment.resource.length, HANDLE_WRITTEN_LENGTH)
+  return SEGMENT_UNITS + textUnits
+}
+
+/** What a list of segments costs the reader: each slot, and the text or the handle. */
 function segmentUnits(segments: readonly CssSegment[]): number {
-  return segments.reduce(
-    (units, segment) =>
-      units +
-      SEGMENT_UNITS +
-      (typeof segment === 'string'
-        ? segment.length
-        : Math.max(segment.resource.length, HANDLE_WRITTEN_LENGTH)),
-    0,
-  )
+  let units = 0
+  for (const segment of segments) units += segmentCost(segment)
+  return units
 }
 
 function valueUnits(value: AttributeValue): number {

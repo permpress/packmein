@@ -63,7 +63,7 @@ function copyAttribute(value: unknown): Attribute | undefined {
     const { resource, css } = attributeValue
     if (typeof resource === 'string') {
       copied.value = { resource }
-    } else if (name === 'style' && 'css' in attributeValue) {
+    } else if (name === 'style' && css !== undefined) {
       // Only a `style` attribute reads CSS; on any other name the shape is one no record has.
       copied.value = { css: copySegments(css, 'a style attribute') }
     } else {

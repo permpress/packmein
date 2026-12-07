@@ -335,8 +335,9 @@ class Rewriter {
   private startDeclaration(index: number): number | undefined {
     const { tokens } = this
     const top = this.stack.at(-1)
+    const isInDeclarationList = top === undefined && this.options.isDeclarationList === true
     const isProperty =
-      (isRuleBlock(top) || (top === undefined && this.options.isDeclarationList === true)) &&
+      (isRuleBlock(top) || isInDeclarationList) &&
       tokens.type(index) === T.Ident &&
       tokens.type(tokens.nextSignificant(index + 1)) === T.Colon
     if (!isProperty) {
