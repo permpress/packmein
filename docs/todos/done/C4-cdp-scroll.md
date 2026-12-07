@@ -5,11 +5,11 @@
 | Field | Value |
 |---|---|
 | ID | `C4` |
-| Status | `ongoing` |
+| Status | `done` |
 | Plan | [packmein v1](../../plans/packmein-v1.md), sections 5.1, 5.3 and 9.4 (row C4) |
 | Depends on | C3 |
 | ADRs | None |
-| Branch | `feat/c4-cdp-scroll` |
+| Branch | `feat/c4-cookies` |
 | PR title | `feat(cdp): scroll a page to load lazy content` |
 | Size | S (planned 200 lines with tests) |
 | PR | — |
@@ -43,12 +43,12 @@ Implement `scroll` for the Chrome route. Scroll from the top to the bottom in st
 
 ## Steps
 
-- [ ] Read the layout with `Page.getLayoutMetrics` (`contentSize`, `cssVisualViewport`) in the isolated world's page; scroll by one viewport height per step (proposal) with `Input.dispatchMouseEvent` of type `mouseWheel` at the page centre. Wheel events reach the compositor like a reader's, which scripted `scrollTo` may not.
-- [ ] After each step wait `whenQuiet(250)` (proposal) or until the step's own limit of 2,000 ms, whichever comes first.
-- [ ] Stop when the bottom is reached and the content height did not grow in the last step, or at `scrollMs` (default 10,000, proposal), or after `maxSteps` (default 40, so 40 viewport heights; proposal). A stop at a bound adds the stop reason `scroll-limit`. Whether unreached lazy content is a loss (D27: a loss that drops content makes the file `partial`) is decided for now (D81): it is a known limit, and there is no loss. The owner decides again after the real-page run. `stopReason` holds one string, so a scroll stop does not replace `load-timeout` or `settle-timeout`: the earlier cause wins and the scroll stop is added in the loss-free `detail` of the report only if C9b gives it a place.
-- [ ] Scroll back to the original offset (0 for a new page) with the same wheel input, then wait for one quiet window. Sticky headers and scroll-linked styles then match the top of the page when the copy runs. Record in the README that scrolling changes the page (plan 5.3).
-- [ ] Never scroll when `scroll: false`; the default when driving Chrome is `true`.
-- [ ] Do not hold a page that is hidden: assert that the page is `visible` (headless new reports it so). A test checks `document.visibilityState`.
+- [x] Read the layout with `Page.getLayoutMetrics` (`contentSize`, `cssVisualViewport`) in the isolated world's page; scroll by one viewport height per step (proposal) with `Input.dispatchMouseEvent` of type `mouseWheel` at the page centre. Wheel events reach the compositor like a reader's, which scripted `scrollTo` may not.
+- [x] After each step wait `whenQuiet(250)` (proposal) or until the step's own limit of 2,000 ms, whichever comes first.
+- [x] Stop when the bottom is reached and the content height did not grow in the last step, or at `scrollMs` (default 10,000, proposal), or after `maxSteps` (default 40, so 40 viewport heights; proposal). A stop at a bound adds the stop reason `scroll-limit`. Whether unreached lazy content is a loss (D27: a loss that drops content makes the file `partial`) is decided for now (D81): it is a known limit, and there is no loss. The owner decides again after the real-page run. `stopReason` holds one string, so a scroll stop does not replace `load-timeout` or `settle-timeout`: the earlier cause wins and the scroll stop is added in the loss-free `detail` of the report only if C9b gives it a place.
+- [x] Scroll back to the original offset (0 for a new page) with the same wheel input, then wait for one quiet window. Sticky headers and scroll-linked styles then match the top of the page when the copy runs. Record in the README that scrolling changes the page (plan 5.3).
+- [x] Never scroll when `scroll: false`; the default when driving Chrome is `true`.
+- [x] Do not hold a page that is hidden: assert that the page is `visible` (headless new reports it so). A test checks `document.visibilityState`.
 
 ## Edge cases (must be covered)
 
@@ -94,10 +94,59 @@ make ci
 
 ## Definition of done
 
-- [ ] Claimed: first commit moved this file `ready/` -> `ongoing/`
-- [ ] Follows the applicable guidelines
-- [ ] Both `/code-review` rounds run per `AGENTS.md`; findings and fixes in commit messages
-- [ ] `/write-readable-code` run if code changed; findings fixed or explained, listed in commit messages
-- [ ] Prose drafted with `/writing` and reviewed with `/writing-review`
-- [ ] `make check` and `make test` green
-- [ ] Moved `ongoing/` -> `done/` in the last work commit; plan updated; Implementation Record added
+- [x] Claimed: first commit moved this file `ready/` -> `ongoing/`
+- [x] Follows the applicable guidelines
+- [x] Both `/code-review` rounds run per `AGENTS.md`; findings and fixes in commit messages
+- [x] `/write-readable-code` run if code changed; findings fixed or explained, listed in commit messages
+- [x] Prose drafted with `/writing` and reviewed with `/writing-review`
+- [x] `make check` and `make test` green
+- [x] Moved `ongoing/` -> `done/` in the last work commit; plan updated; Implementation Record added
+
+## Implementation Record (2026-12-06): scrolling shipped with one new stop, `stuck`
+
+### What was built
+
+- `packages/cdp/src/scroll.ts`: `scrollThrough(tab, options)` reads `Page.getLayoutMetrics`, sends `mouseWheel` events through `Input.dispatchMouseEvent` at the middle of the viewport, one viewport per step, and goes back to the offset it began at. It returns `{ stopReason, steps, restored }`. The stops are `fits`, `bottom`, `stuck` and `scroll-limit`.
+- `captureTopFrame` scrolls after the wait and before the walk, unless `scroll: false` (default `true`), and returns the result as `scrolled`. `timeouts.scrollMs` (default 10 s) joined `resolveTimeouts` in `wait.ts`; `timer` is now exported from there.
+- Fixture `lazy` (`page.html`, `feed.html`, `fixture.json`, `saved.html`) and ten generated tiles in `assets.ts`. The page has ten `loading="lazy"` images far below the fold, an `IntersectionObserver` section and a sticky header. The feed adds a screen whenever its end is within two screens.
+- Tests: 21 fake-clock cases in `packages/cdp/test/scroll.test.ts` and 10 real-Chrome cases in `packages/harness/test/cdp-scroll.test.ts`. The real cases cover the lazy fixture with and without scrolling, scripts off, the endless feed, a short page, a sticky header, a container under the wheel, a page that scrolls itself back, `scrollMs` of 500 and the saved file.
+- Planted fault, run once: skipping the restore failed the sticky-header test (20 instead of 100) and the offset-0 test. The fault was removed.
+- No browser or core source changed, so the injected bundle was not rebuilt. No changeset (D23).
+
+### Where the build departs from the todo
+
+- **Layout read.** The todo says to read the layout "in the isolated world's page". `Page.getLayoutMetrics` needs no script, so it works with scripts off.
+- **Dwell.** After a wheel event the scroll waits 100 ms before the quiet wait. Without it, a network that was quiet already made the wait return before the page had started its lazy loads.
+- **New stop `stuck`.** A wheel that moves nothing on a page that does not grow ends the scroll. A scroll container under the middle of the viewport takes the wheel, and the loop would then run to `maxSteps` or `scrollMs`.
+- **Soft failures.** A command that times out or errors, or a layout answer that is not usable, ends the scroll as `scroll-limit`. The restore is still tried, `restored` says whether it worked, and the capture goes on (D81 makes the scroll a known limit). Other errors fail the capture, and the restore is still tried.
+- **Focus emulation.** As of December 2026, two runs of the 35 attack pages in three tabs of one Chrome left a wheel event unanswered for 30 seconds on two pages each. `Emulation.setFocusEmulationEnabled` while scrolling cured it in two runs. It is turned off again at the end.
+- **Scripts off.** The todo expected only native lazy images to load. In Chrome 158 every `loading="lazy"` image loads at once when page scripts are off, so a scroll adds nothing there. A test pins this.
+- **Scroll stop in the report.** The scroll stop is not added to `navigate`'s `stopReason` and nothing reaches the report.
+- **Restore budget.** The restore may use 3 seconds past the scroll's time, and never more than half of the copy's reserve. The numbers are ours.
+- **Fixture routes.** The `page` route of `fixture.json` holds the text without the observer section and no resources, which no test reads yet.
+
+### Reviews
+
+- Opus first round, two small reviews (source; tests and fixture). Fixed in the source:
+  - two commands outside the guard;
+  - a restore that ignored the deadline;
+  - a wheel taken by something else;
+  - scroll errors that skipped the driver's names;
+  - the focus left on after an abort.
+  Fixed in the tests: a scripts-off row that proved nothing, a lazy page inside Chrome's load distance, a feed that could look like a bottom, a container test that never touched the container, and weak fake-clock tests.
+- Opus second round, independent. Fixed:
+  - the restore is capped by the capture's deadline;
+  - the quiet limit counts from after the pause, and `scrollMs` from the first read;
+  - a refused focus command no longer blocks the scroll, and an abort gives the focus back;
+  - `scrollMs` has an upper bound and `scroll` must be a boolean;
+  - four tests that would pass with the feature broken now do not.
+- Readability: a fresh subagent read the diff with the skill. Ten findings; seven fixed in their own commit (names, one home for the timer limit, a restore-deadline helper). Left alone: splitting the closures of `scrollThrough`, which share the clock, signal and deadlines.
+- Prose: reviewed by a fresh subagent with `writing-review`; its findings are fixed in their own commit.
+
+### Open
+
+- A crash during the scroll shows up only when the walk starts; `Inspector.enable` runs there.
+- Content above the offset where the page was opened is never scrolled past. Lazy content inside frames and scroll containers stays unloaded, with no loss (D81).
+- `scroll-snap` and a tall frame have no test.
+- The numbers (40 steps, 10 s, 100 ms, 250 ms, 2 s, 3 s) are ours until the real-page run.
+- `make ci`: the GitHub `code` job is the gate, and the pull request names the local run that preceded it.
