@@ -6,6 +6,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
+import { isDeepStrictEqual } from 'node:util'
 import {
   type CdpClient,
   captureTopFrame,
@@ -180,7 +181,7 @@ test(
             if (capture.getters !== 'isolated') problems.push(`getters is ${capture.getters}`)
             if (capture.flags.length > 0) problems.push('flags is not empty')
             // The two closed roots of the attack page are the only thing that the walk cannot read.
-            if (JSON.stringify(capture.losses) !== JSON.stringify([CLOSED_ROOTS_OF_ATTACK_PAGE]))
+            if (!isDeepStrictEqual(capture.losses, [CLOSED_ROOTS_OF_ATTACK_PAGE]))
               problems.push(`losses: ${JSON.stringify(capture.losses)}`)
             return problems.length > 0
               ? `"${ATTACKS[index]?.id}": ${problems.join('; ')}`

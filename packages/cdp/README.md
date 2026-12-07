@@ -93,12 +93,12 @@ Not here: reading closed shadow roots (see "Closed shadow roots are counted, not
 
 ## Closed shadow roots are counted, not read
 
-The walk runs in an isolated world and cannot see a closed shadow root, so its `shadowRoots` stays `open-only` and the text of those roots is missing. When it is, `captureTopFrame` asks every process that holds the page or a frame for `DOM.getDocument` with `depth: -1` and `pierce: true`, which lists each shadow root with its type, and counts the roots of type `closed` (`src/closed-hosts.ts`). A count above 0 adds one `shadow-root-dropped` loss, so the file is `partial`. Its detail holds the number of hosts, for example `shadow roots that could not be read, on 4 closed hosts`, and nothing the page wrote.
+The walk runs in an isolated world and cannot see a closed shadow root, so its `shadowRoots` stays `open-only` and the text of those roots is missing. While it is, `captureTopFrame` asks every process that holds the page or a frame for `DOM.getDocument` with `depth: -1` and `pierce: true`, which lists each shadow root with its type, and counts the roots of type `closed` (`src/closed-hosts.ts`). A count above 0 adds one `shadow-root-dropped` loss, so the file is `partial`. Its detail holds the number of hosts, for example `shadow roots that could not be read, on 4 closed hosts`, and nothing the page wrote.
 
 - **One command per process.** A frame that shares its parent's process is counted by the parent's command, which pierces into its document; a frame in a process of its own is counted by its own session; a target that is gone is not asked.
 - **Nested roots.** A closed root inside a closed root or inside an open root is counted as far as the protocol shows it, each host once.
 - **Failure.** A command that fails, or an answer that is not a document, ends the capture like any other protocol failure. The answer holds the whole tree of the page, so it is bounded by the client's `maxMessageChars`.
-- **Stopgap.** This count stands in until closed roots are read with the protocol and handed to the walker (todo C5c, on hold). When that lands, the loss must stay only for hosts that were not read.
+- **Stopgap.** This count stands in until closed roots are read through the protocol and handed to the walker. When that lands, keep the loss only for hosts that were not read.
 - **No loss when the walk followed every root.** If the walk's `shadowRoots` is `tracked`, no command is sent.
 
 ## Scrolling loads lazy content before the copy

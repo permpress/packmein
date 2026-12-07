@@ -39,8 +39,7 @@ export function countClosedRoots(root: unknown): number {
 
 /**
  * Counts the hosts of closed shadow roots in the frames that one session reaches, with one
- * `DOM.getDocument` that pierces shadow roots and frames. The content of the roots is not read
- * into the result: the count is all that leaves this function.
+ * `DOM.getDocument` that pierces shadow roots and frames.
  */
 export async function countClosedHosts(
   session: CdpSession,
@@ -51,7 +50,7 @@ export async function countClosedHosts(
     { depth: -1, pierce: true },
     { signal },
   )
-  if (!isNode(answer?.root)) {
+  if (!isNode(answer.root)) {
     throw new CdpError('protocol', 'DOM.getDocument answered with something that is not a document')
   }
   return countClosedRoots(answer.root)
