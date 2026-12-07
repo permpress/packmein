@@ -165,3 +165,4 @@ The browser README (the table of how the walk ran, and the fallback rule), the c
 ### Open
 
 - The owner questions are in the PR and the hand-back report.
+- Answered 2026-12-07 (D168): the hook gets `this` undefined and a replaced `ShadowRoot.host` getter keeps `shadow-root-dropped`. [B13b](../ready/B13b-closed-root-fallback-order-and-this.md) builds it.
