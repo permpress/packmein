@@ -43,6 +43,23 @@ test('wait-timed-out is a loss code that drops content, so a timed-out capture i
   assert.equal(report.status, 'partial')
 })
 
+test('storage-disabled is informational, so a capture with cookies off stays complete', async () => {
+  assert.ok(LOSS_CODES.includes('storage-disabled'))
+  assert.equal(LOSS_DROPS_CONTENT['storage-disabled'], false)
+  assert.equal(dropsContent({ code: 'storage-disabled', detail: '' }), false)
+  const report = await pack(
+    pageItems(pageOf()),
+    setupFor(collectingSink().sink, {
+      losses: [{ code: 'storage-disabled', detail: 'page storage is unavailable' }],
+    }),
+  )
+  assert.equal(report.status, 'complete')
+  assert.deepEqual(
+    report.losses.map(({ code }) => code),
+    ['storage-disabled'],
+  )
+})
+
 test('a report may leave getters and flags out, and the types refuse other values', () => {
   const getters: GettersSource = 'late-unflagged'
   const flags: readonly ReportFlag[] = ['frame-unavailable']

@@ -9,7 +9,7 @@ export interface SiteFile {
   status?: number
   type?: string
   body?: string | Buffer
-  headers?: Record<string, string>
+  headers?: Record<string, string | string[]>
   /** Answer with the headers and a part of the body, then never end; the connection stays open until the site closes. */
   hang?: boolean
   /** Never answer at all, not even with headers. */
@@ -23,6 +23,8 @@ export interface Site {
   origins: [string, string]
   /** How many times each path was asked for. */
   hits(path: string): number
+  /** Every request that carried a `Cookie` header, in order: its path and the header. */
+  cookieRequests(): Array<{ path: string; cookie: string }>
   /** The `User-Agent` of each request for `path`, in order. */
   userAgents(path: string): string[]
   close(): Promise<void>
@@ -39,6 +41,7 @@ export async function startSite(files: (origins: [string, string]) => Record<str
   const origins: [string, string] = ['', '']
   const served = new Map<string, number>()
   const agents = new Map<string, string[]>()
+  const cookieRequests: Array<{ path: string; cookie: string }> = []
   const timers = new Set<NodeJS.Timeout>()
   const open = new Set<Duplex>()
   let table: Record<string, SiteFile> = {}
@@ -46,6 +49,8 @@ export async function startSite(files: (origins: [string, string]) => Record<str
     const path = (request.url ?? '').split('?')[0] as string
     served.set(path, (served.get(path) ?? 0) + 1)
     agents.set(path, [...(agents.get(path) ?? []), request.headers['user-agent'] ?? ''])
+    const { cookie } = request.headers
+    if (cookie !== undefined) cookieRequests.push({ path, cookie })
     const file = table[path]
     const answer = () => {
       if (file === undefined) {
@@ -88,6 +93,7 @@ export async function startSite(files: (origins: [string, string]) => Record<str
   return {
     origins,
     hits: (path: string) => served.get(path) ?? 0,
+    cookieRequests: () => [...cookieRequests],
     userAgents: (path: string) => agents.get(path) ?? [],
     async close() {
       for (const timer of timers) clearTimeout(timer)

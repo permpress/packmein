@@ -105,4 +105,5 @@ export const LOSS_CODES = [
   'control-character-replaced',
   'wait-timed-out',
   'address-cleaned',
+  'storage-disabled',
 ] as const

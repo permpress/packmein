@@ -66,7 +66,10 @@ export async function withCdpClient<T>(
   localOrigins: readonly string[],
   use: (client: CdpClient) => Promise<T>,
   options: Partial<
-    Pick<IsolatedChromeOptions, 'isolateSandboxedIframes' | 'tempRoot' | 'timeLimitMs'>
+    Pick<
+      IsolatedChromeOptions,
+      'isolateSandboxedIframes' | 'preferences' | 'tempRoot' | 'timeLimitMs'
+    >
   > = {},
 ): Promise<T> {
   const sinkhole = await startSinkhole(localOrigins)

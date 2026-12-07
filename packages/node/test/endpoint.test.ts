@@ -227,13 +227,23 @@ test('options: cookies off and a profile are UNSUPPORTED_OPTION by name; a file 
   const off = await rejection(connectEndpoint(server.url, { cookies: 'off' }))
   assert.equal(off.code, 'UNSUPPORTED_OPTION')
   assert.match(off.message, /cookies: 'off'/)
+  assert.match(off.message, /only a Chrome that packmein starts can have it/)
   const profile = await rejection(connectEndpoint(server.url, { cookies: { profile: '/tmp/p' } }))
   assert.equal(profile.code, 'UNSUPPORTED_OPTION')
   assert.match(profile.message, /cookies\.profile/)
   assert.equal(server.clients.length, 0, 'the refusal comes before any connection')
-  for (const cookies of ['isolated', { file: '/tmp/c.json' }] as const) {
-    await (await connectEndpoint(server.url, { cookies })).close()
+  await (await connectEndpoint(server.url, { cookies: 'isolated' })).close()
+  const file = await rejection(connectEndpoint(server.url, { cookies: { file: '/tmp/c.json' } }))
+  assert.equal(file.code, 'UNSUPPORTED_OPTION', 'a cookie file is not loaded yet, so it is refused')
+})
+
+test('options: a misspelt cookies value is INVALID_INPUT before any connection', async () => {
+  const server = await chromeServer()
+  for (const cookies of ['OFF', 42, {}, []]) {
+    const error = await rejection(connectEndpoint(server.url, { cookies } as never))
+    assert.equal(error.code, 'INVALID_INPUT', String(cookies))
   }
+  assert.equal(server.clients.length, 0)
 })
 
 test('unsupportedForEndpoint reads cookies once and names what it refuses', () => {

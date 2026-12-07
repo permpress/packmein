@@ -544,7 +544,12 @@ test(
           const control = await openTab(client)
           await allow(control, controlDir)
           await control.page.session.send('Page.navigate', { url: `${site.origins[0]}/page.html` })
-          await until('a file in the download folder', () => readdirSync(controlDir).length > 0)
+          // A finished file, not the `.crdownload` that Chrome writes first: a context disposed while
+          // its download is still being written crashed Chrome 158 on Linux (SIGABRT, a dangling
+          // raw_ptr in a download callback).
+          await until('a finished file in the download folder', () =>
+            readdirSync(controlDir).some((name) => !name.endsWith('.crdownload')),
+          )
           await closeTab(control)
 
           const tab = await openTab(client)

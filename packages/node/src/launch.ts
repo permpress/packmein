@@ -3,8 +3,9 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { type CdpConnection, PackmeinError } from '@packmein/cdp'
+import { type CaptureOptions, type CdpConnection, PackmeinError } from '@packmein/cdp'
 import { askForProduct } from './browser-version.ts'
+import { type CookiePolicy, cookiePolicy } from './cookies.ts'
 import { findChrome } from './find.ts'
 import {
   MAX_MESSAGE_BYTES_LIMIT,
@@ -83,11 +84,20 @@ export interface LaunchChromeOptions {
   noSandbox?: boolean | undefined
   /** Longest accepted message from Chrome, in bytes. Default 96 MiB. */
   maxMessageBytes?: number | undefined
+  /**
+   * `'off'` starts Chrome with a profile that blocks every cookie, so none is sent or stored; page
+   * storage and service workers stop working too. `'isolated'` (the default) changes nothing at
+   * launch, because each capture's own context keeps its cookies in memory. `{ file }` and
+   * `{ profile }` are `UNSUPPORTED_OPTION`; any other value is `INVALID_INPUT`. `cookiePolicy` tells the capture what to check and report.
+   */
+  cookies?: CaptureOptions['cookies'] | undefined
 }
 
 export interface LaunchedChrome {
   connection: CdpConnection
   version: ChromeVersion
+  /** What the capture must check and report for the `cookies` option this browser was started for; use this, not a second `cookiePolicy` call. */
+  cookies: CookiePolicy
   /**
    * Ends the browser with every helper process, then removes the profile. Safe to call again and
    * after a crash. Rejects once if the profile could not be removed.
@@ -192,9 +202,14 @@ async function startBrowser(
   path: string,
   profile: string,
   noSandbox: boolean,
+  extraPreferences: CookiePolicy['preferences'],
 ): Promise<ChildProcess> {
   await mkdir(join(profile, 'Default'))
-  await writeFile(join(profile, 'Default', 'Preferences'), JSON.stringify(PREFERENCES))
+  // Top-level keys of the extra preferences replace the launcher's own; they are not merged. Written before the spawn: a browser must never start without the preference that was promised.
+  await writeFile(
+    join(profile, 'Default', 'Preferences'),
+    JSON.stringify({ ...PREFERENCES, ...extraPreferences }),
+  )
   return spawn(path, switches(profile, noSandbox), {
     // A process group of its own, so that all of it can be killed at once.
     detached: true,
@@ -285,6 +300,7 @@ function closeOnce(endGroup: () => Promise<void>, connection: PipeConnection, pr
 export async function launchChrome(options: LaunchChromeOptions = {}): Promise<LaunchedChrome> {
   requireValidOptions(options)
   const { launchMs = DEFAULT_LAUNCH_MS, noSandbox = false, maxMessageBytes } = options
+  const policy = cookiePolicy(options.cookies)
   requireSandboxableUser(noSandbox)
   const path = await findChrome({ browser: options.browser })
   const version = await chromeVersion(path)
@@ -296,7 +312,7 @@ export async function launchChrome(options: LaunchChromeOptions = {}): Promise<L
   let endGroup = groupEnder(undefined)
   let connection: PipeConnection | undefined
   try {
-    const browser = await startBrowser(path, profile, noSandbox)
+    const browser = await startBrowser(path, profile, noSandbox, policy.preferences)
     endGroup = groupEnder(browser.pid)
     // A group is ended as soon as its leader is gone, before its id can be reused.
     browser.once('exit', () => void endGroup().catch(() => {}))
@@ -316,5 +332,5 @@ export async function launchChrome(options: LaunchChromeOptions = {}): Promise<L
       ? error
       : new PackmeinError('NO_BROWSER', `Chrome could not be started: ${error}`, { cause: error })
   }
-  return { connection, version, close: closeOnce(endGroup, connection, profile) }
+  return { connection, version, cookies: policy, close: closeOnce(endGroup, connection, profile) }
 }
