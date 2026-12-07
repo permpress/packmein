@@ -99,19 +99,32 @@ export async function prepareTopFrame(
   const names = newCaptureNames()
   if (signal?.aborted) throw signal.reason
   const registered: Array<{ session: CdpSession; identifier: string }> = []
+  let released = false
+  // A page or frame may be gone already, and then there is nothing left to remove.
+  const removeScript = (where: CdpSession, identifier: string) =>
+    where
+      .send(
+        'Page.removeScriptToEvaluateOnNewDocument',
+        { identifier },
+        { timeoutMs: RELEASE_TIMEOUT_MS },
+      )
+      .catch(() => {})
   const register = async (where: CdpSession): Promise<void> => {
     const answer = await where.send<{ identifier?: unknown }>(
       'Page.addScriptToEvaluateOnNewDocument',
       { source: installSource(names.hook), worldName: names.world, runImmediately: true },
       { timeoutMs: REGISTER_TIMEOUT_MS },
     )
-    if (typeof answer?.identifier === 'string') {
-      registered.push({ session: where, identifier: answer.identifier })
+    if (typeof answer?.identifier !== 'string') return
+    // A setup that finishes after the release has nobody left to remove its script.
+    if (released) {
+      await removeScript(where, answer.identifier)
+      return
     }
+    registered.push({ session: where, identifier: answer.identifier })
   }
   const lateTargets = new Set<string>()
   let stopSetups = () => {}
-  let released = false
   const prepared: PreparedTopFrame = {
     names,
     lateTargets,
@@ -126,17 +139,8 @@ export async function prepareTopFrame(
       if (released) return
       released = true
       stopSetups()
-      // A page or frame may be gone already, and then there is nothing left to remove.
       await Promise.all(
-        registered.map(({ session: where, identifier }) =>
-          where
-            .send(
-              'Page.removeScriptToEvaluateOnNewDocument',
-              { identifier },
-              { timeoutMs: RELEASE_TIMEOUT_MS },
-            )
-            .catch(() => {}),
-        ),
+        registered.map(({ session: where, identifier }) => removeScript(where, identifier)),
       )
     },
   }

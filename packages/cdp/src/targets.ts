@@ -394,6 +394,8 @@ export class TargetTree {
         await this.#onTarget(target)
         for (const setup of [...this.#setups]) {
           if (this.#halted()) return
+          // A setup that was removed while an earlier one ran must not run.
+          if (!this.#setups.includes(setup)) continue
           await setup(target)
         }
       }
@@ -436,7 +438,7 @@ export class TargetTree {
 
   #showPrerender(target: TrackedTarget): void {
     if (this.#onPrerenderShown === undefined) return
-    const work = this.#onPrerenderShown(target).catch((error: unknown) => {
+    const work = (async () => this.#onPrerenderShown?.(target))().catch((error: unknown) => {
       if (!target.gone.aborted) this.#fail(error)
     })
     this.#admitting.add(work)
