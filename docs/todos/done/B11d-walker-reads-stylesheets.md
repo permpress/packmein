@@ -12,7 +12,7 @@
 | Branch | `feat/b11d-walker-reads-stylesheets` |
 | PR title | `feat(browser): read stylesheets and inline styles from a page into records` |
 | Size | L planned (about 400 lines of source, 600 of tests); expect more. Split off the `@import` inlining into B11f if the diff passes 900 lines |
-| PR | [#117](https://github.com/permpress/packmein/pull/117), [#PR2](https://github.com/permpress/packmein/pull/PR2) |
+| PR | [#117](https://github.com/permpress/packmein/pull/117), [#118](https://github.com/permpress/packmein/pull/118) |
 
 ## Goal
 
