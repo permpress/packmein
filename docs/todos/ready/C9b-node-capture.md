@@ -2,6 +2,8 @@
 
 > **Decided 2026-12-06 (D127, D130, D133, D134).** D127, 'Internal, carried by losses (Recommended)': C6a's miss reasons stay internal, and this todo's losses carry them to the report. D130, 'Yes, share it in C9b (Recommended)': `pack` and the Chrome verifier run under the capture's deadline. D133, 'Fold into C9b/C2c review (Recommended)': review the 10 s registration timeout that can leave an early script on the caller's tab. D134, 'Add to C9b's tests (Recommended)': add a test that aborts inside the verifier, which C5a's abort test does not reach.
 
+> **Added 2026-12-07 (D138).** The owner chose 'Yes (Recommended)' on C7a's note. C7a ([PR #87](https://github.com/permpress/packmein/pull/87)) was unmerged when this note was written, so its record may not be in `done/` yet. Take the cookie policy from `launched.cookies`, which `launchChrome` returns. Run `requireNoStoredCookies` after the wait, and take the `storage-disabled` loss from `policy.losses`. Add an end-to-end test where `cookies-stored` fails a capture: C7a tested only the policy and the check, not a capture.
+
 > **Owner decision first.** `scripts/check-package-direction.mjs` lets `@packmein/node` import only `@packmein/cdp`. These todos assume the proposal in [C1a](../done/C1a-cdp-client.md): `cdp` re-exports the core names that `node` and `cli` need. If the owner prefers a core line in the `node` row of plan section 6, change this todo before claiming it.
 
 | Field | Value |
@@ -56,7 +58,7 @@ Join the pieces into the route of plan section 5.1. Find or connect to Chrome, o
   - Check the signal.
   - Start the egress proxy (C8d).
   - Launch or connect (C2a, C2b).
-  - Create the context and apply cookies (C7a).
+  - Create the context and apply cookies (C7a), taking the policy from `launched.cookies` (D138).
   - Open the page with its settings (C3) and the early script (C5a).
   - Navigate and wait.
   - Scroll if wanted (C4).

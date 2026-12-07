@@ -48,7 +48,7 @@ export interface CssRewriteOptions {
 
 /** The eight-byte PNG signature. It loads nothing, keeps a declaration valid and names an allowed type. */
 const NEUTRAL_ADDRESS = 'data:image/png;base64,iVBORw0KGgo='
-const NEUTRAL_URL = `url("${NEUTRAL_ADDRESS}")`
+export const NEUTRAL_URL = `url("${NEUTRAL_ADDRESS}")`
 
 /** Functions whose strings are addresses that a handle cannot replace. */
 const IMAGE_FUNCTIONS: ReadonlySet<string> = new Set([
@@ -106,6 +106,9 @@ interface Declaration {
 /** A route's answer that names a resource: `''` and `'omit'` do not. */
 const isHandle = (answer: unknown): answer is ResourceHandle =>
   typeof answer === 'string' && answer !== '' && answer !== 'omit'
+
+const misplacedName = (handleContext: CssContext, positionContext: CssContext) =>
+  `${handleContext} handle in ${positionContext} position`
 
 const clip = (text: string) => text.slice(0, MAX_REPORTED_NAME_LENGTH)
 
@@ -231,7 +234,14 @@ class Rewriter {
     if (raw === '<') return this.writeLessThan('\\3c /**/', index)
     if (raw !== HANDLE_MARK) return this.copy(index)
     const handle = this.handles.get(this.tokens.starts[index] ?? -1)
-    if (handle) this.out.resource(handle)
+    if (!handle) return index + 1
+    if (handle.context === this.context) {
+      this.out.resource(handle)
+      return index + 1
+    }
+    // A font only loads from a font `src`, and an image never does: a handle elsewhere is no live address.
+    this.out.neutralize({ what: 'misplaced', name: misplacedName(handle.context, this.context) })
+    this.out.text(NEUTRAL_URL)
     return index + 1
   }
 

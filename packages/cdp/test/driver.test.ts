@@ -18,11 +18,23 @@ const WALK = {
   records: [{ kind: 'frame', frame: 0, url: URL_A, compatMode: 'standards' }],
   losses: [],
   getters: 'isolated',
+  shadowRoots: 'open-only',
   flags: [],
+  frameRequests: [],
+  firstFreeFrame: 1,
+  ownerPlaces: [],
 }
 const CONTEXT = 7
 const LOADER = 'loader-1'
 const EXPECTED = { loaderId: LOADER }
+
+/** A capture's setup with nothing registered, for tests that only walk. */
+const setUp = (names = newCaptureNames()): PreparedTopFrame => ({
+  names,
+  lateTargets: new Set(),
+  async setUpTarget() {},
+  async release() {},
+})
 
 const isInstall = (expression: string) => expression.startsWith('((PACKMEIN_MODE')
 const isKeep = (expression: string) => expression.includes(TEXT_START)
@@ -50,13 +62,12 @@ function pageWith(walk: unknown = WALK, extra: Parameters<typeof vmSession>[1] =
       return `${expression.slice(0, start)}${text}${expression.slice(end)}`
     },
   })
-  const prepared: PreparedTopFrame = { names: newCaptureNames(), async release() {} }
-  return { page, prepared }
+  return { page, prepared: setUp() }
 }
 
 test('the walk of the document that was waited for comes back with its records', async () => {
   const { page, prepared } = pageWith()
-  assert.deepEqual(await walkTopFrame(page.session, prepared, EXPECTED), WALK)
+  assert.deepEqual((await walkTopFrame(page.session, prepared, EXPECTED)).walk, WALK)
   assert.equal(page.holds(prepared.names.holder, CONTEXT), false)
 })
 
@@ -78,8 +89,8 @@ test('every evaluation goes to the context of the world that was asked for', asy
 
 test('walking twice with the same names asks for the same hook and gets the same answer', async () => {
   const { page, prepared } = pageWith()
-  assert.deepEqual(await walkTopFrame(page.session, prepared, EXPECTED), WALK)
-  assert.deepEqual(await walkTopFrame(page.session, prepared, EXPECTED), WALK)
+  assert.deepEqual((await walkTopFrame(page.session, prepared, EXPECTED)).walk, WALK)
+  assert.deepEqual((await walkTopFrame(page.session, prepared, EXPECTED)).walk, WALK)
 })
 
 test('the walk asks for the hook that the capture named, and passes the limits on', async () => {
@@ -93,7 +104,7 @@ test('the walk asks for the hook that the capture named, and passes the limits o
 test("a world with no frozen hook is hook-missing, from the walk's own expression", async () => {
   const names = newCaptureNames()
   const page = vmSession(SETUP_ANSWERS)
-  await assert.rejects(walkTopFrame(page.session, { names, async release() {} }, EXPECTED), {
+  await assert.rejects(walkTopFrame(page.session, setUp(names), EXPECTED), {
     kind: 'hook-missing',
   })
   assert.equal(page.holds(names.holder, CONTEXT), false)
@@ -328,6 +339,17 @@ test('a signal that aborts while Chrome registers the script does not leave the 
   assert.ok(sent.includes('Page.removeScriptToEvaluateOnNewDocument'))
 })
 
+test('a time limit for frames that is not a whole number of milliseconds is refused', async () => {
+  const { session } = recordingPage()
+  const tab = { page: { session } } as unknown as CaptureTab
+  for (const frameReadMs of [0, -1, 0.5, Number.NaN, 2 ** 32]) {
+    await assert.rejects(captureTopFrame(tab, 'https://a.test/', { frameReadMs }), {
+      code: 'INVALID_INPUT',
+      message: /frameReadMs/,
+    })
+  }
+})
+
 test('a capture that fails after the early script was registered removes it', async () => {
   const { session, sent } = recordingPage()
   const tab = { page: { session } } as unknown as CaptureTab
@@ -345,6 +367,15 @@ test('an aborted signal ends a capture with ABORTED before Chrome is asked anyth
   const tab = { page: { session } } as unknown as CaptureTab
   await assert.rejects(captureTopFrame(tab, 'https://a.test/', { signal: stop.signal }), {
     code: 'ABORTED',
+  })
+  assert.deepEqual(sent, [])
+})
+
+test('a scroll option that is not a boolean is refused before anything is sent', async () => {
+  const { session, sent } = recordingPage()
+  const tab = { page: { session } } as unknown as CaptureTab
+  await assert.rejects(captureTopFrame(tab, 'https://a.test/', { scroll: 'no' as never }), {
+    code: 'INVALID_INPUT',
   })
   assert.deepEqual(sent, [])
 })

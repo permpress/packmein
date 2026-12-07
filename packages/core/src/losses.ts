@@ -10,6 +10,8 @@ export type LossCode = (typeof LOSS_CODES)[number]
 export const LOSS_DROPS_CONTENT: Readonly<Record<LossCode, boolean>> = {
   // The frame's document is replaced by an empty one.
   'frame-unreadable': true,
+  // A same-origin frame broke a record limit, so it is written empty and the rest of the page stays.
+  'frame-over-limit': true,
   // A resource that failed, was blocked or was oversized is missing.
   'resource-unreadable': true,
   // An element the page showed, and what it holds, is gone: an unknown name, an embedding element, an
@@ -32,7 +34,9 @@ export const LOSS_DROPS_CONTENT: Readonly<Record<LossCode, boolean>> = {
   'foreign-content-dropped': true,
   // A node that HTML cannot hold is gone.
   'invalid-nesting-dropped': true,
-  // CSS is dropped by design until the styles step (D24).
+  // Style that is gone while the text and images stay: a sheet or attribute that was not written, or
+  // a part of a sheet that the rewriter removed. The page's look may differ, so the file stays
+  // complete (D63). A `url()` that the rewriter neutralized is `reference-dropped` and content.
   'style-dropped': false,
   // The serializer writes no element state yet, whatever `formText` says. This also covers a canvas
   // image. It counts as content until state is written (D33). When the forms and element-state todo
@@ -40,7 +44,7 @@ export const LOSS_DROPS_CONTENT: Readonly<Record<LossCode, boolean>> = {
   'state-dropped': true,
   // The file is written in standards mode, which the report notes.
   'quirks-mode-changed': false,
-  // An open shadow root of the page is not recorded, so what it shows is missing.
+  // A shadow root that the walker found but could not read (a faked getter or a hook's bad answer), so what it shows is missing.
   'shadow-root-dropped': true,
   // The page replaced a DOM getter before the walker saved it, so the records may be wrong.
   'getters-replaced': true,
@@ -55,6 +59,9 @@ export const LOSS_DROPS_CONTENT: Readonly<Record<LossCode, boolean>> = {
   // The capture stopped waiting for the page to load or settle, so late content may be missing.
   // `navigate` in `@packmein/cdp` adds it when a wait ends at its limit with a usable page.
   'wait-timed-out': true,
+  // A credential or token parameter was removed from an address, so a saved link may no longer
+  // work. The page's text is all there, so the file stays complete (D64).
+  'address-cleaned': false,
   // Cookies off also turns off page storage, the Cache API and service workers. The page may have
   // rendered differently, and that is the option's stated cost, so it only informs.
   'storage-disabled': false,

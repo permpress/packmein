@@ -1,3 +1,4 @@
+import { cssViolation } from './css-check.ts'
 import {
   ADDRESS_ATTRIBUTES,
   isKeptLinkAddress,
@@ -9,11 +10,10 @@ import type { TreeDocument, TreeElement, TreeNode, VerifyResult } from './tree.t
 
 type Failure = Extract<VerifyResult, { ok: false }>
 
-/** Element names that run code, load or embed something, or whose parse depends on whether scripting is on. */
+/** Element names that run code, load or embed something, or whose parse depends on whether scripting is on. `style` is not here: its text is judged by `cssViolation`. */
 const BANNED_ELEMENTS: ReadonlySet<string> = new Set([
   'script',
   'noscript',
-  'style',
   'link',
   'base',
   'object',
@@ -125,7 +125,7 @@ function attributeProblem(element: TreeElement, name: string, value: string): st
       value === 'open'
     return isOpenRoot ? undefined : `${name}=${shown(value)}`
   }
-  if (lowerName === 'style') return 'style attribute'
+  if (lowerName === 'style') return cssProblem('style attribute', value)
   if (LOADING_ATTRIBUTES.has(localName) && !isAllowedAddress(element, lowerName, value)) {
     return `${name} loads ${shown(value)}`
   }
@@ -133,11 +133,54 @@ function attributeProblem(element: TreeElement, name: string, value: string): st
   return undefined
 }
 
+const cssMessage = (place: string, reason: string) => `css-violation in ${place}: ${reason}`
+
+/** Says why `text` may not stand in `place`, or returns `undefined`. */
+function cssProblem(place: string, text: string): string | undefined {
+  const reason = cssViolation(text)
+  return reason === undefined ? undefined : cssMessage(place, reason)
+}
+
+/** A `style` element may hold text only, and only text that passes the CSS check. */
+function styleElementProblem(element: TreeElement): string | undefined {
+  const texts: string[] = []
+  for (const child of element.children) {
+    if (typeof child !== 'string') return cssMessage('style element', 'a node that is not text')
+    texts.push(child)
+  }
+  return cssProblem('style element', texts.join(''))
+}
+
+/** Inside these, Chrome's parser may keep what an older parser reads as a `style` or another raw-text element. */
+const SELECT_LIKE_ELEMENTS: ReadonlySet<string> = new Set(['select', 'optgroup', 'option'])
+const RAW_TEXT_ELEMENTS: ReadonlySet<string> = new Set([
+  'style',
+  'xmp',
+  'noembed',
+  'noframes',
+  'iframe',
+  'textarea',
+  'title',
+  'plaintext',
+])
+
+function selectHoldsRawTextElement(element: TreeElement): boolean {
+  return (
+    SELECT_LIKE_ELEMENTS.has(element.name) &&
+    element.children.some(
+      (child) =>
+        typeof child === 'object' && !isComment(child) && RAW_TEXT_ELEMENTS.has(child.name),
+    )
+  )
+}
+
 function elementProblem(element: TreeElement): string | undefined {
   // The serializer writes no foreign content, and a foreign element can load through `href` or a CSS `url()`.
   if (element.namespace !== 'html') return `a ${element.namespace} element`
   const name = element.name.toLowerCase()
   if (BANNED_ELEMENTS.has(name)) return `<${name}> is not allowed`
+  if (name === 'style') return styleElementProblem(element)
+  if (selectHoldsRawTextElement(element)) return `a raw-text element inside <${name}>`
   if (name === 'meta') {
     const httpEquiv = attributeOf(element, 'http-equiv')
     const scaffoldContent = httpEquiv === undefined ? undefined : ALLOWED_HTTP_EQUIV.get(httpEquiv)

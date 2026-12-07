@@ -1,13 +1,8 @@
-import {
-  type GettersSource,
-  type Loss,
-  PackmeinError,
-  RECORD_LIMITS,
-  type ReportFlag,
-} from '@packmein/core'
+import { type GettersSource, type Loss, PackmeinError, type ReportFlag } from '@packmein/core'
+import type { ClosedRoots } from './closed-roots.ts'
 import { compareWithFrame } from './frame-check.ts'
 import { type SavedGetters, saveGetters } from './getters.ts'
-import type { Tree, WalkOptions, WalkResult } from './walk.ts'
+import type { CaptureRead, WalkLimits, WalkOptions, WalkResult } from './walk.ts'
 
 /**
  * Where the install script runs. `new-document` is the page's own world at document start,
@@ -28,6 +23,13 @@ export interface Installed {
   readonly getters: GettersSource
   readonly flags: readonly ReportFlag[]
   /**
+   * Whether a getter failed the native-code or name test when it was saved. The getters that vouch
+   * for a closed root (`ShadowRoot.host`, `shadowRoot`) may then be fakes, so the walk reports
+   * `open-only`. The late frame comparison does not count: it runs after the read, and the field
+   * must not change once the tree is read.
+   */
+  readonly getterSuspects: boolean
+  /**
    * Early installs: `getters-replaced` when a suspect was found at save time. Late installs: always
    * empty; `judge` returns `getters-replaced` (if flagged) and `getters-unverified` with the read.
    */
@@ -43,7 +45,20 @@ export interface Installed {
    * Late installs only: judges the tree that `walk` read, so that the frame comparison covers the
    * very records that are returned. Always an own property, for the reason above.
    */
-  readonly judge: ((document: Document, read: Tree) => Judgement) | undefined
+  readonly judge:
+    | ((
+        document: Document,
+        read: CaptureRead,
+        limits: WalkLimits,
+        closedRoots: ClosedRoots | undefined,
+      ) => Judgement)
+    | undefined
+  /**
+   * The closed shadow roots that the page made after document start, when the install script wrapped
+   * `attachShadow` (`new-document` mode only). The hook's own `walk` closes over it, and the frozen
+   * hook shows `undefined`, so a page cannot ask for live roots. Always an own property.
+   */
+  readonly closedRoots: ClosedRoots | undefined
 }
 
 const REPLACED_NOTE =
@@ -79,9 +94,11 @@ function early(
     saved,
     getters: mode === 'isolated-world' ? 'isolated' : 'early',
     flags: [],
+    getterSuspects: suspects.length > 0,
     losses,
     walk: undefined,
     judge: undefined,
+    closedRoots: undefined,
   }
 }
 
@@ -97,8 +114,13 @@ function listed(names: readonly string[]): string {
  * a fresh frame's own getters that must give the same tree.
  */
 function late(saved: SavedGetters, suspects: readonly string[]): Installed {
-  const judge = (document: Document, read: Tree): Judgement => {
-    const verdict = compareWithFrame(document, saved, read, RECORD_LIMITS.nodes)
+  const judge = (
+    document: Document,
+    read: CaptureRead,
+    limits: WalkLimits,
+    closedRoots: ClosedRoots | undefined,
+  ): Judgement => {
+    const verdict = compareWithFrame(document, saved, read, limits, closedRoots)
     const differs = verdict === 'differs'
     const flagged = suspects.length > 0 || differs
     const flags: ReportFlag[] = []
@@ -115,9 +137,11 @@ function late(saved: SavedGetters, suspects: readonly string[]): Installed {
     saved,
     getters: suspects.length > 0 ? 'late-flagged' : 'late-unflagged',
     flags: [],
+    getterSuspects: suspects.length > 0,
     losses: [],
     walk: undefined,
     judge,
+    closedRoots: undefined,
   }
 }
 

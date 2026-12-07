@@ -1,5 +1,6 @@
 // The entry of INSTALL_SCRIPT. The host wraps it in a function whose two parameters are named
 // PACKMEIN_MODE and PACKMEIN_HOOK, so that neither is a global the page can read.
+import { trackClosedRoots } from './closed-roots.ts'
 import { type Installed, type InstallMode, install } from './install.ts'
 import { type WalkOptions, walkInstalled } from './walk.ts'
 
@@ -19,11 +20,18 @@ function frozen(installed: Installed): Installed {
   return Object.freeze(installed)
 }
 
-/** The hook carries this bundle's `walk`, which was made at document start, with the saved getters. */
+/**
+ * The hook carries this bundle's `walk`, which was made at document start, with the saved getters.
+ * A hook for the page's own world also wraps `attachShadow`, to keep the closed shadow roots.
+ */
 function withWalk(installed: Installed): Installed {
+  const closedRoots =
+    installed.mode === 'new-document' ? trackClosedRoots(installed.saved, globalThis) : undefined
+  const withTracker: Installed = { ...installed, closedRoots }
+  // The lookup stays in this closure: a page that finds the hook must not get live closed roots.
   return {
     ...installed,
-    walk: (page: Document, options?: WalkOptions) => walkInstalled(page, installed, options),
+    walk: (page: Document, options?: WalkOptions) => walkInstalled(page, withTracker, options),
   }
 }
 

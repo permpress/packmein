@@ -1,5 +1,7 @@
 # B11f: Keep a CSS `url(#id)` that loads nothing
 
+> **Note, 2026-12-07 (D165).** The owner narrowed D43: a fragment-only `url()` stays only in SVG reference properties (`fill`, `filter`, `mask`, `clip-path`, `marker*`). This todo is unchanged and may be built as written; [B11h](B11h-fragment-url-in-svg-reference-properties-only.md) then limits it to those properties.
+
 | Field | Value |
 |---|---|
 | ID | `B11f` |
@@ -20,13 +22,13 @@ Make core's CSS rewriter keep `url(#id)` as written. A reference that starts wit
 
 - [B11a](../done/B11a-css-reference-rewriter.md): `rewriteCss` and its neutralizing rules. PR #62 was not merged when this todo was written, so the link pointed to `ready/`. B11a is now in `done/`: read its Implementation Record before you start.
 - D43, and D42 and D44 (the other accepted B11a limits).
-- [E8, CSS section](../../research/capture-engine/skeleton-verification.md): a token is written only as `url("data:<type>;base64,<token>")`; the anchor rejects other forms. A kept `url(#id)` must therefore be a form that the verifier and the offline scan accept, which [B11c](B11c-verifier-checks-css.md) decides.
+- [E8, CSS section](../../research/capture-engine/skeleton-verification.md): a token is written only as `url("data:<type>;base64,<token>")`; the anchor rejects other forms. A kept `url(#id)` must therefore be a form that the verifier and the offline scan accept, which [B11c](../done/B11c-verifier-checks-css.md) decides.
 
 ## Scope
 
 **In scope:** `rewriteCss` keeps a `url()` (quoted or not) whose value, after CSS escapes are decoded and surrounding whitespace is removed, starts with `#`; tests, including the hostile cases below.
 
-**Out of scope:** the verifier's rule for a kept `url(#id)` ([B11c](B11c-verifier-checks-css.md): it must accept this form, and this todo says so in its Risks); `<a href="#x">` (the serializer already keeps fragment links in the document); SVG elements, which [B18](B18-svg-and-mathml.md) holds.
+**Out of scope:** the verifier's rule for a kept `url(#id)` ([B11c](../done/B11c-verifier-checks-css.md): it must accept this form, and this todo says so in its Risks); `<a href="#x">` (the serializer already keeps fragment links in the document); SVG elements, which [B18](B18-svg-and-mathml.md) holds.
 
 ## Target files
 

@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import {
   COPY_RESERVE,
   DEFAULT_LOAD_MS,
+  DEFAULT_SCROLL_MS,
   DEFAULT_SETTLE_MS,
   DEFAULT_TOTAL_MS,
   type PageWaits,
@@ -288,19 +289,25 @@ test('the defaults are the proposed numbers, and the deadline keeps the reserve 
     totalMs: DEFAULT_TOTAL_MS,
     loadMs: DEFAULT_LOAD_MS,
     settleMs: DEFAULT_SETTLE_MS,
+    scrollMs: DEFAULT_SCROLL_MS,
   })
   assert.deepEqual(
-    [DEFAULT_TOTAL_MS, DEFAULT_LOAD_MS, DEFAULT_SETTLE_MS, COPY_RESERVE],
-    [60_000, 30_000, 3_000, 0.25],
+    [DEFAULT_TOTAL_MS, DEFAULT_LOAD_MS, DEFAULT_SETTLE_MS, DEFAULT_SCROLL_MS, COPY_RESERVE],
+    [60_000, 30_000, 3_000, 10_000, 0.25],
   )
   assert.equal(waitDeadline(1_000, 60_000), 1_000 + 45_000)
-  assert.deepEqual(resolveTimeouts({ loadMs: 5 }), { totalMs: 60_000, loadMs: 5, settleMs: 3_000 })
+  assert.deepEqual(resolveTimeouts({ loadMs: 5 }), {
+    totalMs: 60_000,
+    loadMs: 5,
+    settleMs: 3_000,
+    scrollMs: 10_000,
+  })
 })
 
 test('a limit that is not a usable number is INVALID_INPUT', () => {
   assert.deepEqual(resolveTimeouts({ loadMs: 2 ** 31 - 1 }).loadMs, 2 ** 31 - 1)
   for (const bad of [0, -1, Number.NaN, Number.POSITIVE_INFINITY, 2 ** 31, '5', null]) {
-    for (const name of ['totalMs', 'loadMs', 'settleMs']) {
+    for (const name of ['totalMs', 'loadMs', 'settleMs', 'scrollMs']) {
       assert.throws(
         () => resolveTimeouts({ [name]: bad } as never),
         { code: 'INVALID_INPUT' },

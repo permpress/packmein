@@ -2,6 +2,7 @@ import { type Loss, PackmeinError } from '@packmein/core'
 import { type CdpClient, CdpError, type CdpSendOptions, type CdpSession } from './client.ts'
 import type { CaptureContext, OpenedPage } from './context.ts'
 import type { RequestRecord, RequestTable } from './requests.ts'
+import type { TargetTree } from './targets.ts'
 import {
   type PageWaits,
   QUIET_MS,
@@ -32,6 +33,8 @@ export interface CaptureTab {
   page: OpenedPage
   /** Watching the page's session, and every frame and worker below it. */
   table: RequestTable
+  /** The targets below the page, which the capture sets up and reads. */
+  tree: TargetTree
 }
 
 export interface NavigateOptions {
@@ -333,7 +336,10 @@ export async function navigate(
   }
 }
 
-function timedOut(stopReason: Exclude<StopReason, 'settled'>, limits: ResolvedTimeouts): Loss {
+function timedOut(
+  stopReason: Exclude<StopReason, 'settled'>,
+  limits: Pick<ResolvedTimeouts, 'loadMs' | 'settleMs' | 'totalMs'>,
+): Loss {
   const detail =
     stopReason === 'load-timeout'
       ? `the page's load event had not fired within ${limits.loadMs} ms, or the capture's time limit of ${limits.totalMs} ms came first`

@@ -21,6 +21,19 @@ export interface Loss {
 export const GETTERS_SOURCES = ['early', 'isolated', 'late-unflagged', 'late-flagged'] as const
 export type GettersSource = (typeof GETTERS_SOURCES)[number]
 
+/**
+ * Whether the capture could look up closed shadow roots: `tracked` when the early hook in the page's
+ * own world (or a host's `closedShadowRoot` hook) was there, `open-only` when only open roots
+ * could be read (an isolated world, a late install, or a page that replaced `attachShadow`).
+ * `tracked` is no proof that every closed root was found: the early hook sees only roots made by
+ * the page's own `attachShadow` after document start. It misses roots that the HTML parser makes
+ * from `<template shadowrootmode="closed">`, roots made by `setHTMLUnsafe`, roots made by cloning
+ * a host with a clonable root, roots made through an `iframe`'s realm, and roots made before a late
+ * injection. Suspect getters make it `open-only`, even with a host's hook.
+ */
+export const SHADOW_ROOTS_SOURCES = ['tracked', 'open-only'] as const
+export type ShadowRootsSource = (typeof SHADOW_ROOTS_SOURCES)[number]
+
 /** Things worth knowing about a capture that are not losses and do not change `status`. */
 export const REPORT_FLAGS = ['frame-unavailable'] as const
 export type ReportFlag = (typeof REPORT_FLAGS)[number]
@@ -52,6 +65,16 @@ export interface Report {
    * A route that reads no live page leaves it out.
    */
   getters?: GettersSource
+  /**
+   * Whether closed shadow roots were tracked (`tracked`) or only open ones could be read
+   * (`open-only`). A closed root is written open and adds no loss (D59), so this field is how a
+   * caller learns that some closed roots may be missing. A route that reads no live page leaves it out.
+   * `tracked` means that the lookup was there, not that it found every closed root. It misses roots
+   * that the HTML parser makes from `<template shadowrootmode="closed">`, roots made by
+   * `setHTMLUnsafe`, roots made by cloning a host with a clonable root, roots made through an
+   * `iframe`'s realm, and roots made before a late injection. Suspect getters make it `open-only`.
+   */
+  shadowRoots?: ShadowRootsSource
   /** `frame-unavailable`: the frame that a late check compares with could not be made or read. */
   flags?: readonly ReportFlag[]
 }
@@ -62,6 +85,7 @@ export interface Report {
  */
 export const LOSS_CODES = [
   'frame-unreadable',
+  'frame-over-limit',
   'resource-unreadable',
   'element-dropped',
   'element-dropped-by-policy',
@@ -80,5 +104,6 @@ export const LOSS_CODES = [
   'getters-unverified',
   'control-character-replaced',
   'wait-timed-out',
+  'address-cleaned',
   'storage-disabled',
 ] as const

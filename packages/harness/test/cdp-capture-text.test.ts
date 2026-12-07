@@ -17,12 +17,20 @@ import {
   TEXT_START,
   walkTopFrame,
 } from '@packmein/cdp'
-import type { CaptureRecord, Report, Sink, TreeDocument } from '@packmein/core'
+import type { Report, TreeDocument } from '@packmein/core'
 import { type CdpNode, type TrueElement, trueRootOf } from '../src/in-chrome.ts'
 import { loadManifest } from '../src/manifest.ts'
 import { checkOffline } from '../src/open-offline.ts'
 import { type FixtureServer, startFixtureServer } from '../src/server.ts'
-import { closeTab, openTab, type Tab, TEST_VERSION, withCdpClient } from './cdp-helpers.ts'
+import {
+  collect,
+  inTab,
+  memorySink,
+  packPage,
+  type Tab,
+  TEST_VERSION,
+  withCdpClient,
+} from './cdp-helpers.ts'
 import { BROWSER_TEST } from './offline-helpers.ts'
 import { inPool, type ServedPages, servePages, treeOfRecords } from './snapshot-helpers.ts'
 import { ATTACKS, pageHtml } from './snapshot-pages.ts'
@@ -85,26 +93,6 @@ const withChrome = <T>(
 
 const limited = <T>(step: string, work: Promise<T>) => withinLimit(step, STEP_LIMIT_MS, work)
 
-/** A new tab, closed afterwards whatever `use` does. */
-async function inTab<T>(
-  client: CdpClient,
-  use: (tab: Tab) => Promise<T>,
-  settings?: Parameters<typeof openTab>[1],
-): Promise<T> {
-  const tab = await limited('opening a tab', openTab(client, settings))
-  try {
-    return await use(tab)
-  } finally {
-    await limited('closing a tab', closeTab(tab))
-  }
-}
-
-async function collect(items: AsyncIterable<CaptureRecord>): Promise<CaptureRecord[]> {
-  const collected: CaptureRecord[] = []
-  for await (const item of items) collected.push(item)
-  return collected
-}
-
 /** The tree that Chrome reports for the page, which runs none of the page's script. */
 async function trueTreeOf(tab: Tab) {
   const { root } = await limited(
@@ -112,32 +100,6 @@ async function trueTreeOf(tab: Tab) {
     tab.page.session.send<{ root: CdpNode }>('DOM.getDocument', { depth: -1, pierce: true }),
   )
   return trueRootOf(root)
-}
-
-function memorySink() {
-  const chunks: Uint8Array[] = []
-  const sink: Sink = {
-    write: async (bytes) => {
-      chunks.push(bytes)
-    },
-  }
-  return { sink, bytes: () => Buffer.concat(chunks), writes: () => chunks.length }
-}
-
-/** `packTopFrame` on a new tab. */
-function packPage(client: CdpClient, url: string, tabSettings?: Parameters<typeof openTab>[1]) {
-  return inTab(
-    client,
-    async (tab) => {
-      const out = memorySink()
-      const report = await limited(
-        `packing ${url}`,
-        packTopFrame(tab, url, { sink: out.sink, version: TEST_VERSION }),
-      )
-      return { report, bytes: out.bytes() }
-    },
-    tabSettings,
-  )
 }
 
 /** Scored after the capture's Chrome has closed, so that the scoring's own browsers do not run against its time limit. */
@@ -153,6 +115,7 @@ async function assertTextFixtureScoresLikeSavedFile(report: Report, bytes: Buffe
   assert.equal(report.status, 'complete')
   assert.equal(report.route, 'chrome')
   assert.equal(report.getters, 'isolated')
+  assert.equal(report.shadowRoots, 'open-only')
   assert.deepEqual(report.resources, expected.resources)
   assert.deepEqual(report.losses, expected.losses)
   assert.equal('flags' in report, false)
@@ -276,7 +239,7 @@ test('a second walk in the same world finds the same hook', SLOW_BROWSER_TEST, a
           walkTopFrame(tab.page.session, prepared, navigation),
         )
         assert.deepEqual(second, first)
-        assert.ok(first.records.length > 0)
+        assert.ok(first.walk.records.length > 0)
       } finally {
         await prepared.release()
       }
@@ -320,8 +283,8 @@ test(
           )
           // The document on show is the second one, and a walk that names it succeeds.
           assert.ok(
-            (await limited('walking', walkTopFrame(tab.page.session, prepared, second))).records
-              .length > 0,
+            (await limited('walking', walkTopFrame(tab.page.session, prepared, second))).walk
+              .records.length > 0,
           )
         } finally {
           await prepared.release()

@@ -1,44 +1,63 @@
 import {
   type CaptureOptions,
   type CaptureRecord,
-  ERROR_CODES,
   type GettersSource,
   type Loss,
   PackmeinError,
   pack,
   type Report,
   type ReportFlag,
+  type ShadowRootsSource,
   type Sink,
   type Spool,
   type Verifier,
 } from '@packmein/core'
 import { CdpError, type CdpSession } from './client.ts'
-import { type CaptureTab, navigate } from './navigate.ts'
-import { chromeVerifier } from './verifier.ts'
-import { resolveTimeouts, type Timeouts } from './wait.ts'
-import { printable, readJson } from './walk-read.ts'
 import {
-  type CaptureNames,
-  createOrFindIsolatedWorld,
-  HOOK_MISSING_MARK,
-  installInto,
-  installSource,
-  newCaptureNames,
-  walkSource,
-} from './world.ts'
+  type BrowserFrame,
+  type FrameEnv,
+  readChildFrames,
+  type WalkedFrame,
+  walkFrame,
+} from './frames.ts'
+import { type CaptureTab, navigate } from './navigate.ts'
+import { type ScrollResult, scrollThrough } from './scroll.ts'
+import type { Target, TargetTree } from './targets.ts'
+import { chromeVerifier } from './verifier.ts'
+import {
+  MAX_TIMER_MS,
+  resolveTimeouts,
+  restoreDeadline,
+  type Timeouts,
+  waitDeadline,
+} from './wait.ts'
+import { type CaptureNames, HOOK_MISSING_MARK, installSource, newCaptureNames } from './world.ts'
 
 export interface TopFrameOptions {
   timeouts?: Timeouts | undefined
   /** `performance.now()` at the start of the capture, as `navigate` takes it. */
   startedAt?: number | undefined
-  /** The walk reads `limits.nodes` only; the text and attribute limits are the packer's. */
+  /**
+   * Scroll the page from top to bottom and back before the copy, so that lazy content loads
+   * (default `true`). It changes the page; `false` sends no input event.
+   */
+  scroll?: boolean | undefined
+  /** The walk reads `limits.nodes` and `limits.frameDepth` only; the text and attribute limits are the packer's. */
   limits?: CaptureOptions['limits'] | undefined
+  /**
+   * The most that the read of one child frame may take, in milliseconds (default
+   * `DEFAULT_FRAME_READ_MS`). A frame whose process crashed may never say so, and this ends its read.
+   */
+  frameReadMs?: number | undefined
   signal?: AbortSignal | undefined
 }
 
-/** What the walk read in the top frame, and what is needed to pack it. */
+/** What the walk read in the top frame and in every frame below it, and what is needed to pack it. */
 export interface TopFrameCapture {
-  /** The walker's records, in its order, unaltered. */
+  /**
+   * The top frame's records as the walker made them, then those of each frame that the browser
+   * holds in another process or another origin, each frame's after its parent's.
+   */
   items: AsyncIterable<CaptureRecord>
   /** The address that was asked for. */
   url: string
@@ -47,7 +66,11 @@ export interface TopFrameCapture {
   /** The waits' and the walk's losses. */
   losses: Loss[]
   getters: GettersSource
+  /** `open-only` until the host resolves closed roots: the isolated world cannot see them. */
+  shadowRoots: ShadowRootsSource
   flags: ReportFlag[]
+  /** How the scroll ended; `undefined` when `scroll` was `false`. */
+  scrolled: ScrollResult | undefined
   /** Removes the early script. Safe to call again. */
   release(): Promise<void>
 }
@@ -55,6 +78,13 @@ export interface TopFrameCapture {
 /** What a capture keeps between registering the early script and the walk. */
 export interface PreparedTopFrame {
   names: CaptureNames
+  /** The ids of the frame targets whose setup ran after Chrome had let them start. */
+  lateTargets: ReadonlySet<string>
+  /**
+   * Registers the early script in a target that has a session of its own, before Chrome lets it
+   * run. The tree calls it for every frame that attaches after `prepareTopFrame`.
+   */
+  setUpTarget(target: Target): Promise<void>
   release(): Promise<void>
 }
 
@@ -69,34 +99,77 @@ const DEADLINE_SLACK_MS = 1_000
  * that the page opens from now on. Call it before `navigate`, which then loads a document whose
  * hook was made before any page script ran. A signal that aborts while Chrome registers the script
  * does not leave it behind: the script is removed before the abort is thrown.
+ *
+ * Frames in a process of their own need the script in their own sessions. With a `tree`, each
+ * frame that attaches while the capture runs gets it before Chrome lets it start.
  */
 export async function prepareTopFrame(
   session: CdpSession,
   signal?: AbortSignal,
+  tree?: TargetTree,
 ): Promise<PreparedTopFrame> {
   const names = newCaptureNames()
   if (signal?.aborted) throw signal.reason
-  const registered = await session.send<{ identifier?: unknown }>(
-    'Page.addScriptToEvaluateOnNewDocument',
-    { source: installSource(names.hook), worldName: names.world, runImmediately: true },
-    { timeoutMs: REGISTER_TIMEOUT_MS },
-  )
-  const identifier = registered?.identifier
+  const registered: Array<{ session: CdpSession; identifier: string }> = []
   let released = false
+  // A page or frame may be gone already, and then there is nothing left to remove.
+  const removeScript = (where: CdpSession, identifier: string) =>
+    where
+      .send(
+        'Page.removeScriptToEvaluateOnNewDocument',
+        { identifier },
+        { timeoutMs: RELEASE_TIMEOUT_MS },
+      )
+      .catch(() => {})
+  const register = async (where: CdpSession): Promise<void> => {
+    const answer = await where.send<{ identifier?: unknown }>(
+      'Page.addScriptToEvaluateOnNewDocument',
+      { source: installSource(names.hook), worldName: names.world, runImmediately: true },
+      { timeoutMs: REGISTER_TIMEOUT_MS },
+    )
+    if (typeof answer?.identifier !== 'string') return
+    // A setup that finishes after the release has nobody left to remove its script.
+    if (released) {
+      await removeScript(where, answer.identifier)
+      return
+    }
+    registered.push({ session: where, identifier: answer.identifier })
+  }
+  const lateTargets = new Set<string>()
+  let stopSetups = () => {}
   const prepared: PreparedTopFrame = {
     names,
-    async release() {
-      if (released || typeof identifier !== 'string') return
-      released = true
-      // The page may be gone already, and then there is nothing left to remove.
-      await session
-        .send(
-          'Page.removeScriptToEvaluateOnNewDocument',
-          { identifier },
-          { timeoutMs: RELEASE_TIMEOUT_MS },
-        )
-        .catch(() => {})
+    lateTargets,
+    async setUpTarget(target) {
+      if (target.kind !== 'frame') return
+      if (!target.waitingForDebugger) lateTargets.add(target.targetId)
+      // Chrome runs a registered script only for a session whose page domain is on.
+      try {
+        await target.session.send('Page.enable')
+        await register(target.session)
+      } catch (error) {
+        // A frame whose script could not be registered is read with the hook installed late,
+        // which costs that frame and not the tree: a failed setup would leave later frames paused.
+        if (target.gone.aborted) return
+        if (error instanceof PackmeinError) throw error
+        lateTargets.add(target.targetId)
+      }
     },
+    async release() {
+      if (released) return
+      released = true
+      stopSetups()
+      await Promise.all(
+        registered.map(({ session: where, identifier }) => removeScript(where, identifier)),
+      )
+    },
+  }
+  if (tree !== undefined) stopSetups = tree.addSetup((target) => prepared.setUpTarget(target))
+  try {
+    await register(session)
+  } catch (error) {
+    await prepared.release()
+    throw error
   }
   if (signal?.aborted) {
     await prepared.release()
@@ -114,43 +187,6 @@ function watchForCrash(session: CdpSession) {
     }
   })
   return { signal: crashed.signal, stop }
-}
-
-/** What the walk read in the top frame. */
-export interface TopFrameWalk {
-  url: string
-  records: CaptureRecord[]
-  losses: Loss[]
-  getters: GettersSource
-  flags: ReportFlag[]
-}
-
-/** The answer is the bundle's own, but it crossed the protocol: check its shape, not its contents. */
-function checkedWalk(value: unknown): TopFrameWalk {
-  const answer = (value ?? {}) as Partial<Record<keyof TopFrameWalk | 'failure', unknown>>
-  const { failure } = answer
-  if (typeof failure === 'object' && failure !== null) {
-    const { code, message } = failure as { code?: unknown; message?: unknown }
-    const known = ERROR_CODES.find((candidate) => candidate === code)
-    if (known !== undefined) throw new PackmeinError(known, printable(message))
-    throw new CdpError('protocol', `the walk failed in the page: ${printable(message)}`)
-  }
-  const { url, records, losses, getters, flags } = answer
-  const isShaped =
-    typeof url === 'string' &&
-    typeof getters === 'string' &&
-    Array.isArray(records) &&
-    Array.isArray(losses) &&
-    Array.isArray(flags)
-  if (!isShaped)
-    throw new CdpError('protocol', 'the walk answered with something that is not a walk')
-  if (getters !== 'isolated') {
-    throw new CdpError(
-      'hook-missing',
-      'the walk did not read through the hook of the isolated world',
-    )
-  }
-  return { url, records, losses, getters, flags } as TopFrameWalk
 }
 
 /** A page that is lost or silent during the copy is a navigation failure with a reason. */
@@ -186,22 +222,30 @@ export interface WalkOptions extends Pick<TopFrameOptions, 'limits' | 'signal'> 
    * `hook-missing`.
    */
   installNow?: boolean | undefined
+  /** Where frames in other processes are found. Without it, the walk places no frame. */
+  tree?: TargetTree | undefined
 }
+
+const frameEnvOf = (prepared: PreparedTopFrame, tree: TargetTree | undefined): FrameEnv => ({
+  names: prepared.names,
+  tree,
+  lateTargets: prepared.lateTargets,
+})
 
 /**
  * Walks the document that is on show, in the world that the early script ran in, and reads the
  * result back in slices. The walk's own expression checks the hook first: with no frozen hook in
  * the world it lands in, nothing is read. A document whose loader is not `expected.loaderId` is a
  * different document from the one that was waited for (a reload keeps the address, not the
- * loader), and its records are not returned.
+ * loader), and its records are not returned. With a `tree`, it also says which frame of the
+ * browser holds each `iframe` that the walk could not read.
  */
 export async function walkTopFrame(
   session: CdpSession,
   prepared: PreparedTopFrame,
   expected: { loaderId: string },
   options: WalkOptions = {},
-): Promise<TopFrameWalk> {
-  const { names } = prepared
+): Promise<WalkedFrame> {
   const crash = watchForCrash(session)
   const deadline =
     options.deadlineAt === undefined
@@ -218,24 +262,24 @@ export async function walkTopFrame(
   try {
     // Only a session that listens for it is told that its page crashed.
     await session.send('Inspector.enable', undefined, { signal })
-    const contextId = await createOrFindIsolatedWorld(
-      session,
-      names.world,
-      expected.loaderId,
-      signal,
-    )
-    if (options.installNow) await installInto(session, contextId, names.hook, signal)
-    const walkOptions = JSON.stringify(
+    const optionsJson = JSON.stringify(
       options.limits === undefined ? {} : { limits: options.limits },
     )
-    const answer = checkedWalk(
-      await readJson(session, contextId, walkSource(names.hook, walkOptions), {
-        holder: names.holder,
-        signal,
-        timeoutMs,
-      }),
-    )
-    return answer
+    const top: BrowserFrame = {
+      frameId: undefined,
+      session,
+      gone: undefined,
+      level: 0,
+      setUpLate: false,
+    }
+    const env = frameEnvOf(prepared, options.tree)
+    return await walkFrame(top, env, {
+      optionsJson,
+      loaderId: expected.loaderId,
+      installNow: options.installNow,
+      signal,
+      timeoutMs,
+    })
   } catch (error) {
     if (crash.signal.aborted) throw crash.signal.reason
     const isLate = deadline?.aborted === true && options.signal?.aborted !== true
@@ -264,9 +308,11 @@ function throwIfAborted(signal: AbortSignal | undefined, cause?: unknown): void 
 
 /**
  * Opens `url` in the page of `tab` and copies its top frame through the injected bundle, which runs
- * in an isolated world with the getters it saved at document start. `tab` must carry its page
- * settings and be watched (see `navigate`). Child frames, closed shadow roots and resource bytes
- * are not read here. The caller packs `items` and then calls `release`.
+ * in an isolated world with the getters it saved at document start. Frames that the walk cannot
+ * read itself (another origin, a sandbox, another process) are read each in its own session and
+ * world, and get frame ids of this capture. `tab` must carry its page settings and be watched (see
+ * `navigate`), and its tree must set up each frame target (see `prepareTopFrame`). Closed shadow
+ * roots and resource bytes are not read here. The caller packs `items` and then calls `release`.
  */
 export async function captureTopFrame(
   tab: CaptureTab,
@@ -276,25 +322,62 @@ export async function captureTopFrame(
   const { signal } = options
   const { session } = tab.page
   throwIfAborted(signal)
-  const prepared = await prepareTopFrame(session, signal).catch((error: unknown) => {
+  const { frameReadMs } = options
+  if (
+    frameReadMs !== undefined &&
+    !(Number.isInteger(frameReadMs) && frameReadMs > 0 && frameReadMs <= MAX_TIMER_MS)
+  ) {
+    throw new PackmeinError(
+      'INVALID_INPUT',
+      `frameReadMs must be a whole number above 0 and at most ${MAX_TIMER_MS}`,
+    )
+  }
+  if (options.scroll !== undefined && typeof options.scroll !== 'boolean') {
+    throw new PackmeinError('INVALID_INPUT', 'scroll must be true or false')
+  }
+
+  const prepared = await prepareTopFrame(session, signal, tab.tree).catch((error: unknown) => {
     throwIfAborted(signal, error)
     throw error
   })
   try {
     const startedAt = options.startedAt ?? performance.now()
     const navigation = await navigate(tab, url, { ...options, startedAt })
-    const deadlineAt = startedAt + resolveTimeouts(options.timeouts).totalMs
-    const walk = await walkTopFrame(session, prepared, navigation, {
+    const { totalMs, scrollMs } = resolveTimeouts(options.timeouts)
+    const deadlineAt = startedAt + totalMs
+    const scrolled =
+      options.scroll === false
+        ? undefined
+        : await scrollThrough(tab, {
+            scrollMs,
+            deadlineAt: waitDeadline(startedAt, totalMs),
+            restoreDeadlineAt: restoreDeadline(startedAt, totalMs),
+            signal,
+          }).catch((error: unknown) => {
+            throw namedFailure(error)
+          })
+    const top = await walkTopFrame(session, prepared, navigation, {
       ...options,
       deadlineAt,
+      tree: tab.tree,
     })
+    const children = await readChildFrames(top, {
+      env: frameEnvOf(prepared, tab.tree),
+      limits: options.limits,
+      deadlineAt,
+      frameReadMs: options.frameReadMs,
+      signal,
+    })
+    const { walk } = top
     return {
-      items: itemsOf(walk.records),
+      items: itemsOf([...walk.records, ...children.records]),
       url,
       finalUrl: navigation.finalUrl,
-      losses: [...navigation.losses, ...walk.losses],
+      losses: [...navigation.losses, ...walk.losses, ...children.losses],
       getters: walk.getters,
-      flags: walk.flags,
+      shadowRoots: children.shadowRoots === 'open-only' ? 'open-only' : walk.shadowRoots,
+      flags: [...walk.flags, ...children.flags.filter((flag) => !walk.flags.includes(flag))],
+      scrolled,
       release: prepared.release,
     }
   } catch (error) {
@@ -348,6 +431,7 @@ export async function packTopFrame(
       version,
       losses: capture.losses,
       getters: capture.getters,
+      shadowRoots: capture.shadowRoots,
       // A report with nothing to flag leaves `flags` out.
       ...(capture.flags.length > 0 ? { flags: capture.flags } : {}),
       url: capture.url,

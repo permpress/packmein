@@ -1,0 +1,12 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="content-security-policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>Shadow closed</title></head><body>
+<h1>Closed shadow roots</h1>
+<div id="outer"><template shadowrootmode="open"><p>Text inside a closed shadow tree.</p>
+<div id="inner"><template shadowrootmode="open"><p>Text inside a nested closed shadow tree.</p></template></div>
+</template></div>
+<x-note id="note"><template shadowrootmode="open"><p>Text inside a closed root on a custom element.</p></template></x-note>
+<div id="mixed"><template shadowrootmode="open"><p>Text inside an open root.</p>
+<div id="deep"><template shadowrootmode="open"><p>Text inside a closed root in an open root.</p></template></div>
+</template></div>
+</body></html>

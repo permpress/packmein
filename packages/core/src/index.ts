@@ -8,7 +8,14 @@ export {
   rewriteSegments,
 } from './css.ts'
 export { ERROR_CODES, type ErrorCode, PackmeinError } from './errors.ts'
-export type { CaptureFrame, CaptureHooks, FetchResource, ResourceRequest } from './hooks.ts'
+export type {
+  CaptureFrame,
+  CaptureHooks,
+  FetchResource,
+  FrameIdentity,
+  FrameRequest,
+  ResourceRequest,
+} from './hooks.ts'
 export {
   boundsViolation,
   DEFAULT_FRAME_DEPTH,
@@ -71,6 +78,8 @@ export {
   type ReportFlag,
   type ReportResource,
   type ResourceOutcome,
+  SHADOW_ROOTS_SOURCES,
+  type ShadowRootsSource,
 } from './report.ts'
 export {
   chooseTokenPrefix,

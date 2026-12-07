@@ -31,9 +31,20 @@ export {
   prepareTopFrame,
   type TopFrameCapture,
   type TopFrameOptions,
-  type TopFrameWalk,
   walkTopFrame,
 } from './driver.ts'
+export {
+  type BrowserFrame,
+  type ChildFrames,
+  type ChildFramesOptions,
+  DEFAULT_FRAME_READ_MS,
+  type FrameEnv,
+  type PlacedFrame,
+  readChildFrames,
+  type WalkedFrame,
+  type WalkRequest,
+  walkFrame,
+} from './frames.ts'
 export {
   type CaptureTab,
   denyDownloads,
@@ -48,6 +59,7 @@ export {
 } from './network-settings.ts'
 export {
   applyPageSettings,
+  applyViewport,
   DEFAULT_VIEWPORT,
   type PageSettings,
   type PageSettingsOptions,
@@ -64,6 +76,17 @@ export {
   RequestTable,
   type RequestTableOptions,
 } from './requests.ts'
+export {
+  DEFAULT_MAX_STEPS,
+  type ScrollOptions,
+  type ScrollResult,
+  type ScrollStop,
+  type ScrollTab,
+  STEP_DWELL_MS,
+  STEP_LIMIT_MS,
+  STEP_QUIET_MS,
+  scrollThrough,
+} from './scroll.ts'
 export {
   DEFAULT_MAX_TARGETS,
   type LocalFrame,
@@ -82,6 +105,7 @@ export {
   type Clock,
   COPY_RESERVE,
   DEFAULT_LOAD_MS,
+  DEFAULT_SCROLL_MS,
   DEFAULT_SETTLE_MS,
   DEFAULT_TOTAL_MS,
   type PageWaits,
@@ -93,4 +117,5 @@ export {
   waitDeadline,
   waitForPage,
 } from './wait.ts'
+export type { FramePlace, FrameWalk } from './walk-answer.ts'
 export { readJson, readText, SLICE_CHARS, TEXT_END, TEXT_START } from './walk-read.ts'

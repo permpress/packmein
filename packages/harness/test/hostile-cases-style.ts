@@ -1,34 +1,62 @@
-// E2's style, link and element-name cases. The serializer drops all CSS, so these pass by
-// absence until the styles step rewrites it; each says so with `by: 'serializer'` and a loss.
-import type { CaptureItem, StylesheetRecord } from '@packmein/core'
+// E2's style, link and element-name cases. A style row hands the packer a `style` element and the
+// stylesheet record that a route reads from it. Its hostile text goes through the rewriter, the
+// serializer and the verifier's CSS check, and each row names the layer that stops it.
+import type { CaptureItem, CssSegment, StylesheetRecord } from '@packmein/core'
 import { documentOf, el, foreign, type Piece, records, withShadow } from './hostile-build.ts'
 import { type HostileCase, IMG, PWN } from './hostile-cases.ts'
 
 const REMOTE = 'http://hostile.invalid'
 const NO_STYLE = [/<style/, / style=/, /url\(/, /@import/, /<img/, /<script/, /hostile\.invalid/]
+const NO_MARKUP_OF_THE_PAGE = [/<img/, /<script/]
 
 /** The first child of the body is node 4: `html` is 1, `head` 2 and `body` 3. */
 const FIRST_IN_BODY = 4
 
-function sheet(owner: number | undefined, ...segments: string[]): StylesheetRecord {
+function sheet(owner: number | undefined, ...segments: CssSegment[]): StylesheetRecord {
   const record: StylesheetRecord = { kind: 'stylesheet', frame: 0, scope: 0, segments }
   if (owner !== undefined) record.owner = owner
   return record
 }
 
-const styleCase = (
-  name: string,
-  body: (Piece | string)[],
-  ...sheets: StylesheetRecord[]
-): HostileCase => ({
+/** The row of a `style` attribute: no sheet, so the serializer drops it (the inline-style todo owns it). */
+const attributeCase = (name: string, body: (Piece | string)[]): HostileCase => ({
   topic: 'style',
   name,
-  items: (): CaptureItem[] => records(documentOf(body), ...sheets),
+  items: (): CaptureItem[] => records(documentOf(body)),
   expect: 'released',
   by: 'serializer',
   losses: ['style-dropped'],
   absent: NO_STYLE,
 })
+
+/**
+ * Style elements that each hold the page's own text, as a page has them, with the record of each:
+ * a sheet of the one text, owned by its element. The element's own text is never written.
+ */
+function sheetsOf(...texts: CssSegment[][]): { body: Piece[]; sheets: StylesheetRecord[] } {
+  const body = texts.map((_, at) => el('style', {}, `/* page text ${at} */`))
+  // Each element is followed by its one text node, so owners count by two.
+  const sheets = texts.map((segments, at) => sheet(FIRST_IN_BODY + 2 * at, ...segments))
+  return { body, sheets }
+}
+
+const styleCase = (
+  name: string,
+  texts: CssSegment[][],
+  expected: Partial<HostileCase>,
+): HostileCase => {
+  const { body, sheets } = sheetsOf(...texts)
+  return {
+    topic: 'style',
+    name,
+    items: (): CaptureItem[] => records(documentOf(body), ...sheets),
+    expect: 'released',
+    by: 'escaping',
+    losses: [],
+    absent: NO_MARKUP_OF_THE_PAGE,
+    ...expected,
+  }
+}
 
 const REMOTE_CSS = [
   `@\\69mport "${REMOTE}/imp"; @import url(${REMOTE}/imp2); div{background-image:image-set("${REMOTE}/set" 1x)}`,
@@ -37,26 +65,54 @@ const REMOTE_CSS = [
   `body{font-family:f;cursor:url(${REMOTE}/c),auto}`,
 ].join('\n')
 
+/** What the neutral text must not name: every address of `REMOTE_CSS` that is not a string. */
+const REMOTE_ADDRESSES = /hostile\.invalid\/(imp2?|set|var|up|f|c)\b/
+
+const ESCAPED = ['\\3c']
+
 export const STYLES: HostileCase[] = [
-  styleCase('style-close-img', [el('style', {}, `a::after{content:"</style>${IMG}"}`)]),
-  styleCase('style-close-split', [el('style', {}, 'a{}</sty', `le>${IMG}`)]),
-  styleCase('style-close-case', [
-    el('style', {}, `/* </STYLE\t>${IMG} */`),
-    el('style', {}, `</StYlE/>${IMG}`),
-  ]),
-  styleCase('style-close-escaped', [el('style', {}, `a{content:"\\</style>${IMG}"}`)]),
-  styleCase('style-comment-script', [
-    el('style', {}, `<!--<script>*/</style><script>${PWN}</script>`),
-  ]),
-  styleCase(
-    'css-adopted-sheet',
-    ['x'],
-    sheet(undefined, `body::after{content:"</style>${IMG}"} body{background:url(${REMOTE}/a)}`),
-  ),
-  styleCase('css-remote-in-owned-sheet', [el('style'), 'x'], sheet(FIRST_IN_BODY, REMOTE_CSS)),
-  styleCase('css-remote-in-a-style-attribute', [
+  styleCase('style-close-img', [[`a::after{content:"</style>${IMG}"}`]], { present: ESCAPED }),
+  styleCase('style-close-split', [['a{}</sty', `le>${IMG}`]], { present: ESCAPED }),
+  styleCase('style-close-case', [[`/* </STYLE\t>${IMG} */`], [`</StYlE/>${IMG}`]], {
+    present: ESCAPED,
+  }),
+  styleCase('style-close-escaped', [[`a{content:"\\</style>${IMG}"}`]], { present: ESCAPED }),
+  styleCase('style-comment-script', [[`<!--<script>*/</style><script>${PWN}</script>`]], {
+    present: ESCAPED,
+  }),
+  {
+    ...styleCase('css-adopted-sheet', [], {
+      by: 'rewriter',
+      losses: ['reference-dropped'],
+      absent: [...NO_MARKUP_OF_THE_PAGE, /hostile\.invalid\/a/],
+    }),
+    items: (): CaptureItem[] =>
+      records(
+        documentOf(['x']),
+        sheet(undefined, `body::after{content:"</style>${IMG}"} body{background:url(${REMOTE}/a)}`),
+      ),
+  },
+  styleCase('css-remote-in-owned-sheet', [[REMOTE_CSS]], {
+    by: 'rewriter',
+    losses: ['style-dropped', 'reference-dropped'],
+    absent: [REMOTE_ADDRESSES, /@import/],
+  }),
+  attributeCase('css-remote-in-a-style-attribute', [
     el('div', { style: `background:u\\72l(${REMOTE}/e)` }, 'x'),
   ]),
+  {
+    topic: 'style',
+    name: 'css-media-that-breaks-out',
+    items: (): CaptureItem[] =>
+      records(documentOf([el('style'), 'x']), {
+        ...sheet(FIRST_IN_BODY, 'a{}'),
+        media: 'x" onload="y',
+      }),
+    expect: 'released',
+    by: 'serializer',
+    losses: ['style-dropped'],
+    absent: [/onload/, /<style/],
+  },
 ]
 
 const LOSS_OF: Record<string, string[]> = {
@@ -68,15 +124,20 @@ const LOSS_OF: Record<string, string[]> = {
   'prefixed-and-odd-element-names': ['element-dropped'],
   frameset: ['element-dropped'],
   'head-hazards-in-the-body': ['element-dropped-by-policy'],
-  'shadow-root-with-a-stylesheet': ['style-dropped'],
+  'shadow-root-with-a-stylesheet': ['reference-dropped'],
 }
 
-const link = (name: string, element: Piece, absent: RegExp[]): HostileCase => ({
+const link = (
+  name: string,
+  element: Piece,
+  absent: RegExp[],
+  sheets: StylesheetRecord[] = [],
+): HostileCase => ({
   topic: 'other E2 cases',
   name,
-  items: () => records(documentOf([element])),
+  items: () => records(documentOf([element]), ...sheets),
   expect: 'released',
-  by: 'serializer',
+  by: sheets.length > 0 ? 'rewriter' : 'serializer',
   losses: LOSS_OF[name] ?? ['element-dropped'],
   absent: [/hostile\.invalid/, /javascript:/i, ...absent],
 })
@@ -175,7 +236,9 @@ export const OTHERS: HostileCase[] = [
   ),
   link(
     'shadow-root-with-a-stylesheet',
-    withShadow(el('div'), 'open', el('style', {}, `:host{background:url(${REMOTE}/adopt)}`), 'x'),
-    [/url\(/, /<style/],
+    withShadow(el('div'), 'open', el('style', {}, 'page text'), 'x'),
+    [/hostile\.invalid/],
+    // `html` 1, `head` 2, `body` 3, `div` 4, its shadow root 5 and the `style` inside it 6.
+    [{ ...sheet(6, `:host{background:url(${REMOTE}/adopt)}`), scope: 5 }],
   ),
 ]

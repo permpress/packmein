@@ -9,6 +9,7 @@ import {
   REPORT_FLAGS,
   type Report,
   type ReportFlag,
+  SHADOW_ROOTS_SOURCES,
 } from '../src/index.ts'
 import { dropsContent } from '../src/losses.ts'
 import { collectingSink, pageItems, pageOf, setupFor } from './pack-helpers.ts'
@@ -159,4 +160,32 @@ test('a late capture whose frame check was unavailable is complete with the flag
     report.losses.map((loss) => loss.code),
     ['getters-unverified'],
   )
+})
+
+test('the shadowRoots values say whether closed roots were tracked', () => {
+  assert.deepEqual([...SHADOW_ROOTS_SOURCES], ['tracked', 'open-only'])
+})
+
+test('pack copies shadowRoots into the report, adds no loss and leaves it out when not given', async () => {
+  const items = pageItems(pageOf())
+  const bare = await pack(items, setupFor(collectingSink().sink))
+  assert.equal('shadowRoots' in bare, false)
+  for (const shadowRoots of SHADOW_ROOTS_SOURCES) {
+    const report = await pack(items, setupFor(collectingSink().sink, { shadowRoots }))
+    assert.equal(report.shadowRoots, shadowRoots)
+    assert.equal(report.status, 'complete')
+    assert.deepEqual(report.losses, [])
+  }
+})
+
+test('frame-over-limit is a loss code that drops content, so such a capture is partial', async () => {
+  assert.ok(LOSS_CODES.includes('frame-over-limit'))
+  assert.equal(LOSS_DROPS_CONTENT['frame-over-limit'], true)
+  const report = await pack(
+    pageItems(pageOf()),
+    setupFor(collectingSink().sink, {
+      losses: [{ code: 'frame-over-limit', detail: 'frame 1: text over textLength' }],
+    }),
+  )
+  assert.equal(report.status, 'partial')
 })

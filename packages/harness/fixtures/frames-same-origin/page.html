@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Same-origin frames</title>
+  </head>
+  <body>
+    <p>Outer page on the first origin.</p>
+    <iframe src="{{ORIGIN_A}}/frames-same-origin/middle.html" title="Middle" width="400" height="220"></iframe>
+    <iframe srcdoc="<!doctype html><html lang='en'><body><p>Text in a srcdoc frame.</p></body></html>" title="Srcdoc" width="400" height="60"></iframe>
+  </body>
+</html>

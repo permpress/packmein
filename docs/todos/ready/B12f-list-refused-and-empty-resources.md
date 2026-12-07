@@ -2,6 +2,8 @@
 
 > **Decided 2026-12-06 (D106, D107, D109).** D106: the owner chose 'Yes, list them (Recommended)', so a resource refused for its type and a resource of 0 bytes appear in `Report.resources`. D107: 'Drop them (Recommended)', so a blocked, failed or oversized resource keeps no header `bytes` or `sha256`, as B12a built it. D109: 'Yes, loud INVALID_INPUT (Recommended)', so a header `sha256` that is not 64 lowercase hexadecimal characters is `INVALID_INPUT`.
 
+> **Decided 2026-12-07 (D136).** The owner chose 'Approve `refused` (Recommended)': `refused` is the new public `ResourceOutcome` value, and the name needs no further confirmation.
+
 | Field | Value |
 |---|---|
 | ID | `B12f` |
@@ -44,7 +46,7 @@ Make `Report.resources` say what happened to every resource the page used. Today
 
 ## Steps
 
-- [ ] Decide the outcome name for a refused resource (proposal: `refused`) and add it to `ResourceOutcome` and to every place that lists the outcomes (type, plan 5.4, tests that enumerate them).
+- [ ] Add the outcome `refused` (D136) for a refused resource to `ResourceOutcome` and to every place that lists the outcomes (type, plan 5.4, tests that enumerate them).
 - [ ] In `reportedResources`, list a used resource whose record is `loaded` and which is not embedded, with the new outcome, `bytes` and `sha256` from the record.
 - [ ] In `stream.ts`, refuse a header `sha256` that does not match `/^[0-9a-f]{64}$/` with `PackmeinError('INVALID_INPUT', ...)`. The message names the field and never repeats the value. Decide whether an upper-case hash, which B12a accepts, is now refused; D109 says lowercase, so refuse it and update B12a's test.
 - [ ] Tests for the table below, on Node and Bun.
@@ -81,7 +83,7 @@ Plan section 5.4 (the outcomes), the B12a record, `docs/agents/layout.md` only i
 
 ## Risks and open questions
 
-- **The outcome name.** Plan 5.4 lists the outcomes. A new value changes a public type, so the owner should confirm `refused` before this merges. No changeset until the owner says (D23).
+- **The outcome name.** Plan 5.4 lists the outcomes. A new value changes a public type. The owner approved `refused` (D136). No changeset until the owner says (D23).
 - **Upper-case hashes.** B12a accepts them; D109 asks for lowercase. This todo follows D109.
 
 ## Definition of done

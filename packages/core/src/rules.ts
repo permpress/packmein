@@ -2,6 +2,8 @@
 // table (docs/research/capture-engine/hostile-round-trip.md) it comes from; a list marked "ours"
 // goes beyond E2.
 
+import type { CssContext } from './records.ts'
+
 /** E2: "Drop script, noscript, noembed, noframes". Policy drops: the file runs no script, so a fallback for one is not shown. */
 export const SCRIPTING_ELEMENTS: ReadonlySet<string> = new Set([
   'script',
@@ -106,6 +108,13 @@ export function canHostShadowRoot(name: string): boolean {
 /** Elements whose content is text only, so no tree can hold an element inside them. */
 export const TEXT_ONLY_ELEMENTS: ReadonlySet<string> = new Set(['title', 'textarea'])
 
+/**
+ * Elements whose text a parser reads as it stands, with no character references, so it is written
+ * without escapes. Only a `style` element of a stylesheet record holds text, and the serializer
+ * refuses a `<` in it.
+ */
+export const UNESCAPED_TEXT_ELEMENTS: ReadonlySet<string> = new Set(['style'])
+
 /** E2: "extra newline in pre, textarea, listing"; a parser drops one newline right after the start tag. */
 export const LEADING_NEWLINE_ELEMENTS: ReadonlySet<string> = new Set(['pre', 'textarea', 'listing'])
 
@@ -177,6 +186,43 @@ export function isPolicyAttribute(name: string): boolean {
 /** E2: "list allowed link schemes". */
 const LINK_SCHEMES: ReadonlySet<string> = new Set(['http', 'https', 'mailto', 'tel'])
 
+/**
+ * Query, fragment and path parameters whose value is a credential, so an address does not repeat
+ * them. Ours, from the names in OAuth 2.0 (RFC 6749, 6750), AWS Signature Version 4 query
+ * authentication, Google Cloud signed URLs, Azure shared access signatures, Java servlet
+ * sessions and the request-forgery fields of Laravel. `code`, `key` and `state` are too
+ * common to list; a caller adds them with `PackOptions.tokenParameters` (D57). Lower case.
+ */
+export const TOKEN_PARAMETERS: readonly string[] = [
+  'access_token',
+  'id_token',
+  'refresh_token',
+  'token',
+  'auth',
+  'authorization',
+  'api_key',
+  'apikey',
+  'password',
+  'passwd',
+  'secret',
+  'client_secret',
+  'signature',
+  'sig',
+  'x-amz-signature',
+  'x-amz-credential',
+  'x-amz-security-token',
+  'x-goog-signature',
+  'sessionid',
+  'session_id',
+  'sid',
+  'jsessionid',
+  'otp',
+  'reset_token',
+  'csrf_token',
+  'xsrf_token',
+  '_token',
+]
+
 /** Elements whose `href` is a link a reader follows. */
 export const LINK_ELEMENTS: ReadonlySet<string> = new Set(['a', 'area'])
 
@@ -197,17 +243,35 @@ export const PLAYABLE_MEDIA_TYPES: ReadonlySet<string> = new Set([
   'video/webm',
 ])
 
+/** Ours: the font types a stylesheet's `@font-face` may load, as `sniffMediaType` names them. */
+export const FONT_MEDIA_TYPES: ReadonlySet<string> = new Set([
+  'font/woff2',
+  'font/woff',
+  'font/ttf',
+  'font/otf',
+])
+
 /**
  * The only places a resource may stand, as "element attribute", with the types each takes. E8 saw
  * a `video/webm` label accepted on `video poster`, so a slot takes one family of types.
  */
 export const RESOURCE_SLOTS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
   ['img src', IMAGE_MEDIA_TYPES],
+  ['input src', IMAGE_MEDIA_TYPES],
   ['video poster', IMAGE_MEDIA_TYPES],
   ['video src', PLAYABLE_MEDIA_TYPES],
   ['audio src', PLAYABLE_MEDIA_TYPES],
   ['source src', PLAYABLE_MEDIA_TYPES],
 ])
+
+/**
+ * Where a `url()` of a stylesheet may stand, by the context of its handle, with the types it
+ * takes. Like `RESOURCE_SLOTS`, one slot takes one family of types.
+ */
+export const CSS_RESOURCE_SLOTS: Readonly<Record<CssContext, ReadonlySet<string>>> = {
+  image: IMAGE_MEDIA_TYPES,
+  font: FONT_MEDIA_TYPES,
+}
 
 /** E2: "Element names" are lowercase letters, digits and hyphens. */
 export const ELEMENT_NAME = /^[a-z][a-z0-9-]*$/

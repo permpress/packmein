@@ -25,7 +25,17 @@ import { BROWSER_TEST, savedFramesPage, scratchPages } from './offline-helpers.t
 // Each deletion is read by four browsers, and a fixture has up to six deletions.
 const SLOW_BROWSER_TEST = { ...BROWSER_TEST, timeout: 300_000 }
 const { write } = scratchPages()
-const NAMES = ['text', 'shadow', 'frames', 'image', 'font', 'stylesheet']
+const NAMES = [
+  'text',
+  'shadow',
+  'shadow-plain',
+  'shadow-closed',
+  'frames',
+  'frames-same-origin',
+  'image',
+  'font',
+  'stylesheet',
+]
 
 /** Each way to cut one thing from a saved file: `html` with the text of one match removed. */
 function cutsOf(html: string, patterns: RegExp[]): string[] {

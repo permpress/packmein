@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 import type { WalkResult } from '@packmein/browser'
-import type { NodeOp, Report } from '@packmein/core'
+import type { Report } from '@packmein/core'
 import type { ChromeSession } from '../src/in-chrome.ts'
 import { BROWSER_TEST } from './offline-helpers.ts'
 import {
@@ -13,6 +13,8 @@ import {
   hookWalkExpression,
   injectedExpression,
   installScript,
+  opsOf,
+  outline,
   type RunResult,
   randomHookName,
   type ServedPages,
@@ -76,8 +78,6 @@ async function refused(
   return result
 }
 
-const opsOf = (result: WalkResult): NodeOp[] =>
-  result.records.flatMap((record) => (record.kind === 'nodes' ? record.ops : []))
 const elementNames = (result: WalkResult): string[] =>
   opsOf(result).flatMap((op) => (op.op === 'element' ? [op.name] : []))
 
@@ -311,20 +311,31 @@ test('SVG and MathML elements are recorded with their namespace', BROWSER_TEST, 
 })
 
 test(
-  'an open shadow root is recorded as a loss, and a closed one is not seen',
+  "an open shadow root is recorded before its host's light children, and a closed one is not seen",
   BROWSER_TEST,
   async () => {
     const result = (await session.evaluate(`(() => {
-    document.body.innerHTML = '<div id="a"></div><div id="b"></div><x-card></x-card>'
-    document.getElementById('a').attachShadow({ mode: 'open' }).innerHTML = '<p>hidden in shadow</p>'
+    document.body.innerHTML = '<div id="a"><span>light</span></div><div id="b"></div><x-card></x-card>'
+    document.getElementById('a').attachShadow({ mode: 'open' }).innerHTML = '<p>inside</p>'
     document.getElementById('b').attachShadow({ mode: 'closed' }).innerHTML = '<p>closed</p>'
     document.querySelector('x-card').attachShadow({ mode: 'open' })
     return ${hookWalkExpression(HOOK)}
   })()`)) as WalkResult
-    assert.deepEqual(result.losses, [
-      { code: 'shadow-root-dropped', detail: 'open shadow roots on div (1), x-card (1)' },
+    assert.deepEqual(result.losses, [])
+    assert.equal(result.shadowRoots, 'open-only')
+    assert.doesNotMatch(JSON.stringify(result.records), /closed/)
+    assert.deepEqual(outline(result), [
+      'body#6<1',
+      'div#7<6',
+      'shadow#8@7:open',
+      'p#9<8',
+      '"inside"<9',
+      'span#11<7',
+      '"light"<11',
+      'div#13<6',
+      'x-card#14<6',
+      'shadow#15@14:open',
     ])
-    assert.doesNotMatch(JSON.stringify(result.records), /hidden in shadow|closed/)
   },
 )
 
@@ -507,13 +518,12 @@ test(
     })
     try {
       const result = (await own.evaluate(`(() => {
-      document.body.innerHTML = '<div id="a"></div>'
-      document.getElementById('a').attachShadow({ mode: 'open' }).innerHTML = '<p>hidden</p>'
+      document.body.innerHTML = '<object data="x.bin"></object>'
       return (${injectedExpression(randomHookName())}).run('{}')
     })()`)) as RunResult
       assert.deepEqual(
         result.report.losses.map((loss: Report['losses'][number]) => loss.code).sort(),
-        ['getters-unverified', 'shadow-root-dropped'],
+        ['element-dropped', 'getters-unverified'],
       )
       assert.equal(result.report.getters, 'late-unflagged')
       assert.equal(result.report.status, 'partial')

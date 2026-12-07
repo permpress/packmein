@@ -281,9 +281,22 @@ function font(): Buffer {
   return file
 }
 
+/** The lazy fixture's tiles: ten images, each a different shade, so that each is a request of its own. */
+export const LAZY_TILE_COUNT = 10
+
+function lazyTiles(): Record<string, Buffer> {
+  return Object.fromEntries(
+    Array.from({ length: LAZY_TILE_COUNT }, (_, at) => [
+      `lazy/tile-${at}.png`,
+      png(40, 40, (x, y) => (x < 20 === y < 20 ? BLUE : [25 * at, 100, 255 - 25 * at])),
+    ]),
+  )
+}
+
 /** Every generated file, by its path under the fixtures folder. */
 export function fixtureAssets(): Record<string, Buffer> {
   return {
+    ...lazyTiles(),
     'font/boxes.ttf': font(),
     'image/quarters.png': png(40, 40, (x, y) => (x < 20 === y < 20 ? BLUE : SAND)),
     'image/stripes.png': png(60, 20, (x) => (x % 20 < 10 ? SAND : BLUE)),

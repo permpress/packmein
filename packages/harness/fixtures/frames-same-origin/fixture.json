@@ -1,0 +1,35 @@
+{
+  "entry": "page.html",
+  "routes": {
+    "page": {
+      "text": [
+        "Outer page on the first origin.",
+        "Middle frame on the first origin.",
+        "Inner frame, also on the first origin.",
+        "Text in a srcdoc frame."
+      ],
+      "resources": [],
+      "losses": ["attribute-dropped-by-policy"]
+    },
+    "chrome": {
+      "text": [
+        "Outer page on the first origin.",
+        "Middle frame on the first origin.",
+        "Inner frame, also on the first origin.",
+        "Text in a srcdoc frame."
+      ],
+      "resources": [],
+      "losses": ["attribute-dropped-by-policy"]
+    },
+    "static": {
+      "text": [
+        "Outer page on the first origin.",
+        "Middle frame on the first origin.",
+        "Inner frame, also on the first origin.",
+        "Text in a srcdoc frame."
+      ],
+      "resources": [],
+      "losses": []
+    }
+  }
+}

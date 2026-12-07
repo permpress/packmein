@@ -18,12 +18,23 @@ import {
   FIXTURE_PIXEL_TOLERANCE,
   FIXTURE_THRESHOLDS,
   failedScores,
+  fixturePixelThresholds,
   pixelVerdict,
   REAL_PAGE_PIXEL_TOLERANCE,
 } from '../src/thresholds.ts'
 import { BROWSER_TEST, scratchPages } from './offline-helpers.ts'
 
-const NAMES = ['text', 'shadow', 'frames', 'image', 'font', 'stylesheet']
+const NAMES = [
+  'text',
+  'shadow',
+  'shadow-plain',
+  'shadow-closed',
+  'frames',
+  'frames-same-origin',
+  'image',
+  'font',
+  'stylesheet',
+]
 const savedPath = (name: string) => join(FIXTURES_ROOT, name, 'saved.html')
 const { write } = scratchPages()
 
@@ -160,7 +171,7 @@ for (const name of NAMES) {
           await readSavedPixels(savedPath(name)),
           FIXTURE_PIXEL_TOLERANCE,
         )
-        assert.deepEqual(failedScores(scores, FIXTURE_PIXEL_THRESHOLDS), [])
+        assert.deepEqual(failedScores(scores, fixturePixelThresholds(name)), [])
         // The noise of reading one page twice is none, so the fixture threshold is not for noise.
         const again = await readLivePixels(url, server.origins)
         assert.deepEqual(again.rgba, live.rgba)

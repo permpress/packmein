@@ -1,5 +1,19 @@
-import { type CaptureOptions, PackmeinError, pack, type Report, type Sink } from '@packmein/core'
+import {
+  type CaptureFrame,
+  type CaptureOptions,
+  DEFAULT_RESOURCE_BYTES,
+  DEFAULT_TOTAL_BYTES,
+  type FetchResource,
+  PackmeinError,
+  pack,
+  type Report,
+  type Sink,
+} from '@packmein/core'
+import { createPageFetcher } from './fetch-in-page.ts'
+import { itemsWithHostFrames } from './frame-items.ts'
+import type { ClosedShadowRootOf, SnapshotHooks } from './hooks.ts'
 import { type Installed, install } from './install.ts'
+import { itemsWithResources } from './resource-items.ts'
 import { verifyBytes } from './verify.ts'
 import { VERSION } from './version.ts'
 import { walk } from './walk.ts'
@@ -21,6 +35,10 @@ interface PageOptions {
   signal?: CaptureOptions['signal']
   /** Unchecked: `walk` refuses a value that is not a count, and `pack` the other limits. */
   nodes?: unknown
+  frameDepth?: unknown
+  /** Unchecked here: `createPageFetcher` refuses a value that is not a count. */
+  resourceBytes?: unknown
+  totalBytes?: unknown
 }
 
 /** Reads each option once: a page or a JSON string hands them over, and a getter that throws is a refusal. */
@@ -32,7 +50,11 @@ function readPageOptions(options: CaptureOptions): PageOptions {
     const { javascript, cookies, scroll, viewport, timeouts, allowPrivateNetwork, formText } =
       options
     const { signal, limits } = options
-    const nodes = typeof limits === 'object' && limits !== null ? limits.nodes : undefined
+    const hasLimits = typeof limits === 'object' && limits !== null
+    const nodes = hasLimits ? limits.nodes : undefined
+    const frameDepth = hasLimits ? limits.frameDepth : undefined
+    const resourceBytes = hasLimits ? limits.resourceBytes : undefined
+    const totalBytes = hasLimits ? limits.totalBytes : undefined
     return {
       javascript,
       cookies,
@@ -43,6 +65,9 @@ function readPageOptions(options: CaptureOptions): PageOptions {
       formText,
       signal,
       nodes,
+      frameDepth,
+      resourceBytes,
+      totalBytes,
     }
   } catch (cause) {
     throw new PackmeinError('INVALID_INPUT', 'the options cannot be read', { cause })
@@ -94,6 +119,26 @@ function collectingSink(): { sink: Sink; bytes: () => Uint8Array } {
 }
 
 /**
+ * The host's `fetchResource` hook if it gave one, else the page's own `fetch`. Like the other
+ * hooks it is read as an own data property, so that a page cannot supply one.
+ */
+function fetcherFor(
+  installed: Installed,
+  hooks: SnapshotHooks,
+  resourceBytes: unknown,
+): FetchResource {
+  const given =
+    typeof hooks === 'object' && hooks !== null
+      ? installed.saved.ownValue(hooks, 'fetchResource')
+      : undefined
+  if (typeof given === 'function') return given as FetchResource
+  return createPageFetcher({
+    resourceBytes: (resourceBytes ?? DEFAULT_RESOURCE_BYTES) as number,
+    saved: installed.saved,
+  })
+}
+
+/**
  * The whole page route with the getters that `installedOf` supplies. It checks the signal and the
  * options before anything is read, copies the page in one synchronous step (`walk` runs before the
  * first await), then packs and verifies. `installedOf` runs after the checks, because a late
@@ -103,6 +148,7 @@ export async function snapshotWith(
   document: Document,
   options: CaptureOptions,
   installedOf: () => Installed,
+  hooks: SnapshotHooks = {},
 ): Promise<SnapshotResult> {
   const read = readPageOptions(options)
   if (read.signal?.aborted === true) throw new PackmeinError('ABORTED', 'the capture was aborted')
@@ -113,19 +159,57 @@ export async function snapshotWith(
       `a page cannot honor these options: ${unsupported.join(', ')}`,
     )
   }
-  // `walk` checks that `nodes` is a count.
-  const limits = read.nodes === undefined ? {} : { limits: { nodes: read.nodes as number } }
-  const walked = walk(document, installedOf(), limits)
+  // `walk` checks that `nodes` and `frameDepth` are counts.
+  const limitOptions = {
+    limits: {
+      ...(read.nodes === undefined ? {} : { nodes: read.nodes as number }),
+      ...(read.frameDepth === undefined ? {} : { frameDepth: read.frameDepth as number }),
+    },
+  }
+  const installed = installedOf()
+  // An own data property only: a function that a page put on `Object.prototype` is not the host's hook.
+  const closedShadowRoot =
+    typeof hooks === 'object' && hooks !== null
+      ? installed.saved.ownValue(hooks, 'closedShadowRoot')
+      : undefined
+  const closedRootOption =
+    typeof closedShadowRoot === 'function'
+      ? { closedShadowRoot: closedShadowRoot as ClosedShadowRootOf }
+      : {}
+  const captureFrame =
+    typeof hooks === 'object' && hooks !== null
+      ? installed.saved.ownValue(hooks, 'captureFrame')
+      : undefined
+  const fetchResource = fetcherFor(installed, hooks, read.resourceBytes)
+  const walked = walk(document, installed, { ...limitOptions, ...closedRootOption })
   // A report with nothing to flag leaves `flags` out.
   const flags = walked.flags.length > 0 ? { flags: walked.flags } : {}
   const output = collectingSink()
-  const report = await pack(walked.records, {
+  // Every frame the walk found is in `walked.records` or asked of the hook after the copy, never both.
+  const hostFrames =
+    typeof captureFrame === 'function'
+      ? itemsWithHostFrames(installed.saved, walked, captureFrame as CaptureFrame, read.signal)
+      : undefined
+  const items = itemsWithResources(
+    installed.saved,
+    walked,
+    fetchResource,
+    {
+      signal: read.signal,
+      totalBytes: typeof read.totalBytes === 'number' ? read.totalBytes : DEFAULT_TOTAL_BYTES,
+      resourceBytes:
+        typeof read.resourceBytes === 'number' ? read.resourceBytes : DEFAULT_RESOURCE_BYTES,
+    },
+    hostFrames,
+  )
+  const report = await pack(items, {
     verify: verifyBytes,
     sink: output.sink,
     route: 'page',
     version: VERSION,
     losses: walked.losses,
     getters: walked.getters,
+    shadowRoots: walked.shadowRoots,
     ...flags,
     url: walked.url,
     options,
@@ -138,12 +222,22 @@ export async function snapshotWith(
  * after the page's scripts ran, so the report says `late-unflagged` or `late-flagged` and carries
  * `getters-unverified`. A host that can run a script at document start gets `early` or `isolated`
  * from `INSTALL_SCRIPT` instead.
+ * Each image that the page shows is fetched with the page's own `fetch` (saved with the getters) and
+ * embedded; `hooks.fetchResource` replaces that. An image that the page cannot read, such as a
+ * cross-origin one without CORS, is `resource-unreadable` and the report is `partial`.
+ * `hooks.closedShadowRoot` supplies the closed shadow roots that a page cannot read, and then the report says
+ * `shadowRoots: 'tracked'`, unless a getter failed the native-code or name test when it was saved,
+ * which makes it `open-only`.
+ * A frame whose document the page can read is part of the copy. For any other frame `hooks.captureFrame`
+ * supplies the records, and without it, or when it throws, the frame is written empty with
+ * `frame-unreadable`.
  * Rejects with `UNSUPPORTED_OPTION` for an option a page cannot honor, `ABORTED` for an aborted
  * signal, and `INVALID_INPUT` for a document that is not HTML or breaks a limit.
  */
 export function snapshot(
   document: Document,
   options: CaptureOptions = {},
+  hooks: SnapshotHooks = {},
 ): Promise<SnapshotResult> {
-  return snapshotWith(document, options, () => install('late'))
+  return snapshotWith(document, options, () => install('late'), hooks)
 }

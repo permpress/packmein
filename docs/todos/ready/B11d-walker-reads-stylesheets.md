@@ -20,9 +20,9 @@ After this todo the `stylesheet` fixture, captured through the bundle in Chrome,
 
 ## Context
 
-- Plan section 5.1: "one synchronous copy of live state". The sheet text is read in that copy; resource bytes come after, through the hook ([B12b](B12b-page-fetch-and-images.md)). Section 5.7: `@font-face` leave shadow trees (that is [B12d](B12d-fonts.md), not here).
-- [B10](B10-page-walker-and-bundle.md): the walker reads through saved getters and null-prototype state (E10 call rules); it records `style` elements as written and a `snapshot` that takes no hooks. [B13](B13-shadow-trees.md) and [B14](B14-frames.md) add the walks of roots and frames; this todo adds the sheet read at each.
-- [B11a](../done/B11a-css-reference-rewriter.md), [B11b](B11b-serializer-writes-stylesheets.md), [B11e](B11e-inline-style-attributes.md): the rewriter and the serializer. [E11](../done/E11-css-source-in-a-page.md): the source.
+- Plan section 5.1: "one synchronous copy of live state". The sheet text is read in that copy; resource bytes come after, through the hook ([B12b](../done/B12b-page-fetch-and-images.md)). Section 5.7: `@font-face` leave shadow trees (that is [B12d](B12d-fonts.md), not here).
+- [B10](B10-page-walker-and-bundle.md): the walker reads through saved getters and null-prototype state (E10 call rules); it records `style` elements as written and a `snapshot` that takes no hooks. [B13](B13-shadow-trees.md) and [B14](../done/B14-frames.md) add the walks of roots and frames; this todo adds the sheet read at each.
+- [B11a](../done/B11a-css-reference-rewriter.md), [B11b](../done/B11b-serializer-writes-stylesheets.md), [B11e](B11e-inline-style-attributes.md): the rewriter and the serializer. [E11](../done/E11-css-source-in-a-page.md): the source.
 - Harness: `packages/harness/fixtures/stylesheet/` (a linked sheet with an `@import`, a custom property and a hidden element), the styles measure of `resources.ts`.
 
 ## Scope
