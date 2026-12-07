@@ -8,6 +8,7 @@
         "scripts/check-todos.mjs",
         "scripts/check-toolchain.mjs",
         "scripts/release.mjs",
+        "scripts/test-shard.mjs",
         "scripts/test/*.test.mjs"
       ],
       "project": ["**/*.{js,mjs,cjs,ts}", "!packages/**"],
