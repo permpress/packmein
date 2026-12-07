@@ -85,19 +85,28 @@ test('memory that cannot be read is missing and not zero', async () => {
   assert.ok(run.milliseconds >= 0)
 })
 
-test('a read of the process list that answers after the run has ended still counts', async () => {
-  const folder = await mkdtemp(join(tmpdir(), 'packmein-slow-ps-'))
+test('a read that the work waits for sees the process list while the work is still running', async () => {
+  const folder = await mkdtemp(join(tmpdir(), 'packmein-late-ps-'))
   try {
-    // A `ps` that takes 2.5 s, as one does on a loaded machine, and lists one process of 1234 KB.
-    const slowPs = join(folder, 'slow-ps')
+    // A `ps` that takes its snapshot 1.5 s after it starts, as one does on a loaded machine: it
+    // lists a process only if the browser, here a file, is still there by then.
+    const alive = join(folder, 'browser-is-up')
+    const latePs = join(folder, 'late-ps')
     await writeFile(
-      slowPs,
-      '#!/bin/sh\nsleep 2.5\necho "1234 chrome --user-data-dir=marker-of-this-run"\n',
+      latePs,
+      `#!/bin/sh\nsleep 1.5\n[ -e "${alive}" ] && echo "1234 chrome --user-data-dir=marker-of-this-run"\nexit 0\n`,
     )
-    await chmod(slowPs, 0o755)
-    const run = await measured('marker-of-this-run', async () => 7, slowPs)
+    await chmod(latePs, 0o755)
+    const run = await measured(
+      'marker-of-this-run',
+      async (readNow) => {
+        await writeFile(alive, '')
+        await readNow()
+        await rm(alive)
+      },
+      latePs,
+    )
     assert.equal(run.peakMemoryBytes, 1234 * 1024)
-    assert.equal(run.reads.problems.length, 0)
   } finally {
     await rm(folder, { recursive: true, force: true })
   }
@@ -118,12 +127,11 @@ test('time and peak memory of opening each fixture are recorded', BROWSER_TEST, 
       const open = () =>
         measured(
           tempRoot,
-          () => watchIsolated(url, { tempRoot, waitsForSilentConnections: false }),
+          (readNow) =>
+            watchIsolated(url, { tempRoot, waitsForSilentConnections: false, beforeStop: readNow }),
           'ps',
         )
-      // A loaded machine may answer `ps` too late to see a short run; one more try is fair.
-      let run = await open()
-      if (run.peakMemoryBytes === undefined) run = await open()
+      const run = await open()
       assert.ok(run.milliseconds > 0)
       // The memory may be unreadable where `ps` differs; then it must say so and not read as zero.
       // Where `ps` is known to work, the memory must be read: a quiet failure would record nothing.

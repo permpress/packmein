@@ -7,13 +7,14 @@ interface WorkerVersion {
   status: string
 }
 
-// A version that is activated has loaded its script and run it; one that is redundant failed to
-// install or was replaced. Neither loads anything more for the page. A version whose script is
+// A version that is installed has loaded its script and run it, and it may wait for another to
+// leave before it activates; one that is activated has done so; one that is redundant failed to
+// install or was replaced. None loads anything more for the page. A version whose script is
 // answered with an error status stays new, so that answer ends it too.
-const FINISHED = new Set(['activated', 'redundant'])
+const FINISHED = new Set(['installed', 'activating', 'activated', 'redundant'])
 
 /**
- * Whether every service worker of a web address has reached its last state, by the latest report of
+ * Whether every service worker of a web address has reached a state in which it loads nothing more, by the latest report of
  * each version. The workers that Chrome's own extensions carry are not of the page, so they are
  * left out. A page that registers none is settled.
  */

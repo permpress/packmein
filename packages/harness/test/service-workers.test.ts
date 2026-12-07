@@ -14,10 +14,11 @@ test('a page with no service worker is settled', () => {
   assert.equal(serviceWorkersAreSettled([{ method: 'Page.loadEventFired', params: {} }]), true)
 })
 
-test('a worker is settled once its latest report is activated or redundant', () => {
+test('a worker is settled once its latest report is installed or later', () => {
   const settled = (...events: DevToolsEvent[]) => serviceWorkersAreSettled(events)
   assert.equal(settled(version('3', 'new')), false)
   assert.equal(settled(version('3', 'new'), version('3', 'installing')), false)
+  assert.equal(settled(version('3', 'new'), version('3', 'installed')), true)
   assert.equal(settled(version('3', 'new'), version('3', 'activated')), true)
   assert.equal(settled(version('3', 'installing'), version('3', 'redundant')), true)
 })

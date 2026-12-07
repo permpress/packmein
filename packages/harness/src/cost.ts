@@ -120,12 +120,15 @@ async function residentKilobytes(
 /**
  * Runs `work` and records its time and the peak memory of the browser processes that it starts,
  * which are found by `marker`, a text that only their command lines hold, such as a folder made for
- * this run that holds their profiles; a marker that other runs share would add their browsers in. When no sample sees a process, or `ps` fails, the memory is undefined and
- * not zero: nothing was measured.
+ * this run that holds their profiles; a marker that other runs share would add their browsers in.
+ * A timer reads the process list while `work` runs. A short run on a loaded machine may end before
+ * `ps` has taken its snapshot, so `work` gets `readNow`, which reads once and resolves when the
+ * read is done: a caller that holds the browser open until it resolves is sure of one read. When no
+ * read sees a process, or `ps` fails, the memory is undefined and not zero: nothing was measured.
  */
 export async function measured<T>(
   marker: string,
-  work: () => Promise<T>,
+  work: (readNow: () => Promise<void>) => Promise<T>,
   ps = 'ps',
 ): Promise<Measured<T>> {
   let peak: number | undefined
@@ -133,12 +136,15 @@ export async function measured<T>(
   const giveUp = new AbortController()
   const reads: ReadSummary = { tried: 0, problems: [] }
   const problemCounts = new Map<string, number>()
+  const readNow = async () => {
+    const now = await residentKilobytes(marker, ps, giveUp.signal)
+    reads.tried += 1
+    if ('kilobytes' in now) peak = Math.max(peak ?? 0, now.kilobytes)
+    else problemCounts.set(now.problem, (problemCounts.get(now.problem) ?? 0) + 1)
+  }
   const sampler = (async () => {
     while (sampling) {
-      const now = await residentKilobytes(marker, ps, giveUp.signal)
-      reads.tried += 1
-      if ('kilobytes' in now) peak = Math.max(peak ?? 0, now.kilobytes)
-      else problemCounts.set(now.problem, (problemCounts.get(now.problem) ?? 0) + 1)
+      await readNow()
       await new Promise((done) => setTimeout(done, SAMPLE_EVERY_MS))
     }
   })()
@@ -146,7 +152,7 @@ export async function measured<T>(
   let result: T
   let milliseconds: number
   try {
-    result = await work()
+    result = await work(readNow)
     milliseconds = performance.now() - started
   } finally {
     sampling = false

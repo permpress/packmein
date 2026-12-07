@@ -495,11 +495,10 @@ export async function watchPage(
   )
   if (errorText) throw new Error(`could not open ${url}: ${errorText}`)
   await unlessAborted(watchingFailed, loaded.promise)
-  await fallQuiet(
-    () => events.length + countConnections(),
-    watchingFailed,
-    () => serviceWorkersAreSettled(events),
-  )
+  await fallQuiet(() => events.length + countConnections(), watchingFailed, {
+    isSettled: () => serviceWorkersAreSettled(events),
+    settleLimitMs: SERVICE_WORKER_LIMIT_MS,
+  })
   await unlessAborted(watchingFailed, followed.settled())
   const attached = followed.attachedCount()
   const tree = await captureFrameTree(sessionId, followed, events, sendToPage)
@@ -531,6 +530,13 @@ export async function watchPage(
     replacedBy: frame.loaderId === loaderId ? undefined : frame.url,
   }
 }
+
+/**
+ * The longest the read waits for the page's service workers to finish starting. A worker that
+ * waits for another to leave, or whose install never ends, does not finish, and the page is read
+ * without it, as it was before the wait.
+ */
+const SERVICE_WORKER_LIMIT_MS = 10_000
 
 /** The engines a saved file can be opened in. */
 type Engine = 'chromium' | PlaywrightEngine
@@ -567,6 +573,8 @@ export interface IsolatedWatchOptions extends ReadOptions {
    * the wait. The wait counts against `timeLimitMs`.
    */
   waitsForSilentConnections?: boolean | undefined
+  /** Awaited once the page is read and before the browser stops, while the browser is still up. */
+  beforeStop?: (() => Promise<void>) | undefined
 }
 
 /**
@@ -583,6 +591,7 @@ export async function watchIsolated(
     readResources,
     readPixels,
     waitsForSilentConnections = true,
+    beforeStop,
   }: IsolatedWatchOptions = {},
 ): Promise<{ page: PageReport; notPassedOn: string[] }> {
   const sinkhole = await startSinkhole(localOrigins)
@@ -598,6 +607,7 @@ export async function watchIsolated(
       // and it would be listed as naming none. A connection opened after the wait is still listed,
       // as silent, because `notPassedOn()` is read once the browser has stopped.
       if (waitsForSilentConnections) await sinkhole.settled()
+      await beforeStop?.()
       return report
     })
     return { page, notPassedOn: sinkhole.notPassedOn() }
