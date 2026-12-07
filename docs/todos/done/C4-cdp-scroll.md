@@ -123,7 +123,7 @@ make ci
 - **Scripts off.** The todo expected only native lazy images to load. In Chrome 158 every `loading="lazy"` image loads at once when page scripts are off, so a scroll adds nothing there. A test pins this.
 - **Scroll stop in the report.** The scroll stop is not added to `navigate`'s `stopReason` and nothing reaches the report.
 - **Restore budget.** The restore may use 3 seconds past the scroll's time, and never more than half of the copy's reserve. The numbers are ours.
-- **Fixture routes.** The `page` route of `fixture.json` holds the text without the observer section and no resources, which no test reads yet.
+- **Fixture routes.** The harness reads every fixture live, without scrolling, and compares it with the `chrome` route (`reference.test.ts`, `open-live.test.ts`). So the `chrome` route of `lazy` holds the text without the observer section and no resources. `cdp-scroll.test.ts` adds the scrolled section and the ten tiles itself. The first CI run failed on this.
 
 ### Reviews
 

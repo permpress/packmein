@@ -321,7 +321,10 @@ test(
     const file = join(FIXTURES_ROOT, 'lazy', 'saved.html')
     assert.deepEqual(await limited('opening the saved file', checkOffline(file)), [])
     const { routes } = await loadManifest('lazy')
-    const scores = compare(routes.chrome.text, await limited('reading it', readSavedText(file)))
+    const scores = compare(
+      [...routes.chrome.text, SECTION_TEXT],
+      await limited('reading it', readSavedText(file)),
+    )
     assert.deepEqual(failedScores(scores, FIXTURE_THRESHOLDS), [])
   },
 )

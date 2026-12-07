@@ -12,21 +12,9 @@
     "chrome": {
       "text": [
         "Sticky header",
-        "Ten tiles sit below the fold and load only when they come near the screen.",
-        "This section was added when its marker came into view."
+        "Ten tiles sit below the fold and load only when they come near the screen."
       ],
-      "resources": [
-        "{{ORIGIN_A}}/lazy/tile-0.png",
-        "{{ORIGIN_A}}/lazy/tile-1.png",
-        "{{ORIGIN_A}}/lazy/tile-2.png",
-        "{{ORIGIN_A}}/lazy/tile-3.png",
-        "{{ORIGIN_A}}/lazy/tile-4.png",
-        "{{ORIGIN_A}}/lazy/tile-5.png",
-        "{{ORIGIN_A}}/lazy/tile-6.png",
-        "{{ORIGIN_A}}/lazy/tile-7.png",
-        "{{ORIGIN_A}}/lazy/tile-8.png",
-        "{{ORIGIN_A}}/lazy/tile-9.png"
-      ],
+      "resources": [],
       "losses": []
     },
     "static": {
