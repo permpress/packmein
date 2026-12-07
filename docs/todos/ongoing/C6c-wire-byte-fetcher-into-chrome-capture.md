@@ -5,7 +5,7 @@
 | Field | Value |
 |---|---|
 | ID | `C6c` |
-| Status | `ready` |
+| Status | `ongoing` |
 | Plan | [packmein v1](../../plans/packmein-v1.md), section 9.4 (C5a, C6a); decision D173 |
 | Depends on | C5a, C5b, C6a |
 | ADRs | None |
