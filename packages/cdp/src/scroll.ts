@@ -16,6 +16,10 @@ export const STEP_QUIET_MS = 250
 export const STEP_LIMIT_MS = 2_000
 /** A command that Chrome does not answer in this time ends the scroll: the page is not taking input. */
 const COMMAND_TIMEOUT_MS = STEP_LIMIT_MS
+/** An aborted capture waits this long for the focus to be given back. */
+const ABORTED_UNDO_MS = 300
+/** The longest time a timer takes. */
+const MAX_TIMER_MS = 2_147_483_647
 /** How long putting the page back may take after the scroll's own time is spent. */
 const RESTORE_BUDGET_MS = 3_000
 /** Wheel events that put the page back at its first offset, before giving up. */
@@ -42,12 +46,14 @@ export interface ScrollResult {
 }
 
 export interface ScrollOptions {
-  /** From the first wheel event to the last step. Default `DEFAULT_SCROLL_MS`. */
+  /** From the first layout read to the last step. Default `DEFAULT_SCROLL_MS`. */
   scrollMs?: number | undefined
   /** Default `DEFAULT_MAX_STEPS`. */
   maxSteps?: number | undefined
   /** `performance.now()` at which scrolling down must stop, whatever `scrollMs` says. */
   deadlineAt?: number | undefined
+  /** `performance.now()` by which the page must be back at its offset; the restore stops there. */
+  restoreDeadlineAt?: number | undefined
   signal?: AbortSignal | undefined
   clock?: Clock | undefined
 }
@@ -85,10 +91,12 @@ function layoutOf(answer: unknown): Layout {
   }
 }
 
-function readLayout(session: ScrollTab['page']['session'], signal: AbortSignal | undefined) {
-  return session
-    .send('Page.getLayoutMetrics', undefined, { signal, timeoutMs: COMMAND_TIMEOUT_MS })
-    .then(layoutOf)
+function readLayout(
+  session: ScrollTab['page']['session'],
+  signal: AbortSignal | undefined,
+  timeoutMs: number,
+) {
+  return session.send('Page.getLayoutMetrics', undefined, { signal, timeoutMs }).then(layoutOf)
 }
 
 /** A wheel event at the middle of the viewport, as a reader's mouse sends it. */
@@ -97,6 +105,7 @@ function sendWheel(
   layout: Layout,
   deltaY: number,
   signal: AbortSignal | undefined,
+  timeoutMs: number,
 ) {
   return session.send(
     'Input.dispatchMouseEvent',
@@ -107,7 +116,7 @@ function sendWheel(
       deltaX: 0,
       deltaY,
     },
-    { signal, timeoutMs: COMMAND_TIMEOUT_MS },
+    { signal, timeoutMs },
   )
 }
 
@@ -133,21 +142,24 @@ export async function scrollThrough(
   if (!Number.isInteger(maxSteps) || maxSteps < 1) {
     throw new PackmeinError('INVALID_INPUT', 'maxSteps must be a whole number above 0')
   }
-  if (!(scrollMs > 0)) {
-    throw new PackmeinError('INVALID_INPUT', 'timeouts.scrollMs must be above 0')
+  if (!(scrollMs > 0 && scrollMs <= MAX_TIMER_MS)) {
+    throw new PackmeinError(
+      'INVALID_INPUT',
+      `timeouts.scrollMs must be above 0 and at most ${MAX_TIMER_MS}`,
+    )
   }
   const { session } = tab.page
-  const scrollUntil = Math.min(
-    clock.now() + scrollMs,
-    options.deadlineAt ?? Number.POSITIVE_INFINITY,
-  )
+  const restoreDeadline = options.restoreDeadlineAt ?? Number.POSITIVE_INFINITY
+  /** A command may take its usual limit, or what is left until `until` if that is less. */
+  const commandLimit = (until: number) =>
+    Math.max(1, Math.min(COMMAND_TIMEOUT_MS, Math.ceil(until - clock.now())))
 
-  /** Lets the page react to a wheel event: a short pause, then a quiet network or `quietLimitMs`. */
-  async function letPageReact(quietLimitMs: number): Promise<void> {
+  /** Lets the page react to a wheel event: a short pause, then a quiet network until `quietUntil`. */
+  async function letPageReact(quietUntil: number): Promise<void> {
     const pause = timer(clock, STEP_DWELL_MS)
     await pause.fired
     const stop = new AbortController()
-    const limit = timer(clock, quietLimitMs)
+    const limit = timer(clock, Math.min(STEP_LIMIT_MS, quietUntil - clock.now()))
     const quiet = tab.table
       .whenQuiet(STEP_QUIET_MS, signal ? AbortSignal.any([signal, stop.signal]) : stop.signal)
       .catch((error: unknown) => {
@@ -165,14 +177,14 @@ export async function scrollThrough(
 
   let steps = 0
 
-  async function scrollDown(began: Layout): Promise<ScrollStop> {
+  async function scrollDown(began: Layout, scrollUntil: number): Promise<ScrollStop> {
     let layout = began
     while (steps < maxSteps) {
       if (clock.now() >= scrollUntil) return 'scroll-limit'
       steps += 1
-      await sendWheel(session, layout, layout.viewportHeight, signal)
-      await letPageReact(Math.min(STEP_LIMIT_MS, scrollUntil - clock.now()))
-      const next = await readLayout(session, signal)
+      await sendWheel(session, layout, layout.viewportHeight, signal, commandLimit(scrollUntil))
+      await letPageReact(scrollUntil)
+      const next = await readLayout(session, signal, commandLimit(scrollUntil))
       const grew = next.contentHeight > layout.contentHeight
       const moved = Math.abs(next.offsetY - layout.offsetY) > TOLERANCE_PX
       layout = next
@@ -183,17 +195,20 @@ export async function scrollThrough(
   }
 
   /** Puts the page back at `target`, within a budget that starts when the scroll's own time is spent. */
-  async function scrollBack(target: number): Promise<boolean> {
-    const restoreUntil = Math.max(scrollUntil, clock.now()) + RESTORE_BUDGET_MS
+  async function scrollBack(target: number, scrollUntil: number): Promise<boolean> {
+    const restoreUntil = Math.min(
+      Math.max(scrollUntil, clock.now()) + RESTORE_BUDGET_MS,
+      restoreDeadline,
+    )
     for (let attempt = 0; attempt < RESTORE_TRIES; attempt += 1) {
-      const layout = await readLayout(session, signal)
+      const layout = await readLayout(session, signal, commandLimit(restoreUntil))
       const distance = target - layout.offsetY
       if (Math.abs(distance) <= TOLERANCE_PX) return true
       if (clock.now() >= restoreUntil) return false
-      await sendWheel(session, layout, distance, signal)
-      await letPageReact(Math.min(STEP_LIMIT_MS, restoreUntil - clock.now()))
+      await sendWheel(session, layout, distance, signal, commandLimit(restoreUntil))
+      await letPageReact(restoreUntil)
     }
-    const last = await readLayout(session, signal)
+    const last = await readLayout(session, signal, commandLimit(restoreUntil))
     return Math.abs(target - last.offsetY) <= TOLERANCE_PX
   }
 
@@ -202,47 +217,58 @@ export async function scrollThrough(
     error instanceof CdpError &&
     (error.kind === 'timeout' || error.kind === 'command' || error.kind === 'protocol')
 
-  const noMove = (stopReason: ScrollStop): ScrollResult => ({ stopReason, steps, restored: false })
-
+  let focusEmulated = false
   try {
-    // A page that is not the browser's focused one may never answer an input event.
-    await session.send(
-      'Emulation.setFocusEmulationEnabled',
-      { enabled: true },
-      { signal, timeoutMs: COMMAND_TIMEOUT_MS },
-    )
-    const began = await readLayout(session, signal)
+    // A page that is not the browser's focused one may never answer an input event. The command is
+    // only a help: a Chrome that refuses it is scrolled without it.
+    try {
+      focusEmulated = true
+      await session.send(
+        'Emulation.setFocusEmulationEnabled',
+        { enabled: true },
+        { signal, timeoutMs: COMMAND_TIMEOUT_MS },
+      )
+    } catch (error) {
+      if (!isSoftFailure(error)) throw error
+    }
+    const began = await readLayout(session, signal, COMMAND_TIMEOUT_MS)
     if (began.contentHeight <= began.viewportHeight) {
       return { stopReason: 'fits', steps: 0, restored: true }
     }
+    const scrollUntil = Math.min(
+      clock.now() + scrollMs,
+      options.deadlineAt ?? Number.POSITIVE_INFINITY,
+    )
     let stopReason: ScrollStop
     try {
-      stopReason = await scrollDown(began)
+      stopReason = await scrollDown(began, scrollUntil)
     } catch (error) {
       // The page is put back on a failure too, but a failure that is not soft is what the caller hears about.
       if (!isSoftFailure(error)) {
-        await scrollBack(began.offsetY).catch(() => {})
+        await scrollBack(began.offsetY, scrollUntil).catch(() => {})
         throw error
       }
       stopReason = 'scroll-limit'
     }
     try {
-      return { stopReason, steps, restored: await scrollBack(began.offsetY) }
+      return { stopReason, steps, restored: await scrollBack(began.offsetY, scrollUntil) }
     } catch (error) {
       if (!isSoftFailure(error)) throw error
-      return noMove(stopReason)
+      return { stopReason, steps, restored: false }
     }
   } catch (error) {
     if (!isSoftFailure(error)) throw error
-    return noMove('scroll-limit')
+    return { stopReason: 'scroll-limit', steps, restored: false }
   } finally {
-    // The copy sees the page's own focus again. The page may be gone, and then there is nothing to undo.
-    await session
-      .send(
-        'Emulation.setFocusEmulationEnabled',
-        { enabled: false },
-        { timeoutMs: COMMAND_TIMEOUT_MS },
-      )
-      .catch(() => {})
+    if (focusEmulated) {
+      // The copy sees the page's own focus again. The page may be gone, and an aborted capture does not wait long for it.
+      await session
+        .send(
+          'Emulation.setFocusEmulationEnabled',
+          { enabled: false },
+          { timeoutMs: signal?.aborted ? ABORTED_UNDO_MS : COMMAND_TIMEOUT_MS },
+        )
+        .catch(() => {})
+    }
   }
 }

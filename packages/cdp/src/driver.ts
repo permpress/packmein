@@ -16,7 +16,7 @@ import { CdpError, type CdpSession } from './client.ts'
 import { type CaptureTab, navigate } from './navigate.ts'
 import { type ScrollResult, scrollThrough } from './scroll.ts'
 import { chromeVerifier } from './verifier.ts'
-import { resolveTimeouts, type Timeouts, waitDeadline } from './wait.ts'
+import { COPY_RESERVE, resolveTimeouts, type Timeouts, waitDeadline } from './wait.ts'
 import { printable, readJson } from './walk-read.ts'
 import {
   type CaptureNames,
@@ -293,12 +293,17 @@ export async function captureTopFrame(
     const navigation = await navigate(tab, url, { ...options, startedAt })
     const { totalMs, scrollMs } = resolveTimeouts(options.timeouts)
     const deadlineAt = startedAt + totalMs
+    if (options.scroll !== undefined && typeof options.scroll !== 'boolean') {
+      throw new PackmeinError('INVALID_INPUT', 'scroll must be true or false')
+    }
     const scrolled =
       options.scroll === false
         ? undefined
         : await scrollThrough(tab, {
             scrollMs,
             deadlineAt: waitDeadline(startedAt, totalMs),
+            // Half of the copy's reserve may go on putting the page back.
+            restoreDeadlineAt: startedAt + totalMs * (1 - COPY_RESERVE / 2),
             signal,
           }).catch((error: unknown) => {
             throw namedFailure(error)

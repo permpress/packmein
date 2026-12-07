@@ -22,6 +22,8 @@ interface FakePageOptions {
   afterWheel?: (page: PageState) => void
   /** Chrome never answers a wheel event. */
   wheelHangs?: boolean
+  /** Chrome answers the focus command with an error. */
+  focusRefused?: boolean
   /** Chrome never answers the wheel events for which this is true. */
   hangOnWheel?: (deltaY: number) => boolean
   /** Chrome's answer to `Page.getLayoutMetrics`, if it should be wrong. */
@@ -56,6 +58,7 @@ function fakePage(options: FakePageOptions) {
           if (method === 'Page.getLayoutMetrics') return metrics() as never
           if (method === 'Emulation.setFocusEmulationEnabled') {
             focus.push((params as { enabled: boolean }).enabled)
+            if (options.focusRefused) throw new CdpError('command', 'not allowed')
             return {} as never
           }
           assert.equal(method, 'Input.dispatchMouseEvent')
@@ -169,7 +172,7 @@ test('scrollMs ends the scroll by the clock, with the page restored', async () =
   // Each step takes the dwell of 100 ms, as the network is quiet at once.
   const result = await run(page, { scrollMs: 500, maxSteps: 40 })
   assert.equal(result.stopReason, 'scroll-limit')
-  assert.equal(result.steps, 4)
+  assert.equal(result.steps, 5)
   assert.equal(result.restored, true)
 })
 
@@ -216,7 +219,7 @@ test('the capture deadline ends the scroll before scrollMs does', async () => {
   })
   const result = await run(page, { deadlineAt: 250 })
   assert.equal(result.stopReason, 'scroll-limit')
-  assert.ok(result.steps <= 2, `${result.steps} steps`)
+  assert.equal(result.steps, 2)
 })
 
 test('a page that began scrolled is put back at its own offset, not at 0', async () => {
@@ -275,6 +278,7 @@ test('an abort ends the scroll with the signal reason', async () => {
   await clock.advance(STEP_DWELL_MS)
   stop.abort(new Error('stopped'))
   await outcome
+  assert.deepEqual(page.focus, [true, false])
 })
 
 test('limits that are not usable are INVALID_INPUT, and nothing is sent', async () => {
@@ -310,4 +314,33 @@ test('a restore that gets no answer is reported as not restored, without a failu
   const result = await run(page)
   assert.deepEqual(result, { stopReason: 'bottom', steps: 2, restored: false })
   assert.deepEqual(page.focus, [true, false])
+})
+
+test('a deadline that has already passed sends no wheel event and gives the focus back', async () => {
+  const page = fakePage({ contentHeight: 2_400 })
+  assert.deepEqual(await run(page, { deadlineAt: 0 }), {
+    stopReason: 'scroll-limit',
+    steps: 0,
+    restored: true,
+  })
+  assert.deepEqual(page.wheels, [])
+  assert.deepEqual(page.focus, [true, false])
+})
+
+test('the restore stops at its deadline instead of using its three tries', async () => {
+  // The page jumps back to the bottom after each wheel, and the network is never quiet.
+  const page = fakePage({
+    contentHeight: 1_600,
+    quiet: 'never',
+    afterWheel: (state) => (state.offsetY = 800),
+  })
+  const result = await run(page, { scrollMs: 100, restoreDeadlineAt: 1_500 })
+  assert.equal(result.restored, false)
+  assert.equal(page.wheels.filter((delta) => delta < 0).length, 1)
+})
+
+test('a Chrome that refuses the focus command is scrolled without it', async () => {
+  const page = fakePage({ contentHeight: 2_400, focusRefused: true })
+  assert.equal((await run(page)).stopReason, 'bottom')
+  assert.ok(page.wheels.length > 0)
 })
