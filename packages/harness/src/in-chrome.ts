@@ -102,9 +102,22 @@ interface Evaluated {
 }
 
 // A silent connection, one that has not named its destination, can still be in its handshake. This
-// waits for it, at most the sinkhole's `settleMs`, before it counts the connection as refused.
-async function refusedConnections(sinkhole: Sinkhole): Promise<Error | undefined> {
-  await sinkhole.settled()
+// waits for it, at most the sinkhole's `settleMs`, before it counts the connection as refused. A page
+// lost during the wait rejects with the loss, not with a refusal that the loss may have caused. A
+// refusal that names its destination was made before the loss, so the loss message carries it.
+export async function refusedConnections(
+  sinkhole: Sinkhole,
+  lost: AbortSignal,
+): Promise<Error | undefined> {
+  try {
+    await unlessAborted(lost, sinkhole.settled())
+  } catch (loss) {
+    const namedRefusals = sinkhole.notPassedOn().filter((entry) => entry.includes(':'))
+    if (namedRefusals.length === 0 || !(loss instanceof Error)) throw loss
+    throw new Error(`${loss.message}; refused before the loss: ${namedRefusals.join(', ')}`, {
+      cause: loss,
+    })
+  }
   const refused = sinkhole.notPassedOn()
   if (refused.length === 0) return undefined
   return new Error(`the page asked for more than the local origins: ${refused.join(', ')}`)
@@ -239,7 +252,7 @@ export async function openChromeSession(options: InChromeOptions = {}): Promise<
     await unlessAborted(lost, devTools.send('Page.enable', {}, sessionId))
     const worldContext = await prepareEarlyScripts(devTools, sessionId, lost, options)
     if (url !== 'about:blank') await navigate(devTools, sessionId, sinkhole, url, lost)
-    const refusedAtOpen = await refusedConnections(sinkhole)
+    const refusedAtOpen = await refusedConnections(sinkhole, lost)
     if (refusedAtOpen) throw refusedAtOpen
     const { frameTree } = await unlessAborted(
       lost,
@@ -267,7 +280,7 @@ export async function openChromeSession(options: InChromeOptions = {}): Promise<
     const evaluating = async (expression: string, contextId?: number) => {
       const value = await evaluateIn(devTools, sessionId, lost, expression, contextId)
       // A verdict is not released after a request that the sinkhole refused.
-      const refused = await refusedConnections(sinkhole)
+      const refused = await refusedConnections(sinkhole, lost)
       if (refused) throw refused
       return value
     }
@@ -292,7 +305,7 @@ export async function openChromeSession(options: InChromeOptions = {}): Promise<
       },
     })
     await unlessAborted(lost, closing.promise)
-    const refusedLater = await refusedConnections(sinkhole)
+    const refusedLater = await refusedConnections(sinkhole, lost)
     if (refusedLater) throw refusedLater
   }).finally(() => sinkhole.close())
   // Nothing else waits on `ended` until the caller closes, and a failure then must not go unhandled.

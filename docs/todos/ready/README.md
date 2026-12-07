@@ -10,7 +10,6 @@ Todos that can be claimed once everything in their `Depends on` is in `done/`. C
 | [B9k](B9k-iframe-presentation-attributes-are-policy.md) | Presentation attributes on an `iframe` are policy drops; a pack-level test that the file is `complete` (D95, D96) |
 | [B10d](B10d-chunked-transfer-from-the-page.md) | The page keeps the output and hands it out one chunk per evaluate (D55) |
 | [B10e](B10e-step-timeout-closes-the-browser.md) | Every Chrome test step runs under a limit, and a step that times out closes its browser (D104, D105) |
-| [B10g](B10g-sinkhole-unreadable-request-and-bad-settlems.md) | The sinkhole lists an unreadable request at once, `refusedConnections` races its wait against a lost page, and `settleMs` is range-checked (D139 to D141) |
 | [B13b](B13b-closed-root-fallback-order-and-this.md) | The closed-root fallback order tested on Node, the hook called with `this` undefined (D168) |
 | [C5d](C5d-frame-capture-follow-ups.md) | A failed target tree is an error, cheaper owner lookup, four Chrome tests that ran on fakes (D167, D172) |
 | [R5](R5-split-hostile-topics-2-and-refresh-slow-tests.md) | Split `hostile-topics-2.test.ts` and re-measure `SLOW_TESTS` |

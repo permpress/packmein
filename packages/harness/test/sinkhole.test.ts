@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { type AddressInfo, connect, createServer, type Socket } from 'node:net'
 import { test } from 'node:test'
+import { refusedConnections } from '../src/in-chrome.ts'
 import { type Sinkhole, type SinkholeOptions, startSinkhole } from '../src/sinkhole.ts'
 
 const CONNECT = 1
@@ -122,6 +123,8 @@ const pause = (ms: number) => new Promise((done) => setTimeout(done, ms))
 async function openSilent(sinkhole: Sinkhole): Promise<Socket> {
   const arrivedBefore = sinkhole.arrivals()
   const socket = connect(sinkhole.port, '127.0.0.1')
+  // Small writes should reach the sinkhole as they are, so that a test of pieces can split.
+  socket.setNoDelay(true)
   // The sinkhole destroys it at the end of a test; a reset is expected then.
   socket.on('error', () => {})
   while (sinkhole.arrivals() === arrivedBefore) await pause(5)
@@ -248,4 +251,187 @@ test('only the connection that stays silent is listed when another names itself'
     },
     { settleMs: 1000 },
   )
+})
+
+const UNREADABLE_LISTING = 'an unreadable request'
+
+test('a connection that is not SOCKS5 is listed at once and does not hold the wait', {
+  timeout: 5000,
+}, async () => {
+  const sinkhole = await startSinkhole([], { settleMs: 10_000 })
+  try {
+    const socket = await openSilent(sinkhole)
+    socket.write('GET / HTTP/1.1\r\n\r\n')
+    assert.ok((await timeSettled(sinkhole)) < 2000)
+    assert.deepEqual(sinkhole.notPassedOn(), [UNREADABLE_LISTING])
+  } finally {
+    await sinkhole.close()
+  }
+})
+
+test('a request for an address in numbers is listed as unreadable without a wait', {
+  timeout: 5000,
+}, async () => {
+  const sinkhole = await startSinkhole([], { settleMs: 10_000 })
+  try {
+    const socket = await openSilent(sinkhole)
+    // A greeting, then a request whose address type 1 is an IPv4 address in four bytes.
+    const greeting = [5, 1, 0]
+    const request = [5, 1, 0, 1, 127, 0, 0, 1, 0, 80]
+    socket.write(Buffer.from([...greeting, ...request]))
+    assert.ok((await timeSettled(sinkhole)) < 2000)
+    assert.deepEqual(sinkhole.notPassedOn(), [UNREADABLE_LISTING])
+  } finally {
+    await sinkhole.close()
+  }
+})
+
+test('a greeting and a request sent in pieces are short reads, not unreadable', {
+  timeout: 8000,
+}, async () => {
+  await withNamedServer(
+    async (sinkhole, port) => {
+      const socket = await openSilent(sinkhole)
+      const bytes = socksBytes(CONNECT, port)
+      socket.write(bytes.subarray(0, 1))
+      await pause(100)
+      socket.write(bytes.subarray(1, GREETING_LENGTH))
+      await pause(100)
+      // Half of the request's header is still a short read.
+      socket.write(bytes.subarray(GREETING_LENGTH, GREETING_LENGTH + 2))
+      await pause(100)
+      assert.deepEqual(sinkhole.notPassedOn(), [SILENT])
+      socket.write(bytes.subarray(GREETING_LENGTH + 2))
+      await timeSettled(sinkhole)
+      assert.deepEqual(sinkhole.notPassedOn(), [])
+    },
+    { settleMs: 10_000 },
+  )
+})
+
+test('an unreadable connection is listed, and the wait ends when the silent one names itself', {
+  timeout: 8000,
+}, async () => {
+  await withNamedServer(
+    async (sinkhole, port) => {
+      const unreadable = await openSilent(sinkhole)
+      unreadable.write('GET / HTTP/1.1\r\n\r\n')
+      const naming = await openSilent(sinkhole)
+      const waiting = timeSettled(sinkhole)
+      await pause(100)
+      naming.write(socksBytes(CONNECT, port))
+      assert.ok((await waiting) < 5000)
+      assert.deepEqual(sinkhole.notPassedOn(), [UNREADABLE_LISTING])
+    },
+    { settleMs: 10_000 },
+  )
+})
+
+test('an unreadable connection that then closes is listed once', { timeout: 5000 }, async () => {
+  const sinkhole = await startSinkhole([], { settleMs: 10_000 })
+  try {
+    const socket = await openSilent(sinkhole)
+    socket.write('GET / HTTP/1.1\r\n\r\n')
+    await timeSettled(sinkhole)
+    socket.end()
+    await pause(100)
+    assert.deepEqual(sinkhole.notPassedOn(), [UNREADABLE_LISTING])
+  } finally {
+    await sinkhole.close()
+  }
+})
+
+test('a page lost during the wait is reported as lost, not as a refusal', {
+  timeout: 5000,
+}, async () => {
+  const sinkhole = await startSinkhole([], { settleMs: 10_000 })
+  try {
+    await openSilent(sinkhole)
+    const pageLost = new AbortController()
+    const refusing = refusedConnections(sinkhole, pageLost.signal)
+    await pause(50)
+    pageLost.abort(new Error('the page crashed'))
+    await assert.rejects(refusing, /the page crashed/)
+  } finally {
+    await sinkhole.close()
+  }
+})
+
+test('a page lost during the wait carries the refusals that named a destination', {
+  timeout: 5000,
+}, async () => {
+  const sinkhole = await startSinkhole([], { settleMs: 10_000 })
+  try {
+    await openSilent(sinkhole)
+    const refusing = await openSilent(sinkhole)
+    refusing.write(socksBytes(CONNECT, 9))
+    const pageLost = new AbortController()
+    const waiting = refusedConnections(sinkhole, pageLost.signal)
+    await pause(50)
+    pageLost.abort(new Error('the page crashed'))
+    await assert.rejects(waiting, /the page crashed; refused before the loss: 127\.0\.0\.1:9$/)
+  } finally {
+    await sinkhole.close()
+  }
+})
+
+test('a page lost after the wait ends does not change the refusals', {
+  timeout: 5000,
+}, async () => {
+  const sinkhole = await startSinkhole([], { settleMs: 10_000 })
+  try {
+    const socket = await openSilent(sinkhole)
+    socket.write(socksBytes(CONNECT, 9))
+    const pageLost = new AbortController()
+    const refused = await refusedConnections(sinkhole, pageLost.signal)
+    pageLost.abort(new Error('the page crashed'))
+    assert.ok(refused)
+    assert.match(refused.message, /127\.0\.0\.1:9/)
+  } finally {
+    await sinkhole.close()
+  }
+})
+
+test('a settleMs of 2147483647 is accepted', { timeout: 5000 }, async () => {
+  const sinkhole = await startSinkhole([], { settleMs: 2_147_483_647 })
+  await sinkhole.close()
+})
+
+test('a settleMs of 0 is accepted and settled returns at once', { timeout: 5000 }, async () => {
+  const sinkhole = await startSinkhole([], { settleMs: 0 })
+  try {
+    await openSilent(sinkhole)
+    assert.ok((await timeSettled(sinkhole)) < 1000)
+  } finally {
+    await sinkhole.close()
+  }
+})
+
+test('a request sent one byte at a time is never read as unreadable', {
+  timeout: 8000,
+}, async () => {
+  await withNamedServer(
+    async (sinkhole, port) => {
+      const socket = await openSilent(sinkhole)
+      for (const byte of socksBytes(CONNECT, port)) {
+        assert.deepEqual(sinkhole.notPassedOn(), [SILENT])
+        socket.write(Buffer.of(byte))
+        await pause(5)
+      }
+      await timeSettled(sinkhole)
+      assert.deepEqual(sinkhole.notPassedOn(), [])
+    },
+    { settleMs: 10_000 },
+  )
+})
+
+test('a settleMs that a timer cannot honour is a RangeError', { timeout: 5000 }, async () => {
+  for (const settleMs of [2_147_483_648, Number.NaN, Number.POSITIVE_INFINITY, -1]) {
+    // A sinkhole that started anyway is closed, so that a regression fails here and not by timeout.
+    const starting = startSinkhole([], { settleMs }).then(async (sinkhole) => {
+      await sinkhole.close()
+      return sinkhole
+    })
+    await assert.rejects(starting, { name: 'RangeError', message: new RegExp(`not ${settleMs}`) })
+  }
 })
