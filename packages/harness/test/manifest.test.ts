@@ -59,6 +59,15 @@ test('a valid manifest loads with its fixture name', () =>
     assert.deepEqual(await loadManifest('sample', root), { name: 'sample', ...manifest() })
   }))
 
+test('an options object is kept, and anything else in its place fails', async () => {
+  const options = { limits: { resourceBytes: 100 } }
+  await withFixture(JSON.stringify({ ...manifest(), options }), async (root) => {
+    assert.deepEqual((await loadManifest('sample', root)).options, options)
+  })
+  for (const bad of [null, [], 'limits', 3])
+    await rejects(JSON.stringify({ ...manifest(), options: bad }), /options must be an object/)
+})
+
 test('a missing field fails, naming the fixture', async () => {
   const { entry, routes } = manifest()
   await rejects(JSON.stringify({ routes }), /the manifest is missing the field "entry"/)

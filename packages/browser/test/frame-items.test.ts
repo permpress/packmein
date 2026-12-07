@@ -36,6 +36,7 @@ function walkOf(requests: FrameRequest[], firstFreeFrame: number): WalkResult {
     shadowRoots: 'tracked',
     frameRequests: requests,
     firstFreeFrame,
+    resourceRequests: [],
   } as WalkResult
 }
 

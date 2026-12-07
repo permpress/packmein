@@ -13,6 +13,7 @@ import {
   PackmeinError,
   RECORD_LIMITS,
   type ReportFlag,
+  type ResourceHandle,
   type ShadowOp,
   type ShadowRootsSource,
   type TextOp,
@@ -21,6 +22,13 @@ import type { ClosedRoots } from './closed-roots.ts'
 import type { SavedGetters } from './getters.ts'
 import type { ClosedShadowRootOf } from './hooks.ts'
 import type { Installed } from './install.ts'
+import {
+  claimImage,
+  createResourceRequests,
+  isImageType,
+  type PageResourceRequest,
+  type ResourceRequests,
+} from './resource-requests.ts'
 
 export interface WalkOptions {
   limits?: Pick<NonNullable<CaptureOptions['limits']>, 'nodes' | 'frameDepth'>
@@ -46,6 +54,8 @@ export interface WalkResult {
   frameRequests: FrameRequest[]
   /** The first frame id that no record of this walk uses: a hook's own nested frames start here. */
   firstFreeFrame: FrameId
+  /** The resources that `{ resource }` attributes name, for the host's `fetchResource` hook to supply. */
+  resourceRequests: PageResourceRequest[]
 }
 
 /** An `iframe` whose document the page cannot read, and the id that its element's `childFrame` names. */
@@ -171,12 +181,27 @@ function linkValue(saved: SavedGetters, element: Element, name: string, raw: str
   return saved.call(name === 'a' ? saved.anchorHref : saved.areaHref, element)
 }
 
+/** Whether an `input` is of type image, the only kind whose `src` loads a picture. */
+function hasImageType(saved: SavedGetters, map: NamedNodeMap, length: number): boolean {
+  const { call } = saved
+  for (let at = 0; at < length; at++) {
+    const attr = call(saved.attributesItem, map, [at])
+    if (attr === null || call(saved.attrNamespaceURI, attr) !== null) continue
+    if (call(saved.attrName, attr) === 'type') return isImageType(call(saved.attrValue, attr))
+  }
+  return false
+}
+
+/** Names the resource that the element's `src` stands for. */
+type ClaimImage = (element: Element, isInput: boolean) => ResourceHandle
+
 function readAttributes(
   saved: SavedGetters,
   element: Element,
   id: number,
   namespace: ElementOp['namespace'],
   name: string,
+  claimImage: ClaimImage,
 ): Attribute[] {
   const { call } = saved
   const map = call(saved.attributes, element)
@@ -188,6 +213,8 @@ function readAttributes(
   }
   const isLink = namespace === 'html' && (name === 'a' || name === 'area')
   const isInput = namespace === 'html' && name === 'input'
+  const isImage = namespace === 'html' && name === 'img'
+  const hasImageSrc = isImage || (isInput && hasImageType(saved, map, length))
   const attributes: Attribute[] = []
   for (let at = 0; at < length; at++) {
     const attr = call(saved.attributesItem, map, [at])
@@ -197,6 +224,14 @@ function readAttributes(
     const isPlain = attributeNamespace === null
     // Typed and default text of a field is a secret until form text is read reads it by its rules.
     if (isInput && isPlain && attributeName === 'value') continue
+    // The address is not copied: the handle stands for it, and the host fetches it.
+    if (hasImageSrc && isPlain && attributeName === 'src') {
+      saved.append(attributes, {
+        name: attributeName,
+        value: { resource: claimImage(element, isInput) },
+      })
+      continue
+    }
     let value = call(saved.attrValue, attr)
     if (value.length > RECORD_LIMITS.attributeLength) {
       refuse(
@@ -216,14 +251,20 @@ function readAttributes(
   return attributes
 }
 
-function readElement(saved: SavedGetters, element: Element, id: number, parent: number): ElementOp {
+function readElement(
+  saved: SavedGetters,
+  element: Element,
+  id: number,
+  parent: number,
+  claimImage: ClaimImage,
+): ElementOp {
   const { call } = saved
   const namespace = namespaceOf(call(saved.namespaceURI, element))
   if (namespace === undefined) {
     refuse(`element ${id} is in a namespace other than HTML, SVG and MathML`)
   }
   const name = call(saved.localName, element)
-  const attributes = readAttributes(saved, element, id, namespace, name)
+  const attributes = readAttributes(saved, element, id, namespace, name, claimImage)
   return { op: 'element', id, parent, namespace, name, attributes }
 }
 
@@ -298,6 +339,7 @@ interface Reading {
   /** The tree of each frame that was read, by frame id. */
   readonly trees: Record<number, Tree | undefined>
   readonly requests: FrameRequest[]
+  readonly resources: ResourceRequests
   /** Whether any frame's document was read through the parent, which has no tracker in it. */
   readsFrames: boolean
 }
@@ -307,6 +349,7 @@ export interface CaptureRead {
   /** In frame id order, so that a parent comes before its children. */
   trees: Tree[]
   requests: FrameRequest[]
+  resourceRequests: PageResourceRequest[]
   /** The first frame id that nothing in this read uses. */
   firstFreeFrame: FrameId
   /** Whether a frame's document was read through its parent: its closed roots were not tracked. */
@@ -466,6 +509,8 @@ function readDocument(
 
   const ops: (ElementOp | TextOp | ShadowOp)[] = []
   const unreadable = createNameCounts(saved)
+  const claimFor: ClaimImage = (element, isInput) =>
+    claimImage(saved, reading.resources, frame, element, isInput)
   // `open[openDepth]` is the node whose children are being read (an element or a shadow root) and
   // `openIds[openDepth]` is its id; `resumes[openDepth]` is set for a shadow root. Depth -1 means that no
   // node is open yet.
@@ -500,7 +545,7 @@ function readDocument(
     if (type === TEXT_NODE) {
       append(ops, readText(saved, node, claimId(), parent))
     } else if (type === ELEMENT_NODE) {
-      const element = readElement(saved, node as Element, claimId(), parent)
+      const element = readElement(saved, node as Element, claimId(), parent, claimFor)
       if (openDepth < 0 && (element.namespace !== 'html' || element.name !== 'html')) {
         refuse('the root element is not html')
       }
@@ -589,6 +634,7 @@ export function readCapture(
     firstFreeFrame: 1,
     trees: saved.plain() as Record<number, Tree | undefined>,
     requests: [],
+    resources: createResourceRequests(saved),
     readsFrames: false,
   }
   readDocument(reading, document, 0, 0)
@@ -600,6 +646,7 @@ export function readCapture(
   return {
     trees,
     requests: reading.requests,
+    resourceRequests: reading.resources.list,
     firstFreeFrame: reading.firstFreeFrame,
     readsFrames: reading.readsFrames,
   }
@@ -692,6 +739,7 @@ export function walkInstalled(
     shadowRoots: tracksEveryRoot ? 'tracked' : 'open-only',
     frameRequests: read.requests,
     firstFreeFrame: read.firstFreeFrame,
+    resourceRequests: read.resourceRequests,
   }
 }
 

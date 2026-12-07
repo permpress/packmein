@@ -1,3 +1,4 @@
+import type { AttributeValue } from '@packmein/core'
 import type { ClosedRoots } from './closed-roots.ts'
 import type { SavedGetters } from './getters.ts'
 import { readGetters } from './getters.ts'
@@ -9,6 +10,12 @@ import { type CaptureRead, readCapture, type Tree, type WalkLimits } from './wal
  */
 export type FrameVerdict = 'same' | 'differs' | 'unavailable'
 
+/** Two values are the same text, or handles of the same resource. */
+function sameValue(a: AttributeValue, b: AttributeValue): boolean {
+  if (typeof a === 'string' || typeof b === 'string') return a === b
+  return a.resource === b.resource
+}
+
 function sameAttributes(a: Tree['ops'][number], b: Tree['ops'][number]): boolean {
   if (a.op !== 'element' || b.op !== 'element') return false
   if (a.attributes.length !== b.attributes.length) return false
@@ -17,7 +24,7 @@ function sameAttributes(a: Tree['ops'][number], b: Tree['ops'][number]): boolean
     const right = b.attributes[at]
     if (left === undefined || right === undefined) return false
     if (left.name !== right.name || left.namespace !== right.namespace) return false
-    if (left.value !== right.value) return false
+    if (!sameValue(left.value, right.value)) return false
   }
   return true
 }
@@ -55,6 +62,18 @@ function sameTree(a: Tree, b: Tree): boolean {
   return true
 }
 
+/** Whether two reads listed the same resources, each with the same state. */
+function sameResourceRequests(a: CaptureRead, b: CaptureRead): boolean {
+  if (a.resourceRequests.length !== b.resourceRequests.length) return false
+  for (let at = 0; at < a.resourceRequests.length; at++) {
+    const left = a.resourceRequests[at]
+    const right = b.resourceRequests[at]
+    if (left?.handle !== right?.handle || left?.loaded !== right?.loaded) return false
+    if (left?.frame !== right?.frame) return false
+  }
+  return true
+}
+
 /** Whether two reads found the same frames, each tree compared op by op, and asked for the same hosts' frames. */
 function sameCapture(a: CaptureRead, b: CaptureRead): boolean {
   if (a.trees.length !== b.trees.length || a.requests.length !== b.requests.length) return false
@@ -66,7 +85,7 @@ function sameCapture(a: CaptureRead, b: CaptureRead): boolean {
     const right = b.requests[at]
     if (left?.frame !== right?.frame || left?.url !== right?.url) return false
   }
-  return true
+  return sameResourceRequests(a, b)
 }
 
 /**

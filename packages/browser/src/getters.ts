@@ -18,7 +18,26 @@ interface FrameTools {
   readonly contentWindow: SavedFunction<unknown> | undefined
 }
 
-export interface SavedGetters extends FrameTools {
+/**
+ * What the page fetcher reads an answer with. Each is missing when the page took it away, and a
+ * capture then cannot fetch. Unlike the walk's own getters they are not required: Node has them
+ * and no `Node`.
+ */
+interface FetchTools {
+  /** `scope.fetch`; call it with `global` as `this`. */
+  readonly fetch: SavedFunction<Promise<unknown>> | undefined
+  readonly responseOk: SavedFunction<boolean> | undefined
+  readonly responseHeaders: SavedFunction<unknown> | undefined
+  readonly responseBody: SavedFunction<unknown> | undefined
+  readonly headersGet: SavedFunction<string | null> | undefined
+  readonly getReader: SavedFunction<unknown> | undefined
+  readonly readerRead: SavedFunction<Promise<unknown>> | undefined
+  readonly readerCancel: SavedFunction<Promise<unknown>> | undefined
+}
+
+export interface SavedGetters extends FrameTools, FetchTools {
+  /** The global object that these functions were saved from. */
+  readonly global: object
   /** `Reflect.apply(fn, self, args)`, with the saved `Reflect.apply`. Without `args`, none are passed. */
   readonly call: <Result>(
     fn: SavedFunction<Result>,
@@ -61,6 +80,15 @@ export interface SavedGetters extends FrameTools {
   readonly iframeSrc: SavedFunction<string>
   /** The `srcdoc` of an `iframe`: empty when the attribute is missing or empty. */
   readonly iframeSrcdoc: SavedFunction<string>
+  /** The address that an `img` shows: its `src` after the browser chose among the candidates. Empty until one loads. */
+  readonly imageCurrentSrc: SavedFunction<string>
+  /** True once the image has loaded or failed; read with `imageNaturalWidth` to tell which. */
+  readonly imageComplete: SavedFunction<boolean>
+  readonly imageNaturalWidth: SavedFunction<number>
+  /** The resolved `src` of an `img`. */
+  readonly imageSrc: SavedFunction<string>
+  /** The resolved `src` of an `input`. */
+  readonly inputSrc: SavedFunction<string>
 }
 
 export interface ReadGetters {
@@ -100,6 +128,25 @@ const WALK_SOURCES: readonly Source[] = [
   ['contentDocument', 'HTMLIFrameElement', 'contentDocument', 'getter'],
   ['iframeSrc', 'HTMLIFrameElement', 'src', 'getter'],
   ['iframeSrcdoc', 'HTMLIFrameElement', 'srcdoc', 'getter'],
+  ['imageCurrentSrc', 'HTMLImageElement', 'currentSrc', 'getter'],
+  ['imageComplete', 'HTMLImageElement', 'complete', 'getter'],
+  ['imageNaturalWidth', 'HTMLImageElement', 'naturalWidth', 'getter'],
+  ['imageSrc', 'HTMLImageElement', 'src', 'getter'],
+  ['inputSrc', 'HTMLInputElement', 'src', 'getter'],
+]
+
+/** The owner of a function that sits on the global object itself, not on a prototype. */
+const GLOBAL_OWNER = '(global)'
+
+const FETCH_SOURCES: readonly Source[] = [
+  ['fetch', GLOBAL_OWNER, 'fetch', 'method'],
+  ['responseOk', 'Response', 'ok', 'getter'],
+  ['responseHeaders', 'Response', 'headers', 'getter'],
+  ['responseBody', 'Response', 'body', 'getter'],
+  ['headersGet', 'Headers', 'get', 'method'],
+  ['getReader', 'ReadableStream', 'getReader', 'method'],
+  ['readerRead', 'ReadableStreamDefaultReader', 'read', 'method'],
+  ['readerCancel', 'ReadableStreamDefaultReader', 'cancel', 'method'],
 ]
 
 const FRAME_SOURCES: readonly Source[] = [
@@ -183,6 +230,7 @@ export function readGetters(scope: typeof globalThis): ReadGetters {
   }
 
   const saved = plain() as Record<string, unknown>
+  saved.global = scope
   saved.call = call
   saved.plain = plain
   saved.append = append
@@ -191,6 +239,13 @@ export function readGetters(scope: typeof globalThis): ReadGetters {
   const missing: string[] = []
   const suspect = (reason: string, name: string) => append(suspects, `${reason}:${name}`)
 
+  /** The object that owns the function: a prototype, or the global object for `GLOBAL_OWNER`. */
+  const holderOf = (source: Source): object | undefined => {
+    if (source[1] === GLOBAL_OWNER) return scope
+    const owner = (scope as unknown as Record<string, { prototype: object } | undefined>)[source[1]]
+    return owner?.prototype
+  }
+
   const readSources = (
     sources: readonly Source[],
     onProblem: (source: Source, why: string) => void,
@@ -198,13 +253,11 @@ export function readGetters(scope: typeof globalThis): ReadGetters {
   ) => {
     for (let at = 0; at < sources.length; at++) {
       const source = sources[at] as Source
-      const owner = (scope as unknown as Record<string, { prototype: object } | undefined>)[
-        source[1]
-      ]
+      const holder = holderOf(source)
       const { fn, expectedName } =
-        owner === undefined
+        holder === undefined
           ? { fn: undefined, expectedName: '' }
-          : take(owner.prototype, source[2], source[3])
+          : take(holder, source[2], source[3])
       const why =
         typeof fn !== 'function'
           ? 'missing'
@@ -234,6 +287,16 @@ export function readGetters(scope: typeof globalThis): ReadGetters {
       if (why !== 'missing') suspect(why, source[2])
     },
     false,
+  )
+
+  // A page may lack these (a script-less embed) or wrap `fetch` (a harmless library does). A wrapper
+  // is kept and flagged, as for the walk's getters: the bytes it returns are judged by the packer.
+  readSources(
+    FETCH_SOURCES,
+    (source, why) => {
+      if (why !== 'missing') suspect(why, source[2])
+    },
+    true,
   )
 
   const helpers = [
