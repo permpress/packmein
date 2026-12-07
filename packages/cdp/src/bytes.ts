@@ -260,7 +260,8 @@ export class ByteFetcher {
 
   async #store(record: RequestRecord, bytes: Uint8Array): Promise<ByteOutcome> {
     this.#lastKey += 1
-    const key = String(this.#lastKey)
+    // The packer names its keys by address; a prefix no address has keeps a shared spool's keys apart.
+    const key = `\u0000bytes:${this.#lastKey}`
     let index = 0
     try {
       for (const piece of splitIntoPieces(bytes)) {

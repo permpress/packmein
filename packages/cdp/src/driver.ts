@@ -356,7 +356,9 @@ export async function captureTopFrame(
   })
   let fetcher: ByteFetcher | undefined
   const releaseAll = async () => {
-    await Promise.allSettled([prepared.release(), fetcher?.stop()])
+    const results = await Promise.allSettled([prepared.release(), fetcher?.stop()])
+    const failed = results.find((result) => result.status === 'rejected')
+    if (failed !== undefined) throw failed.reason
   }
   try {
     // Made before the page loads, so that no request ends unwatched.
@@ -407,7 +409,8 @@ export async function captureTopFrame(
       release: releaseAll,
     }
   } catch (error) {
-    await releaseAll()
+    // The failure that ended the capture is the one to report, not one of its cleanup.
+    await releaseAll().catch(() => {})
     throwIfAborted(signal, error)
     throw error
   }

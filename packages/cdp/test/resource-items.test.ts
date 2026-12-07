@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { CaptureItem, FetchResource } from '@packmein/core'
+import { type CaptureItem, type FetchResource, PackmeinError } from '@packmein/core'
 import { itemsOfResources } from '../src/resource-items.ts'
 import type { FrameResourceRequest } from '../src/walk-answer.ts'
 
@@ -129,4 +129,29 @@ test('two frames that name one handle give one resource', async () => {
     serving,
   )
   assert.equal(items.filter((item) => item.kind === 'resource').length, 1)
+})
+
+test('an address that one frame shows loaded and another not is fetched', async () => {
+  const items = await collected(
+    [
+      request('http://a.test/1.png', { loaded: false }),
+      request('http://a.test/1.png', { frame: 2 }),
+    ],
+    serving,
+  )
+  assert.deepEqual(
+    items.map((item) => (item.kind === 'resource' ? item.status : item.kind)),
+    ['loaded', 'chunk'],
+  )
+})
+
+test('items read after the fetcher stopped fail the capture, not the image', async () => {
+  const stopped: FetchResource = () => ({
+    [Symbol.asyncIterator]: () => ({
+      next: async () => {
+        throw new PackmeinError('ABORTED', 'the byte fetcher was stopped')
+      },
+    }),
+  })
+  await assert.rejects(collected([request('http://a.test/1.png')], stopped), { code: 'ABORTED' })
 })

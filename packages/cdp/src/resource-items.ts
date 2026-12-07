@@ -48,6 +48,8 @@ async function* itemsOfRequest(
     if (signal?.aborted === true) {
       throw new PackmeinError('ABORTED', 'the capture was aborted', { cause })
     }
+    // A stopped fetcher means the items were read after `release`: that is a misuse, not a failed image.
+    if (cause instanceof PackmeinError && cause.code === 'ABORTED') throw cause
     if (hasHeader) throw cause
     yield failedHeader(request)
     return
@@ -58,18 +60,22 @@ async function* itemsOfRequest(
 /**
  * The resource records and chunks for every request that the walks found, one request after the
  * other, as the page route gives them after its records. Frames are walked apart, so two requests
- * may carry one handle: the first is kept, because one handle is one resource in the packer.
+ * may carry one handle: the first is kept (loaded if any of them with its address is), because one handle is one resource in the packer.
  */
 export async function* itemsOfResources(
   requests: readonly FrameResourceRequest[],
   fetchResource: FetchResource,
   signal: AbortSignalLike | undefined,
 ): AsyncGenerator<CaptureItem> {
-  const handles = new Set<string>()
+  const firstOfHandle = new Map<string, FrameResourceRequest>()
   for (const request of requests) {
+    const first = firstOfHandle.get(request.handle)
+    if (first === undefined) firstOfHandle.set(request.handle, request)
+    // The same address shown loaded in any frame is loaded.
+    else if (first.url === request.url && request.loaded) firstOfHandle.set(request.handle, request)
+  }
+  for (const request of firstOfHandle.values()) {
     if (signal?.aborted === true) throw new PackmeinError('ABORTED', 'the capture was aborted')
-    if (handles.has(request.handle)) continue
-    handles.add(request.handle)
     if (request.loaded) yield* itemsOfRequest(request, fetchResource, signal)
     else yield failedHeader(request)
   }

@@ -132,9 +132,9 @@ test(
       ),
     )
     assert.equal(report.status, 'complete')
-    // The fetcher numbers its keys; the packer names its keys by address.
+    // The fetcher's keys start with a NUL character, which no address does.
     assert.deepEqual(
-      [...keys].filter((key) => /^\d+$/.test(key)),
+      [...keys].filter((key) => key.startsWith('\u0000')),
       [],
     )
   },
