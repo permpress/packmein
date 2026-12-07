@@ -253,7 +253,7 @@ test('only the connection that stays silent is listed when another names itself'
   )
 })
 
-const UNREADABLE = 'an unreadable request'
+const UNREADABLE_LISTING = 'an unreadable request'
 
 test('a connection that is not SOCKS5 is listed at once and does not hold the wait', {
   timeout: 5000,
@@ -263,7 +263,7 @@ test('a connection that is not SOCKS5 is listed at once and does not hold the wa
     const socket = await openSilent(sinkhole)
     socket.write('GET / HTTP/1.1\r\n\r\n')
     assert.ok((await timeSettled(sinkhole)) < 2000)
-    assert.deepEqual(sinkhole.notPassedOn(), [UNREADABLE])
+    assert.deepEqual(sinkhole.notPassedOn(), [UNREADABLE_LISTING])
   } finally {
     await sinkhole.close()
   }
@@ -275,16 +275,18 @@ test('a request for an address in numbers is listed as unreadable without a wait
   const sinkhole = await startSinkhole([], { settleMs: 10_000 })
   try {
     const socket = await openSilent(sinkhole)
-    // Address type 1 is an IPv4 address in four bytes.
-    socket.write(Buffer.from([5, 1, 0, 5, 1, 0, 1, 127, 0, 0, 1, 0, 80]))
+    // A greeting, then a request whose address type 1 is an IPv4 address in four bytes.
+    const greeting = [5, 1, 0]
+    const request = [5, 1, 0, 1, 127, 0, 0, 1, 0, 80]
+    socket.write(Buffer.from([...greeting, ...request]))
     assert.ok((await timeSettled(sinkhole)) < 2000)
-    assert.deepEqual(sinkhole.notPassedOn(), [UNREADABLE])
+    assert.deepEqual(sinkhole.notPassedOn(), [UNREADABLE_LISTING])
   } finally {
     await sinkhole.close()
   }
 })
 
-test('a greeting sent in two pieces is a short read, not an unreadable request', {
+test('a greeting and a request sent in pieces are short reads, not unreadable', {
   timeout: 8000,
 }, async () => {
   await withNamedServer(
@@ -319,7 +321,7 @@ test('an unreadable connection is listed, and the wait ends when the silent one 
       await pause(100)
       naming.write(socksBytes(CONNECT, port))
       assert.ok((await waiting) < 5000)
-      assert.deepEqual(sinkhole.notPassedOn(), [UNREADABLE])
+      assert.deepEqual(sinkhole.notPassedOn(), [UNREADABLE_LISTING])
     },
     { settleMs: 10_000 },
   )
@@ -333,7 +335,7 @@ test('an unreadable connection that then closes is listed once', { timeout: 5000
     await timeSettled(sinkhole)
     socket.end()
     await pause(100)
-    assert.deepEqual(sinkhole.notPassedOn(), [UNREADABLE])
+    assert.deepEqual(sinkhole.notPassedOn(), [UNREADABLE_LISTING])
   } finally {
     await sinkhole.close()
   }
@@ -365,7 +367,8 @@ test('a page lost after the wait ends does not change the refusals', {
     const pageLost = new AbortController()
     const refused = await refusedConnections(sinkhole, pageLost.signal)
     pageLost.abort(new Error('the page crashed'))
-    assert.match(String(refused?.message), /127\.0\.0\.1:9/)
+    assert.ok(refused)
+    assert.match(refused.message, /127\.0\.0\.1:9/)
   } finally {
     await sinkhole.close()
   }
