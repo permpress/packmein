@@ -219,7 +219,7 @@ Our reading of D22 to D25, which the owner may correct: D22 to D25 answer four q
 
 - **D22 (extended by D38):** the hook saves the getters before page scripts run and exposes one frozen object. On the Chrome route the walk also runs in an isolated world with the saved getters. For late injection the owner accepted the limit, and the report says so with the loss `getters-replaced`, a report field `getters` (`early`, `isolated`, `late-unflagged` or `late-flagged`) and a `frame-unavailable` flag. The pristine frame is not a source of truth. B10 carries the changes. Whether a `late-unflagged` capture may be `complete` was left open here; D41 decided `partial`, and D50 keeps it `complete` when the frame check finds nothing, with the informational loss `getters-unverified`.
 - **D23:** B8's types ship with no changeset, and the B9 pull requests and B10 add none. The owner names the point at which core's new surface ships; no todo adds the changeset on its own.
-- **D24:** from B9 to B10, every `style` element and attribute is dropped and reported as the loss `style-dropped`. The styles todos of row 11 onward in section 9.2 (B11a to B11e) replace the drop with CSS rewriting.
+- **D24:** from B9 to B10, every `style` element and attribute is dropped and reported as the loss `style-dropped`. The styles todos of row 11 onward in section 9.2 (B11a to B11e) replace the drop with CSS rewriting. Replaced by [B11b](../todos/ongoing/B11b-serializer-writes-stylesheets.md) for `style` elements and stylesheet records: a record is now written as a `style` element, and only a `style` element with no record, a `style` attribute (until B11e) and what the rewriter removes still report `style-dropped`.
 - **D25:** the defaults are 100,000 nodes, 1 MiB per text node or stylesheet (E4's Workers numbers) and frame depth 8, on every route. The Chrome step overrides them per route once measured. The defaults for `resourceBytes` and `totalBytes` are not decided (decided later: see D29).
 
 Our reading of D26 to D31, which the owner may correct: D26 to D29 answer four questions asked on 2026-12-05, and D30 and D31 four more asked on 2026-12-06, after B9c, B9d, B9e and B9g.
@@ -312,7 +312,8 @@ Not decided, and still open as of this record: the exit codes for `UNSUPPORTED_O
 | Attribute in another namespace, with a name outside lowercase letters, digits, `_`, `.` and `-`, or repeated | `attribute-dropped` | `partial` |
 | `iframe` attribute that is not allowed, not an address and not a permission, such as `frameborder` | `attribute-dropped` | `partial` |
 | Address attributes (`src`, `srcset`, `action`, `data`, and so on) and an `href` that is not kept; not the `src` of a captured `iframe` (D160) | `reference-dropped` | `partial` |
-| `style` element, `style` attribute, stylesheet record (D24) | `style-dropped` | `complete` |
+| `style` element with no stylesheet record, `style` attribute (until B11e), a sheet that no written element or scope took, a `media` that cannot be kept, and what the rewriter removes from a sheet: `@import`, `@namespace`, `@charset`, a legacy loader, a handle that stands where its context does not fit (D24, D63, D80) | `style-dropped` | `complete` |
+| A `url()` of a stylesheet that the rewriter neutralized because no route supplied it | `reference-dropped` | `partial` |
 | A closed shadow root that the walker's hook or the host's hook could not read, so the root is not recorded (B13). Open roots and closed roots that a hook read are recorded, and add no loss (D59) | `shadow-root-dropped` | `partial` |
 | A getter that the page replaced before a late read, or a late read that differs from a fresh frame's (D22) | `getters-replaced` | `partial` |
 | Every late walk, flagged or not: its getters were saved after the page's scripts ran and could not be shown clean (D50) | `getters-unverified` | `complete` |
@@ -677,7 +678,7 @@ On 2026-12-07 the owner settled twelve more choices (D136 to D147), after the re
 
 The owner settled eighteen choices earlier the same day (D35 to D52). The todos they change carry a dated note: B10 and B10b (D41, D50), B11a and B11f (D42 to D44), B11d (D37), B12e (D46), B16 (D38, D40), B9h (D45, D85), C1a (D39 and D49), C2a and C2b (D36, D49), C8b to C8d and H1 (D35, D36, D47, D48, D51, D52).
 
-The styles todos of row 11 onward, B11a to B11e, replace the drop of D24, turn the `style` rows of [B9e](../todos/done/B9e-hostile-cases.md) from "absent" into "neutralized", and revisit retagging in [B9g](../todos/done/B9g-nesting-repair.md).
+The styles todos of row 11 onward, B11a to B11e, replace the drop of D24, turn the `style` rows of [B9e](../todos/done/B9e-hostile-cases.md) from "absent" into "neutralized", and revisit retagging in [B9g](../todos/done/B9g-nesting-repair.md). B11b does the first two for `style` elements: a repair in a frame that has a `style` element adds "style rules may no longer match" to the `nesting-repaired` detail.
 
 Two harness todos for real pages are on hold until the Chrome and command line step has a route that captures a real page. Its todos exist (section 9.4). H1 waits for C11b and C8c, and H2 for H1: [H1](../todos/ready/H1-real-page-runner.md), the live runner of section 7.3, and [H2](../todos/ready/H2-scheduled-real-page-runs.md), the nightly and weekly runs of section 8. They are not rows above, because they depend on a route that does not exist.
 

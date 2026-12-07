@@ -3,6 +3,7 @@ import { boundsViolation, RECORD_LIMITS } from './limits.ts'
 import type {
   CaptureItem,
   CssContext,
+  CssSegment,
   ElementState,
   FrameRecord,
   NodesRecord,
@@ -67,10 +68,19 @@ function copyNodes(raw: Record<string, unknown>): NodesRecord {
   return { kind: 'nodes', frame, ops: copies }
 }
 
-/**
- * Only the kind of a stylesheet is used later, because styles are dropped. Its text is judged
- * here and then let go, so that many large sheets cannot add up in memory.
- */
+/** One segment of a stylesheet: text, or a handle with its context. Only its shape is judged here. */
+function copySegment(segment: unknown, index: number): CssSegment {
+  if (typeof segment === 'string') return segment
+  if (!isRecordObject(segment))
+    return refuse(`segment ${index} of a stylesheet has a shape no record has`)
+  const { resource, context } = segment
+  if (typeof resource !== 'string' || !CSS_CONTEXTS.includes(context as CssContext)) {
+    return refuse(`segment ${index} of a stylesheet has a shape no record has`)
+  }
+  return { resource: shortText(resource, 'a segment handle'), context: context as CssContext }
+}
+
+/** The packer keeps the segments until the serializer writes them, so their text is bounded here. */
 function copyStylesheet(raw: Record<string, unknown>): StylesheetRecord {
   const { segments, media, owner } = raw
   if (!Array.isArray(segments)) return refuse('segments is not a list')
@@ -82,27 +92,22 @@ function copyStylesheet(raw: Record<string, unknown>): StylesheetRecord {
   }
   if (owner !== undefined) copy.owner = idOf(owner, 'owner')
   if (media !== undefined) copy.media = textOf(media, 'media')
+  // Read once: a Proxy may report a new length on every read.
   const length = segments.length
   if (length > RECORD_LIMITS.nodes) {
     refuse(`a stylesheet holds ${length} segments, over ${RECORD_LIMITS.nodes}`)
   }
   let textLength = 0
   for (let index = 0; index < length; index += 1) {
-    const segment: unknown = segments[index]
+    const segment = copySegment(segments[index], index)
     if (typeof segment === 'string') {
       textLength += segment.length
       if (textLength > RECORD_LIMITS.textLength) {
         refuse(`a stylesheet holds more than ${RECORD_LIMITS.textLength} code units`)
       }
-    } else if (
-      !isRecordObject(segment) ||
-      typeof segment.resource !== 'string' ||
-      !CSS_CONTEXTS.includes(segment.context as CssContext)
-    ) {
-      refuse(`segment ${index} of a stylesheet has a shape no record has`)
     }
+    copy.segments.push(segment)
   }
-  // `copyItem` checks `media` next; the segments were judged above, and the copy holds none.
   return copy
 }
 
@@ -202,7 +207,7 @@ function copyByKind(raw: Record<string, unknown>): CaptureItem {
 /**
  * A plain copy of one item from a stream, with every property read once. An item may come from a
  * page, so a getter, a Proxy or a wrong type is a refusal with `INVALID_INPUT`, and only the copy
- * is judged and used afterwards. The copy of a stylesheet holds no text.
+ * is judged and used afterwards.
  */
 export function copyItem(raw: unknown): CaptureItem {
   let copy: CaptureItem

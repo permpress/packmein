@@ -483,12 +483,11 @@ test('script, noscript, noembed, noframes, object, embed, applet, param and temp
   assert.equal(bodyHtml(result), '')
 })
 
-test('style elements, style attributes, stylesheet records and state records give one loss each', () => {
+test('style elements with no sheet, style attributes and state records give one loss each', () => {
   const result = serializePage(
     [h('style', {}, 'p{}'), h('p', { style: 'color:red' }, 'x'), h('div', { style: 'x' })],
     {
       ignored: [
-        { kind: 'stylesheet', frame: 0, scope: 0, segments: ['p{}'] },
         { kind: 'state', frame: 0, node: 4, state: { type: 'checked', checked: true } },
         { kind: 'state', frame: 0, node: 5, state: { type: 'open', open: true } },
       ],
@@ -498,7 +497,7 @@ test('style elements, style attributes, stylesheet records and state records giv
   assert.deepEqual(result.losses, [
     {
       code: 'style-dropped',
-      detail: 'stylesheet record (1), style element (1), style attribute (2)',
+      detail: 'style element (1), style attribute (2)',
     },
     { code: 'state-dropped', detail: 'state record (2)' },
   ])
