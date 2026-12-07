@@ -34,7 +34,7 @@ const BANNED_FUNCTIONS: ReadonlySet<string> = new Set([
   'expression',
 ])
 
-/** Old loaders and scripting hooks; a property of these names is refused wherever the name stands. */
+/** Old loaders and scripting hooks. Any identifier spelled this way is refused, as a property, a value or a selector. */
 const BANNED_NAMES: ReadonlySet<string> = new Set(['behavior', '-ms-behavior', '-moz-binding'])
 
 const VENDOR_PREFIX = /^-[a-z]+-/
@@ -211,6 +211,10 @@ function newScope(): Scope {
   return { depth: 0, isFontFacePending: false, fontFaceDepth: undefined }
 }
 
+/**
+ * Follows `{`, `}` and `;` so that `@font-face { src: url(#x) }` is known to stand in a font face.
+ * A stray `}` is tolerated: the depth stops at zero, and the browser ignores it too.
+ */
 function trackBlocks(char: string, scope: Scope): void {
   if (char === '{') {
     scope.depth += 1
@@ -234,6 +238,7 @@ function readUrl(text: string, at: number, scope: Scope): number {
   const quote = text[start]
   const isQuoted = quote === '"' || quote === "'"
   const address = isQuoted ? readString(text, start) : readBareAddress(text, start)
+  // `readBareAddress` has consumed the closing parenthesis; for a quoted address it is read here.
   let end = address.end
   if (isQuoted) {
     end = skipWhitespace(text, end)
@@ -245,7 +250,8 @@ function readUrl(text: string, at: number, scope: Scope): number {
       refuse('a fragment url( in @font-face, which loads bytes')
     return end
   }
-  if (quote !== '"') refuse('a url( that is not a fragment or a double-quoted data: address')
+  const isDoubleQuoted = quote === '"'
+  if (!isDoubleQuoted) refuse('a url( that is not a fragment or a double-quoted data: address')
   const mediaType = DATA_ADDRESS.exec(address.value)?.[1]
   if (mediaType === undefined || !ALLOWED_DATA_TYPES.has(mediaType)) {
     refuse('a url( whose address is not a base64 data: address of an allowed type')
@@ -253,11 +259,11 @@ function readUrl(text: string, at: number, scope: Scope): number {
   return end
 }
 
-/** Judges a function whose name ends just before `at`, and returns where to go on. */
-function readFunction(text: string, name: string, at: number, scope: Scope): number {
-  const lower = lowerAscii(name)
+/** Refuses a function that may not appear. Returns where to go on: after the call for `url(`, else just inside the parenthesis at `at`. */
+function checkFunction(text: string, name: string, at: number, scope: Scope): number {
   // A parser may split a name at a non-ASCII character that this reader keeps in it.
   if (/[\u0080-\uffff]/.test(name)) refuse('a function name with a non-ASCII character')
+  const lower = lowerAscii(name)
   if (lower === 'url') return readUrl(text, at, scope)
   if (BANNED_FUNCTIONS.has(lower.replace(VENDOR_PREFIX, ''))) refuse(`${lower}( is not allowed`)
   return at
@@ -272,8 +278,13 @@ function isUnicodeRangeStart(text: string, name: Read<string>): boolean {
   )
 }
 
+/** Six digits, a dash and six more. */
+const MAX_UNICODE_RANGE_LENGTH = 6 + 1 + 6
+
 function skipUnicodeRange(text: string, at: number): number {
-  const range = /^[0-9a-fA-F?]{1,6}(-[0-9a-fA-F]{1,6})?/.exec(text.slice(at, at + 14))
+  const range = /^[0-9a-fA-F?]{1,6}(-[0-9a-fA-F]{1,6})?/.exec(
+    text.slice(at, at + MAX_UNICODE_RANGE_LENGTH),
+  )
   return at + (range?.[0].length ?? 0)
 }
 
@@ -297,8 +308,8 @@ function skipNumber(text: string, at: number): number {
   return startsName(text, position) ? readName(text, position).end : position
 }
 
-/** Looks at the token that starts at `at` and returns where the next one starts. */
-function readToken(text: string, at: number, scope: Scope): number {
+/** Judges the token that starts at `at`, keeps `scope` up to date, and returns where the next token starts. */
+function consumeToken(text: string, at: number, scope: Scope): number {
   const char = text[at] as string
   if (char === '/' && text[at + 1] === '*') {
     const end = text.indexOf('*/', at + 2)
@@ -318,20 +329,19 @@ function readToken(text: string, at: number, scope: Scope): number {
   if (startsName(text, at)) {
     const name = readName(text, at)
     if (BANNED_NAMES.has(lowerAscii(name.value))) refuse(`${lowerAscii(name.value)} is not allowed`)
-    if (text[name.end] === '(') return readFunction(text, name.value, name.end + 1, scope)
+    if (text[name.end] === '(') return checkFunction(text, name.value, name.end + 1, scope)
     return isUnicodeRangeStart(text, name) ? skipUnicodeRange(text, name.end + 1) : name.end
   }
+  // Any other character is punctuation, and it may open or close a block.
   trackBlocks(char, scope)
   return at + 1
 }
 
 /**
  * Says why style text may not be released, or returns `undefined` when it passes. The text is
- * read by token with escapes decoded, so `u\72l(` is read as `url(`. The allowlist: no `<`;
- * no `@import`, `@namespace` or `@charset`; every `url(` holds a fragment or a double-quoted
- * base64 `data:` address of an allowed type; no fragment `url()` in `@font-face`; no non-ASCII character in a function name; no NUL; no `image-set()`, `src()`, `cross-fade()`, `image()`,
- * `expression()`, `behavior` or `-moz-binding`; text longer than one text node may be, or text
- * that cannot be read to its end, is refused.
+ * read by token with escapes decoded, so `u\72l(` is read as `url(`. What is refused is listed in
+ * the constants above and in `readUrl`; text that cannot be read to its end, contains `<` or NUL,
+ * or is longer than a text node may be is refused too.
  */
 export function cssViolation(text: string): string | undefined {
   if (text.length > RECORD_LIMITS.textLength)
@@ -342,7 +352,7 @@ export function cssViolation(text: string): string | undefined {
   try {
     const scope = newScope()
     let at = 0
-    while (at < text.length) at = readToken(text, at, scope)
+    while (at < text.length) at = consumeToken(text, at, scope)
     return undefined
   } catch (thrown) {
     if (thrown instanceof Refusal) return thrown.reason

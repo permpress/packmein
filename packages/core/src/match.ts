@@ -133,25 +133,27 @@ function attributeProblem(element: TreeElement, name: string, value: string): st
   return undefined
 }
 
+const cssMessage = (place: string, reason: string) => `css-violation in ${place}: ${reason}`
+
 /** Says why `text` may not stand in `place`, or returns `undefined`. */
 function cssProblem(place: string, text: string): string | undefined {
   const reason = cssViolation(text)
-  return reason === undefined ? undefined : `css-violation in ${place}: ${reason}`
+  return reason === undefined ? undefined : cssMessage(place, reason)
 }
 
 /** A `style` element may hold text only, and only text that passes the CSS check. */
 function styleElementProblem(element: TreeElement): string | undefined {
   const texts: string[] = []
   for (const child of element.children) {
-    if (typeof child !== 'string') return 'css-violation in style element: a node that is not text'
+    if (typeof child !== 'string') return cssMessage('style element', 'a node that is not text')
     texts.push(child)
   }
   return cssProblem('style element', texts.join(''))
 }
 
 /** Inside these, Chrome's parser may keep what an older parser reads as a `style` or another raw-text element. */
-const SELECT_ELEMENTS: ReadonlySet<string> = new Set(['select', 'optgroup', 'option'])
-const TEXT_PARSED_ELEMENTS: ReadonlySet<string> = new Set([
+const SELECT_LIKE_ELEMENTS: ReadonlySet<string> = new Set(['select', 'optgroup', 'option'])
+const RAW_TEXT_ELEMENTS: ReadonlySet<string> = new Set([
   'style',
   'xmp',
   'noembed',
@@ -162,12 +164,12 @@ const TEXT_PARSED_ELEMENTS: ReadonlySet<string> = new Set([
   'plaintext',
 ])
 
-function holdsTextParsedElement(element: TreeElement): boolean {
+function selectHoldsRawTextElement(element: TreeElement): boolean {
   return (
-    SELECT_ELEMENTS.has(element.name) &&
+    SELECT_LIKE_ELEMENTS.has(element.name) &&
     element.children.some(
       (child) =>
-        typeof child === 'object' && !isComment(child) && TEXT_PARSED_ELEMENTS.has(child.name),
+        typeof child === 'object' && !isComment(child) && RAW_TEXT_ELEMENTS.has(child.name),
     )
   )
 }
@@ -178,7 +180,7 @@ function elementProblem(element: TreeElement): string | undefined {
   const name = element.name.toLowerCase()
   if (BANNED_ELEMENTS.has(name)) return `<${name}> is not allowed`
   if (name === 'style') return styleElementProblem(element)
-  if (holdsTextParsedElement(element)) return `a raw-text element inside <${name}>`
+  if (selectHoldsRawTextElement(element)) return `a raw-text element inside <${name}>`
   if (name === 'meta') {
     const httpEquiv = attributeOf(element, 'http-equiv')
     const scaffoldContent = httpEquiv === undefined ? undefined : ALLOWED_HTTP_EQUIV.get(httpEquiv)
