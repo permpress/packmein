@@ -187,7 +187,13 @@ test('the hook needs no convention for the handle: its items are given the addre
   }
   const items = await collect(walkedWith(request('http://a.test/x.png')), hook)
   assert.deepEqual(
-    items.map((item) => item.handle),
+    items.map((item) =>
+      item.kind === 'frame'
+        ? ''
+        : item.kind === 'resource' || item.kind === 'chunk'
+          ? item.handle
+          : '',
+    ),
     ['http://a.test/x.png', 'http://a.test/x.png'],
   )
 })
