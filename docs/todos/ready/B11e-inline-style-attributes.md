@@ -55,7 +55,7 @@ Stop dropping the `style` attribute. An element's inline declarations pass throu
 | Input | Expected |
 |---|---|
 | `style="color:red"` as a string | Written as is; no loss |
-| `style="background:url(x.png)"` as a string | `url("data:image/png;base64,")`; `reference-dropped` |
+| `style="background:url(x.png)"` as a string | `url("data:image/png;base64,iVBORw0KGgo=")`; `reference-dropped` |
 | `{ css: ['background:', {resource:'h', context:'image'}] }` with a PNG | `style="background:url(&quot;data:image/png;base64,TOKEN&quot;)"`; one token |
 | A `{ css }` value on `class` or on a foreign element | `INVALID_INPUT` for the first; the second is dropped with the foreign element |
 | `style="x&quot;onload=1"` and a value with `"` and `<` | Escaped; the tree match passes; no handler |

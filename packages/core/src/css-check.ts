@@ -34,7 +34,7 @@ const BANNED_FUNCTIONS: ReadonlySet<string> = new Set([
   'expression',
 ])
 
-/** Old loaders and scripting hooks. Any identifier spelled this way is refused, as a property, a value or a selector. */
+/** Old loaders and scripting hooks, refused as a property: a name that a colon follows. */
 const BANNED_NAMES: ReadonlySet<string> = new Set(['behavior', '-ms-behavior', '-moz-binding'])
 
 const VENDOR_PREFIX = /^-[a-z]+-/
@@ -133,14 +133,19 @@ function readName(text: string, at: number): Read<string> {
 }
 
 /** The decoded string that opens at `at`. A string that a line break or the end of the text cuts is refused. */
-function readString(text: string, at: number): Read<string> {
+interface ReadString extends Read<string> {
+  /** A line break cut the string: a parser ends it there and goes on, but a `url(` that holds one is refused. */
+  isCut: boolean
+}
+
+function readString(text: string, at: number): ReadString {
   const quote = text[at]
   let value = ''
   let position = at + 1
   while (position < text.length) {
     const char = text[position]
-    if (char === quote) return { value, end: position + 1 }
-    if (isNewline(char)) refuse('a string that a line break cuts')
+    if (char === quote) return { value, end: position + 1, isCut: false }
+    if (isNewline(char)) return { value, end: position, isCut: true }
     if (char === '\\') {
       if (position + 1 >= text.length) break
       if (isNewline(text[position + 1])) {
@@ -156,6 +161,17 @@ function readString(text: string, at: number): Read<string> {
     }
   }
   return refuse('a string that the text ends inside')
+}
+
+/** Whether a colon comes next, after any spaces and comments. */
+function isFollowedByColon(text: string, at: number): boolean {
+  let position = skipWhitespace(text, at)
+  while (text.startsWith('/*', position)) {
+    const end = text.indexOf('*/', position + 2)
+    if (end === -1) return false
+    position = skipWhitespace(text, end + 2)
+  }
+  return text[position] === ':'
 }
 
 function skipWhitespace(text: string, at: number): number {
@@ -198,31 +214,46 @@ function strippedAddress(address: string): string {
   return address.slice(start, end)
 }
 
+type BlockOpener = '{' | '(' | '['
+
+interface OpenBlock {
+  opener: BlockOpener
+  isFontFace: boolean
+}
+
 /** Where the reader stands: a font face loads bytes, so a fragment there is no reference to an element. */
 interface Scope {
-  depth: number
+  /** The blocks that are open, innermost last. */
+  open: OpenBlock[]
   /** Set by `@font-face`, until its block opens or a `;` ends the rule. */
   isFontFacePending: boolean
-  /** The depth of the open `@font-face` block, if there is one. */
-  fontFaceDepth: number | undefined
 }
 
 function newScope(): Scope {
-  return { depth: 0, isFontFacePending: false, fontFaceDepth: undefined }
+  return { open: [], isFontFacePending: false }
+}
+
+const CLOSERS: Readonly<Record<string, BlockOpener>> = { '}': '{', ')': '(', ']': '[' }
+
+function isInFontFace(scope: Scope): boolean {
+  return scope.open.some((block) => block.isFontFace)
+}
+
+function openBlock(opener: BlockOpener, scope: Scope): void {
+  scope.open.push({ opener, isFontFace: opener === '{' && scope.isFontFacePending })
+  scope.isFontFacePending = false
 }
 
 /**
- * Follows `{`, `}` and `;` so that `@font-face { src: url(#x) }` is known to stand in a font face.
- * A stray `}` is tolerated: the depth stops at zero, and the browser ignores it too.
+ * Follows the blocks, so that `@font-face { src: url(#x) }` is known to stand in a font face. As in
+ * the CSS syntax rules, a closer ends only the innermost block, and only when it is that block's own
+ * kind: the `}` in `@font-face{a:(});src:url(#x)}` belongs to the parenthesis block.
  */
 function trackBlocks(char: string, scope: Scope): void {
-  if (char === '{') {
-    scope.depth += 1
-    if (scope.isFontFacePending) scope.fontFaceDepth = scope.depth
-    scope.isFontFacePending = false
-  } else if (char === '}') {
-    if (scope.depth === scope.fontFaceDepth) scope.fontFaceDepth = undefined
-    scope.depth = Math.max(0, scope.depth - 1)
+  if (char === '{' || char === '(' || char === '[') {
+    openBlock(char, scope)
+  } else if (char in CLOSERS) {
+    if (scope.open[scope.open.length - 1]?.opener === CLOSERS[char]) scope.open.pop()
   } else if (char === ';') {
     scope.isFontFacePending = false
   }
@@ -238,6 +269,7 @@ function readUrl(text: string, at: number, scope: Scope): number {
   const quote = text[start]
   const isQuoted = quote === '"' || quote === "'"
   const address = isQuoted ? readString(text, start) : readBareAddress(text, start)
+  if ('isCut' in address && address.isCut) refuse('a url( with a string that a line break cuts')
   // `readBareAddress` has consumed the closing parenthesis; for a quoted address it is read here.
   let end = address.end
   if (isQuoted) {
@@ -246,8 +278,7 @@ function readUrl(text: string, at: number, scope: Scope): number {
     end += 1
   }
   if (strippedAddress(address.value).startsWith('#')) {
-    if (scope.fontFaceDepth !== undefined)
-      refuse('a fragment url( in @font-face, which loads bytes')
+    if (isInFontFace(scope)) refuse('a fragment url( in @font-face, which loads bytes')
     return end
   }
   const isDoubleQuoted = quote === '"'
@@ -266,10 +297,11 @@ function checkFunction(text: string, name: string, at: number, scope: Scope): nu
   const lower = lowerAscii(name)
   if (lower === 'url') return readUrl(text, at, scope)
   if (BANNED_FUNCTIONS.has(lower.replace(VENDOR_PREFIX, ''))) refuse(`${lower}( is not allowed`)
+  openBlock('(', scope)
   return at
 }
 
-/** `u+` and the hex digits after it: an older parser ends this token after six digits, even when a name follows. */
+/** `u+` and a hex digit or `?`: an older parser ends a range token after six digits, even when a name follows. */
 function isUnicodeRangeStart(text: string, name: Read<string>): boolean {
   return (
     lowerAscii(name.value) === 'u' &&
@@ -286,6 +318,19 @@ function skipUnicodeRange(text: string, at: number): number {
     text.slice(at, at + MAX_UNICODE_RANGE_LENGTH),
   )
   return at + (range?.[0].length ?? 0)
+}
+
+/**
+ * A parser that reads `u+abcdef` as a range token continues right after it, so a function that
+ * starts there is judged as well, on a copy of the scope. The main reading goes on after the `u`.
+ */
+function checkAfterUnicodeRange(text: string, at: number, scope: Scope): void {
+  const afterRange = skipUnicodeRange(text, at)
+  if (!startsName(text, afterRange)) return
+  const name = readName(text, afterRange)
+  if (text[name.end] !== '(') return
+  const copy: Scope = { ...scope, open: [...scope.open] }
+  checkFunction(text, name.value, name.end + 1, copy)
 }
 
 function skipNumber(text: string, at: number): number {
@@ -324,13 +369,17 @@ function consumeToken(text: string, at: number, scope: Scope): number {
     scope.isFontFacePending = lowerAscii(name.value) === 'font-face'
     return name.end
   }
-  if (char === '#' && isNameChar(text[at + 1])) return readName(text, at + 1).end
+  if (char === '#' && (isNameChar(text[at + 1]) || isEscapeAt(text, at + 1)))
+    return readName(text, at + 1).end
   if (startsNumber(text, at)) return skipNumber(text, at)
   if (startsName(text, at)) {
     const name = readName(text, at)
-    if (BANNED_NAMES.has(lowerAscii(name.value))) refuse(`${lowerAscii(name.value)} is not allowed`)
+    if (BANNED_NAMES.has(lowerAscii(name.value)) && isFollowedByColon(text, name.end)) {
+      refuse(`${lowerAscii(name.value)} is not allowed`)
+    }
     if (text[name.end] === '(') return checkFunction(text, name.value, name.end + 1, scope)
-    return isUnicodeRangeStart(text, name) ? skipUnicodeRange(text, name.end + 1) : name.end
+    if (isUnicodeRangeStart(text, name)) checkAfterUnicodeRange(text, name.end + 1, scope)
+    return name.end
   }
   // Any other character is punctuation, and it may open or close a block.
   trackBlocks(char, scope)

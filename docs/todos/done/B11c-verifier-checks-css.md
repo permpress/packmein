@@ -114,6 +114,7 @@ Plan sections 5.2 and 5.7: add a dated note after the sentence that says any `st
 - The 14 E8 cases were a spike script that is not in the repository. I rebuilt 14 cases from the description in `skeleton-verification.md` (three quote forms in `@font-face` and `background`, `image-set`, a token in a comment, a token moved into the address, an `@import` string, a relative url, a `text/css` import, and the neutral value). They are my reading of that page.
 - The todo's hostile-case rows in `hostile-cases-style.ts` are unchanged. They run through `pack`, which still drops all CSS, so they cannot exercise this check until B11b. The Chrome file above covers the check instead.
 - A `url()` passes as a fragment in any spelling (`url(#a)`, `url("#a")`, `url('#a')`, spaces inside), as B11f needs. A fragment inside `@font-face` is refused, because a font loads bytes (B11f neutralizes it too).
+- The todo says no string is an address. An address inside an ordinary string is accepted, because every function that takes a string address is banned.
 - Beyond the todo's list the check refuses `image()`, a literal NUL, a function name with a non-ASCII character, and any fragment `url()` in a font face. A parser may split a name at a non-ASCII character, or end a `u+` range after six digits, so those names are refused or read both ways.
 - `style` elements directly inside `select`, `optgroup` or `option` are refused, as are `xmp`, `noembed`, `noframes`, `iframe`, `textarea`, `title` and `plaintext` there. Chrome's newer select parser keeps those as text where Firefox and WebKit read a real `style`.
 - The detail text is `css-violation ...` and the failure `reason` stays `violation`; no new failure name was added to the public `VerifyFailure` type.
@@ -121,7 +122,7 @@ Plan sections 5.2 and 5.7: add a dated note after the sentence that says any `st
 ### Reviews
 
 - First Opus review (security of the allowlist): five findings, all fixed with tests (fragment `url()` in `@font-face`; raw-text elements in `select`; NUL before `#`; non-ASCII function names; a `u+` token before `url(`).
-- Second, independent Opus review: see the pull request.
+- Second, independent Opus review: a bypass of the font-face rule through a `(`, `[` or function block that holds a `}` (the scope now follows a stack of blocks, as the syntax rules do), a false reject of rewriter output with a string cut by a line break (now read as a parser does; only a `url(` that holds one is refused), a `behavior` class name or value refused (now only as a property), two unicode-range and `#\` tokenizer differences, and an empty payload in B11e's table (changed to the neutral value). Each fixed with a test. New: `css-check-rewriter.test.ts` runs 600 seeded sheets through `rewriteCss` and expects the check to accept the output, and the mutations now reach inside the font face and media blocks.
 - Readability review by a fresh reader: ten findings, fixed in their own commit (names, comments, one message builder).
 
 ### Still open

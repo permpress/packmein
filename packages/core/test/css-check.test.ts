@@ -30,6 +30,10 @@ const ACCEPTED: [string, string][] = [
   ['a name that ends in url', 'a{--curl:1;background:red}'],
   ['a fragment url after an @font-face block', '@font-face{font-family:f}a{fill:url(#a)}'],
   ['a unicode-range descriptor', '@font-face{unicode-range:u+0025-00ff,u+4??}'],
+  ['a string that a line break cuts', 'a{content:"abc\n}b{color:blue}'],
+  ['behavior as a class name', '.behavior{color:red}'],
+  ['behavior as a value', 'a{animation-name:behavior}'],
+  ['an escaped hash that looks like a function', '#\\URL(x){}'],
   ['a hash that looks like a function', '#url(x){}'],
   ['a unit that looks like a function', 'a{width:1url(x)}'],
   ['numbers with exponents', 'a{width:1e3px;margin:-.5em +2e-1px}'],
@@ -99,6 +103,16 @@ const REFUSED: [string, string][] = [
   ['a function name with a non-ASCII letter', 'a{background:\u00b7url(http://h.invalid/x)}'],
   ['a url after a unicode-range token', 'a{x:u+abcdefurl(//h.invalid/)}'],
   ['a NUL before a fragment', 'a{background:url("\0#a")}'],
+  [
+    'a fragment url after a parenthesis block that holds a brace',
+    '@font-face{a:(});src:url("#x")}',
+  ],
+  ['a fragment url after a square block that holds a brace', '@font-face{a:[}];src:url(#x)}'],
+  ['a fragment url after a function block that holds a brace', '@font-face{a:f(});src:url(#x)}'],
+  ['a url( where an older parser ends a range token', 'a{x:U+1URL(x)}'],
+  ['a banned function after a unicode-range', 'a{b:u+cross-fade("x.png")}'],
+  ['behavior with a comment before the colon', 'a{behavior/**/:red}'],
+  ['a url( that holds a string cut by a line break', 'a{background:url("x\n)}'],
   ['a literal <', 'a::after{content:"</style>"}'],
   ['a literal < in a comment', '/* < */a{color:red}'],
   ['a comment that is not closed', 'a{color:red}/* x'],
@@ -131,11 +145,12 @@ test('a lone surrogate and a NUL do not throw', () => {
 // Seeded mutations of an accepted sheet: a refused construct put between two rules is always
 // found, and spaces or comments put there change nothing.
 
+// SLOT marks the places inside blocks where a mutation may go as well.
 const SHEET_RULES = [
   'a{color:red}',
-  `@font-face{font-family:f;src:url("data:font/woff2;base64,AAAA") format("woff2")}`,
+  `@font-face{font-family:f;SLOTsrc:url("data:font/woff2;base64,AAAA") format("woff2")}`,
   `b{background:url("${PNG}") no-repeat}`,
-  '@media (min-width:600px){c{margin:0 auto}}',
+  '@media (min-width:600px){c{margin:0 auto}SLOT}',
   'd::after{content:"x;{}"}',
 ]
 
@@ -158,6 +173,9 @@ const HOSTILE_RULES = [
   'e{background:url("data:text/html;base64,AAAA")}',
 ]
 
+/** Hostile inside a font face only; elsewhere a fragment url is kept. */
+const HOSTILE_IN_FONT_FACE = ['src:url(#a);', 'a:(});src:url("#a");', 'a:[}];src:url(#a);']
+
 const HARMLESS_FILLER = [' ', '\n', '/* note */', '/**/', ';']
 
 /** A small seeded generator (mulberry32), so a failing seed can be replayed. */
@@ -177,14 +195,29 @@ const pick = <T>(items: readonly T[], next: () => number): T =>
 test('200 seeded mutations of an accepted sheet', () => {
   for (let seed = 1; seed <= 200; seed += 1) {
     const next = random(seed)
-    const rules = [...SHEET_RULES]
-    const slot = Math.floor(next() * (rules.length + 1))
-    const hostile = pick(HOSTILE_RULES, next)
     const filler = pick(HARMLESS_FILLER, next)
-    rules.splice(slot, 0, filler, hostile)
-    assert.equal(typeof cssViolation(rules.join('')), 'string', `seed ${seed}: ${hostile}`)
+    const hostile = pick(HOSTILE_RULES, next)
+    const slot = Math.floor(next() * (SHEET_RULES.length + 1))
+    const between = [...SHEET_RULES]
+    between.splice(slot, 0, filler, hostile)
     const harmless = [...SHEET_RULES]
     harmless.splice(slot, 0, filler)
-    assert.equal(cssViolation(harmless.join('')), undefined, `seed ${seed}: ${filler}`)
+    assert.equal(typeof cssViolation(withSlots(between, filler, '')), 'string', `seed ${seed}`)
+    assert.equal(cssViolation(withSlots(harmless, filler, filler)), undefined, `seed ${seed}`)
+    // The same hostile rule inside the media block is found as well.
+    assert.equal(typeof cssViolation(withSlots(SHEET_RULES, '', hostile)), 'string', `seed ${seed}`)
   }
 })
+
+test('hostile text inside the font face block is found', () => {
+  for (const hostile of [...HOSTILE_IN_FONT_FACE, 'src:url(x.png);']) {
+    const sheet = withSlots(SHEET_RULES, hostile, '')
+    assert.equal(typeof cssViolation(sheet), 'string', hostile)
+  }
+})
+
+/** Fills the first SLOT (the font face) and the second one (the media block). */
+function withSlots(rules: readonly string[], inFontFace: string, inMedia: string): string {
+  let seen = 0
+  return rules.join('').replace(/SLOT/g, () => (seen++ === 0 ? inFontFace : inMedia))
+}
