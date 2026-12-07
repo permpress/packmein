@@ -440,7 +440,7 @@ test(
           const children = await limited(
             'reading the frames',
             readChildFrames(top, {
-              env: { names: prepared.names, tree: tab.tree, late: prepared.lateTargets },
+              env: { names: prepared.names, tree: tab.tree, lateTargets: prepared.lateTargets },
               frameReadMs: 4_000,
             }),
           )

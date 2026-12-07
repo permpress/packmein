@@ -13,7 +13,13 @@ import {
   type Verifier,
 } from '@packmein/core'
 import { CdpError, type CdpSession } from './client.ts'
-import { type BrowserFrame, readChildFrames, type WalkedFrame, walkFrame } from './frames.ts'
+import {
+  type BrowserFrame,
+  type FrameEnv,
+  readChildFrames,
+  type WalkedFrame,
+  walkFrame,
+} from './frames.ts'
 import { type CaptureTab, navigate } from './navigate.ts'
 import { type ScrollResult, scrollThrough } from './scroll.ts'
 import type { Target, TargetTree } from './targets.ts'
@@ -220,6 +226,12 @@ export interface WalkOptions extends Pick<TopFrameOptions, 'limits' | 'signal'> 
   tree?: TargetTree | undefined
 }
 
+const frameEnvOf = (prepared: PreparedTopFrame, tree: TargetTree | undefined): FrameEnv => ({
+  names: prepared.names,
+  tree,
+  lateTargets: prepared.lateTargets,
+})
+
 /**
  * Walks the document that is on show, in the world that the early script ran in, and reads the
  * result back in slices. The walk's own expression checks the hook first: with no frozen hook in
@@ -260,7 +272,7 @@ export async function walkTopFrame(
       level: 0,
       setUpLate: false,
     }
-    const env = { names: prepared.names, tree: options.tree, late: prepared.lateTargets }
+    const env = frameEnvOf(prepared, options.tree)
     return await walkFrame(top, env, {
       optionsJson,
       loaderId: expected.loaderId,
@@ -350,7 +362,7 @@ export async function captureTopFrame(
       tree: tab.tree,
     })
     const children = await readChildFrames(top, {
-      env: { names: prepared.names, tree: tab.tree, late: prepared.lateTargets },
+      env: frameEnvOf(prepared, tab.tree),
       limits: options.limits,
       deadlineAt,
       frameReadMs: options.frameReadMs,

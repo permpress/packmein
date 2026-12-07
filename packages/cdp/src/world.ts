@@ -3,7 +3,7 @@ import { PackmeinError } from '@packmein/core'
 import { CdpError, type CdpSession } from './client.ts'
 import { evaluateInContext } from './walk-read.ts'
 
-/** The three names that a capture keeps from the page, each new for every capture. */
+/** The names that a capture keeps from the page, each new for every capture. */
 export interface CaptureNames {
   /** The isolated world that the walk runs in. */
   world: string

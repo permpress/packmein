@@ -73,8 +73,9 @@ export function checkedWalk(value: unknown): FrameWalk {
     firstFreeFrame >= 1 &&
     Array.isArray(ownerPlaces) &&
     ownerPlaces.every(isPlaceOrNull)
-  if (!isShaped)
+  if (!isShaped) {
     throw new CdpError('protocol', 'the walk answered with something that is not a walk')
+  }
   if (getters !== 'isolated') {
     throw new CdpError(
       'hook-missing',

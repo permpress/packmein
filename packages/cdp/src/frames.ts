@@ -31,7 +31,7 @@ const RELEASE_TIMEOUT_MS = 2_000
 
 /** One frame of the browser as the capture reaches it: through which session, and how deep it is. */
 export interface BrowserFrame {
-  /** Chrome's id for it. Left out for the main frame of a session, which the world lookup finds. */
+  /** Chrome's id for it. Left out for the capture's top frame, which the world lookup finds. */
   frameId: string | undefined
   /** The session of the process that runs the frame: its own for a frame in a process of its own, else its parent's. */
   session: CdpSession
@@ -48,8 +48,8 @@ export interface FrameEnv {
   names: CaptureNames
   /** Where the frames in other processes are found; without it a frame is read with no children. */
   tree: TargetTree | undefined
-  /** The ids of the targets that attached unpaused. */
-  late: ReadonlySet<string>
+  /** The ids of the frame targets that Chrome had already let run when they were set up. */
+  lateTargets: ReadonlySet<string>
 }
 
 /** A frame of the browser whose `iframe` element the walk placed. */
@@ -81,7 +81,11 @@ export interface WalkRequest {
 }
 
 /** The frames that a walk of `frame` can be asked to place: those of its process below it, and the targets that hang from them. */
-function childrenOf(frame: BrowserFrame, world: IsolatedWorld, env: FrameEnv): BrowserFrame[] {
+function placeableFramesBelow(
+  frame: BrowserFrame,
+  world: IsolatedWorld,
+  env: FrameEnv,
+): BrowserFrame[] {
   const depthBelow = new Map([[world.frameId, 0]])
   const local: BrowserFrame[] = []
   // The page's own process has no signal of its own on the top frame, but the tree watches it.
@@ -92,10 +96,10 @@ function childrenOf(frame: BrowserFrame, world: IsolatedWorld, env: FrameEnv): B
   }
   const targets: BrowserFrame[] = []
   for (const target of env.tree?.targets() ?? []) {
-    const above =
+    const parentDepth =
       target.parentFrameId === undefined ? undefined : depthBelow.get(target.parentFrameId)
-    if (target.kind !== 'frame' || above === undefined) continue
-    targets.push(frameOfTarget(target, frame.level + above + 1, env))
+    if (target.kind !== 'frame' || parentDepth === undefined) continue
+    targets.push(frameOfTarget(target, frame.level + parentDepth + 1, env))
   }
   return [...local, ...targets]
 }
@@ -104,9 +108,10 @@ function frameOfTarget(target: Target, level: number, env: FrameEnv): BrowserFra
   return {
     frameId: target.targetId,
     session: target.session,
+    // Chrome gives a frame in a process of its own the same id as its target.
     gone: target.gone,
     level,
-    setUpLate: env.late.has(target.targetId),
+    setUpLate: env.lateTargets.has(target.targetId),
   }
 }
 
@@ -214,10 +219,10 @@ export async function walkFrame(
   const readyState = request.askReadyState
     ? await evaluateInContext<string>(session, contextId, 'document.readyState', { signal })
     : undefined
-  const candidates = env.tree === undefined ? [] : childrenOf(frame, world, env)
-  let placedFrames: BrowserFrame[] = []
+  const candidates = env.tree === undefined ? [] : placeableFramesBelow(frame, world, env)
+  let ownedFrames: BrowserFrame[] = []
   try {
-    placedFrames = await keepOwners(session, contextId, candidates, names.owners, signal)
+    ownedFrames = await keepOwners(session, contextId, candidates, names.owners, signal)
     const walk = checkedWalk(
       await readJson(
         session,
@@ -225,14 +230,14 @@ export async function walkFrame(
         walkSource(
           names.hook,
           request.optionsJson,
-          placedFrames.length > 0 ? names.owners : undefined,
+          ownedFrames.length > 0 ? names.owners : undefined,
         ),
         { holder: names.holder, signal, timeoutMs },
       ),
     )
     const placed: PlacedFrame[] = []
     walk.ownerPlaces.forEach((place, at) => {
-      const found = placedFrames[at]
+      const found = ownedFrames[at]
       if (place !== null && found !== undefined) placed.push({ place, frame: found })
     })
     return { walk, placed, readyState, hookInstalledNow: request.installNow === true }
@@ -367,9 +372,10 @@ class ChildReader {
     } catch (error) {
       if (signal?.aborted) throw error
       if (this.#deadline?.aborted) return this.#loseToDeadline(id)
-      const code = error instanceof PackmeinError && error.code === 'INVALID_INPUT'
+      // The walk refuses a frame past the capture's node or depth limit with INVALID_INPUT.
+      const isOverLimit = error instanceof PackmeinError && error.code === 'INVALID_INPUT'
       this.#lose(
-        code ? 'frame-over-limit' : 'frame-unreadable',
+        isOverLimit ? 'frame-over-limit' : 'frame-unreadable',
         id,
         reasonOf(error, frame, timer, this.#frameReadMs),
       )
@@ -404,7 +410,7 @@ class ChildReader {
     this.#lose('frame-unreadable', frame, "the capture's time limit ended before it was read")
   }
 
-  /** The walk's limits for a frame that is `level` frames down: the nodes and the depth that the capture has left. */
+  /** The walk's limits for `frame`: the nodes that the capture has left, and the depth left below `frame.level`. */
   #optionsJsonFor(frame: BrowserFrame): string {
     const { limits } = this.#options
     const nodes = (limits?.nodes ?? RECORD_LIMITS.nodes) - this.#nodesUsed
@@ -437,6 +443,7 @@ class ChildReader {
       )
       return
     }
+    // Local frame 0 is this frame, which already has `id`; its nested frames 1 up take the next unused ids.
     const base = this.#nextFrame
     const toGlobal = (local: FrameId) => (local === 0 ? id : base + local - 1)
     this.#nextFrame += walk.firstFreeFrame - 1
@@ -444,7 +451,9 @@ class ChildReader {
     for (const record of walk.records) this.records.push(renumbered(record, toGlobal))
     for (const loss of walk.losses)
       this.#addLoss({ ...loss, detail: globalDetail(loss.detail, toGlobal) })
-    for (const flag of walk.flags) if (!this.flags.includes(flag)) this.flags.push(flag)
+    for (const flag of walk.flags) {
+      if (!this.flags.includes(flag)) this.flags.push(flag)
+    }
     if (walk.shadowRoots !== 'tracked') this.shadowRoots = walk.shadowRoots
     if (frame.setUpLate) {
       this.#lose(

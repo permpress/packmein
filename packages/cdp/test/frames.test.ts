@@ -120,7 +120,7 @@ function fakeSession(id: string, frame: FakeFrame) {
 const environment = (): FrameEnv => ({
   names: newCaptureNames(),
   tree: { targets: () => [] as Target[] } as unknown as TargetTree,
-  late: new Set(),
+  lateTargets: new Set(),
 })
 
 const frameOn = (session: CdpSession, extra: Partial<BrowserFrame> = {}): BrowserFrame => ({

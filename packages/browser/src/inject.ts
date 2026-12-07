@@ -75,7 +75,7 @@ export const injected: Injected = {
     walk(
       document,
       installedFor(),
-      // A literal for the same reason as everywhere: the options come from JSON, the owners from the host.
+      // A literal, so that a setter on Object.prototype cannot catch a field: the options come from JSON, the owners from the host.
       { ...optionsOf(optionsJson), owners: owners ?? [] },
     ),
   async run(optionsJson, hooks) {
