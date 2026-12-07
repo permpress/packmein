@@ -50,7 +50,7 @@ jobs:
     # commit. It installs apt packages and browser builds, which may alter what a job produces, so
     # it packs nothing: the build job does that on a clean runner.
     if: github.repository == 'permpress/packmein'
-    # As the code job of ci.yml: the browsers that playwright-core installs need system packages
+    # As the code jobs of ci.yml: the browsers that playwright-core installs need system packages
     # that its installer knows for 24.04.
     runs-on: ubuntu-24.04
     timeout-minutes: 45
