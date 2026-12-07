@@ -30,13 +30,11 @@ export interface Sinkhole {
    */
   settled(): Promise<void>
   /**
-   * Says that the page is done and the browser is about to stop. A connection that arrives after
-   * this and has named no destination by the time the list is read belongs to the browser's
-   * shutdown, which opens and closes connections of its own, and is left out of `notPassedOn()`. A
-   * connection that arrived before stays listed, silent or not, and so does one that names a
-   * destination it was refused.
+   * For each silent entry of `notPassedOn()`, how that connection stands: closed or still open, how
+   * long after its arrival it closed, and how many bytes it had sent. Says which of the ways to be
+   * silent a failure was; it changes nothing in the list.
    */
-  pageEnded(): void
+  silentConnections(): string[]
   close(): Promise<void>
 }
 
@@ -183,9 +181,9 @@ export async function startSinkhole(
   // The connections not passed on, by the order of their arrival.
   const notPassedOn = new Map<number, string>()
   let arrived = 0
-  // How many connections had arrived when the page ended; none yet if it has not.
-  let arrivedBeforePageEnded = Number.POSITIVE_INFINITY
   const openSockets = new Set<Socket>()
+  // How each connection stands, to say how a silent one ended.
+  const stands = new Map<number, { socket: Socket; arrivedAt: number; closedAt?: number }>()
   // The open connections that have not named a destination yet.
   const silent = new Set<number>()
   // Each ends one call of `settled()`, and takes itself off this set when it does.
@@ -201,7 +199,13 @@ export async function startSinkhole(
     notPassedOn.set(connection, SILENT_CONNECTION)
     silent.add(connection)
     openSockets.add(socket)
+    const stand: { socket: Socket; arrivedAt: number; closedAt?: number } = {
+      socket,
+      arrivedAt: Date.now(),
+    }
+    stands.set(connection, stand)
     socket.on('close', () => {
+      stand.closedAt = Date.now()
       openSockets.delete(socket)
       silent.delete(connection)
       endWaitsIfSettled()
@@ -239,16 +243,21 @@ export async function startSinkhole(
   })
   return {
     port: (server.address() as AddressInfo).port,
-    notPassedOn: () =>
+    notPassedOn: () => [...notPassedOn.values()],
+    silentConnections: () =>
       [...notPassedOn]
-        .filter(
-          ([connection, entry]) =>
-            connection <= arrivedBeforePageEnded || entry !== SILENT_CONNECTION,
-        )
-        .map(([, entry]) => entry),
-    pageEnded: () => {
-      arrivedBeforePageEnded = arrived
-    },
+        .filter(([, entry]) => entry === SILENT_CONNECTION)
+        .map(([connection]) => {
+          const { socket, arrivedAt, closedAt } = stands.get(connection) ?? {
+            socket: undefined,
+            arrivedAt: 0,
+          }
+          const state =
+            closedAt === undefined
+              ? 'still open'
+              : `closed ${closedAt - arrivedAt} ms after it arrived`
+          return `connection ${connection}: ${state}, ${socket?.bytesRead ?? 0} bytes read`
+        }),
     arrivals: () => arrived,
     settled: () =>
       new Promise((resolve) => {

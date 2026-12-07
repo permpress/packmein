@@ -436,24 +436,20 @@ test('a settleMs that a timer cannot honour is a RangeError', { timeout: 5000 },
   }
 })
 
-test('a silent connection that arrives after the page ended is left out, one before is not', {
+test('a silent connection says whether it closed and how many bytes it sent', {
   timeout: 5000,
 }, async () => {
-  await withNamedServer(async (sinkhole, port) => {
-    const silentBefore = connect(sinkhole.port, '127.0.0.1')
-    await sinkhole.settled().catch(() => {})
-    while (sinkhole.arrivals() < 1) await new Promise((done) => setTimeout(done, 10))
-    sinkhole.pageEnded()
-    const silentAfter = connect(sinkhole.port, '127.0.0.1')
+  await withNamedServer(async (sinkhole) => {
+    const open = connect(sinkhole.port, '127.0.0.1')
+    const closing = connect(sinkhole.port, '127.0.0.1', () => closing.write(Buffer.from([5, 1])))
     while (sinkhole.arrivals() < 2) await new Promise((done) => setTimeout(done, 10))
-    assert.deepEqual(sinkhole.notPassedOn(), ['a connection that named no destination'])
-    // A refusal that arrives after the page ended is still a refusal.
-    await exchange(sinkhole, socksBytes(CONNECT, port + 1))
-    assert.deepEqual(sinkhole.notPassedOn(), [
-      'a connection that named no destination',
-      `127.0.0.1:${port + 1}`,
-    ])
-    silentBefore.destroy()
-    silentAfter.destroy()
+    await new Promise((done) => setTimeout(done, 50))
+    closing.destroy()
+    await new Promise((done) => setTimeout(done, 100))
+    assert.deepEqual(sinkhole.notPassedOn(), [SILENT, SILENT])
+    const [first, second] = sinkhole.silentConnections()
+    assert.match(first ?? '', /^connection 1: still open, 0 bytes read$/)
+    assert.match(second ?? '', /^connection 2: closed \d+ ms after it arrived, 2 bytes read$/)
+    open.destroy()
   })
 })

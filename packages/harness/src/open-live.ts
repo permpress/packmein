@@ -194,7 +194,7 @@ export async function openLivePage(
 ): Promise<PageReport> {
   const events: DevToolsEvent[] = []
   const listen = (event: DevToolsEvent) => events.push(event)
-  const { page, notPassedOn } = await watchIsolated(url, {
+  const { page, notPassedOn, silentConnections } = await watchIsolated(url, {
     localOrigins,
     tempRoot,
     listen,
@@ -202,7 +202,9 @@ export async function openLivePage(
     readPixels,
   })
   if (notPassedOn.length > 0)
-    throw new Error(`${url} asked for more than the local origins: ${notPassedOn.join(', ')}`)
+    throw new Error(
+      `${url} asked for more than the local origins: ${notPassedOn.join(', ')}${silentConnections.length > 0 ? ` (${silentConnections.join('; ')})` : ''}`,
+    )
   if (page.replacedBy !== undefined)
     throw new Error(`${url} was replaced by ${shortAddress(page.replacedBy)}`)
   const failures = failedLoads(events)
