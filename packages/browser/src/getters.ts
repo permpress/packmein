@@ -31,6 +31,8 @@ export interface SavedGetters extends FrameTools {
   readonly ownValue: (object: object, name: string) => unknown
   /** Adds `value` at the end of `list` as an own property, which no setter on a prototype can catch. */
   readonly append: (list: unknown[], value: unknown) => void
+  /** `Object.freeze`, as saved before the page ran. */
+  readonly freeze: <Value extends object>(value: Value) => Readonly<Value>
 
   readonly documentElement: SavedFunction<Element | null>
   readonly contentType: SavedFunction<string>
@@ -141,6 +143,7 @@ export function readGetters(scope: typeof globalThis): ReadGetters {
   const apply = scope.Reflect.apply
   const create = ObjectConstructor.create
   const defineProperty = ObjectConstructor.defineProperty
+  const freezeObject = ObjectConstructor.freeze
   const getOwnDescriptor = ObjectConstructor.getOwnPropertyDescriptor
   const hasOwn = ObjectConstructor.prototype.hasOwnProperty
   const functionToString = scope.Function.prototype.toString
@@ -161,6 +164,9 @@ export function readGetters(scope: typeof globalThis): ReadGetters {
     descriptor.value = value
     apply(defineProperty, ObjectConstructor, [list, list.length, descriptor])
   }
+
+  const freeze = <Value extends object>(value: Value): Readonly<Value> =>
+    apply(freezeObject, ObjectConstructor, [value]) as Readonly<Value>
 
   const ownValue = (object: object, name: string): unknown => {
     const found = apply(getOwnDescriptor, ObjectConstructor, [object, name])
@@ -186,6 +192,7 @@ export function readGetters(scope: typeof globalThis): ReadGetters {
   saved.call = call
   saved.plain = plain
   saved.append = append
+  saved.freeze = freeze
   saved.ownValue = ownValue
   const suspects: string[] = []
   const missing: string[] = []

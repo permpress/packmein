@@ -160,3 +160,15 @@ test('pack copies shadowRoots into the report, adds no loss and leaves it out wh
     assert.deepEqual(report.losses, [])
   }
 })
+
+test('frame-over-limit is a loss code that drops content, so such a capture is partial', async () => {
+  assert.ok(LOSS_CODES.includes('frame-over-limit'))
+  assert.equal(LOSS_DROPS_CONTENT['frame-over-limit'], true)
+  const report = await pack(
+    pageItems(pageOf()),
+    setupFor(collectingSink().sink, {
+      losses: [{ code: 'frame-over-limit', detail: 'frame 1: text over textLength' }],
+    }),
+  )
+  assert.equal(report.status, 'partial')
+})
