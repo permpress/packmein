@@ -41,6 +41,10 @@ const SLOW_BROWSER_TEST = { ...BROWSER_TEST, timeout: 300_000 }
 const STEP_LIMIT_MS = 100_000
 const TIME_LIMIT_MS = 280_000
 const MEBIBYTE = 1024 * 1024
+const CLOSED_ROOTS_OF_ATTACK_PAGE = {
+  code: 'shadow-root-dropped',
+  detail: 'shadow roots that could not be read, on 2 closed hosts',
+}
 
 let folder = ''
 let fixtures: FixtureServer | undefined
@@ -175,7 +179,8 @@ test(
             }
             if (capture.getters !== 'isolated') problems.push(`getters is ${capture.getters}`)
             if (capture.flags.length > 0) problems.push('flags is not empty')
-            if (capture.losses.length > 0)
+            // The two closed roots of the attack page are the only thing that the walk cannot read.
+            if (JSON.stringify(capture.losses) !== JSON.stringify([CLOSED_ROOTS_OF_ATTACK_PAGE]))
               problems.push(`losses: ${JSON.stringify(capture.losses)}`)
             return problems.length > 0
               ? `"${ATTACKS[index]?.id}": ${problems.join('; ')}`

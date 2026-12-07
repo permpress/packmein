@@ -77,7 +77,7 @@ The user agent is Chrome's own string, `HeadlessChrome` included, followed by `p
 - **One document.** `navigate` reports the loader id of the document that it waited for. The driver compares it with the main frame's loader before and after it asks for the world, and each read goes to one context. A navigation, or a reload of the same address, between the wait and the walk fails with `NAVIGATION` and returns no record; a `pushState` in that gap does not. `Inspector.enable` is sent first, so a crash (`Inspector.targetCrashed`) ends the copy at once with `NAVIGATION`. Each walk command may take as long as the capture has left, and the capture's own deadline (`startedAt` plus `totalMs`) ends the copy with `TIMEOUT_NO_SNAPSHOT`; a page that stops answering before that gives `NAVIGATION`. `pack` and the verifier run without that deadline; their time limit is the caller's. An aborted signal gives `ABORTED`, also while the early script is being registered, and the script is removed. The walk's own refusals (`INVALID_INPUT` for too many nodes) keep their code.
 - **The Chrome verifier.** `chromeVerifier(client)` returns `{ verify, close }`. It opens an empty page in a context of its own at the first verdict, turns page scripts off there and parses the skeleton with `parseTree` in an isolated world. The captured page never reads the file that is judged against it. The text goes in one message, so a skeleton whose message is over 32 Mi characters (`MAX_SKELETON_BYTES`, a third of the message that hung the driver in research E8; the text is escaped twice on the way, so a quote counts four times) is refused with `INVALID_INPUT` and nothing is written. The tree comes back through the same slice reader.
 
-Not here: closed shadow roots, the resource methods that run after the load-time read, cookies and the options check.
+Not here: reading closed shadow roots (see "Closed shadow roots are counted, not read"), the resource methods that run after the load-time read, cookies and the options check.
 
 ## Copying child frames
 
@@ -89,7 +89,17 @@ Not here: closed shadow roots, the resource methods that run after the load-time
 - **Limits.** A child walk gets the nodes that the capture has left and `frameDepth` minus the frame's depth, so the limits hold across the whole call. A frame past the depth is not asked for, and the serializer writes it as unreadable. A child that breaks a record limit costs only itself, with the loss `frame-over-limit`.
 - **A frame that cannot be read is left out.** It gets a `frame-unreadable` loss that says which frame and why, and the rest of the capture goes on. The cases are: its session ended or crashed; its read took longer than `frameReadMs` (30 s by default), which matters because Chrome 158 on Linux may never report a crash; it navigated while its world was made; or it shows Chrome's error page. An abort and the capture's deadline still end the whole capture.
 - **Late frames.** A frame whose `document.readyState` is not `complete` is read as it stands, with a `wait-timed-out` loss that says `loaded late`; the wait is not extended. A target that attached without being held, or whose world never got the early script (scripts off, a sandbox without `allow-scripts`), gets the hook installed in its world and a `getters-unverified` loss. The getters are still clean, because the world has its own copies of the DOM, but the early script had not run.
-- **Not here.** Scrolling inside frames, and closed shadow roots inside frames. The resources that a frame names are fetched like the top frame's (see "Bytes are read as each request ends").
+- **Not here.** Scrolling inside frames, and reading closed shadow roots inside frames (they are counted: see "Closed shadow roots are counted, not read"). The resources that a frame names are fetched like the top frame's (see "Bytes are read as each request ends").
+
+## Closed shadow roots are counted, not read
+
+The walk runs in an isolated world and cannot see a closed shadow root, so its `shadowRoots` stays `open-only` and the text of those roots is missing. When it is, `captureTopFrame` asks every process that holds the page or a frame for `DOM.getDocument` with `depth: -1` and `pierce: true`, which lists each shadow root with its type, and counts the roots of type `closed` (`src/closed-hosts.ts`). A count above 0 adds one `shadow-root-dropped` loss, so the file is `partial`. Its detail holds the number of hosts, for example `shadow roots that could not be read, on 4 closed hosts`, and nothing the page wrote.
+
+- **One command per process.** A frame that shares its parent's process is counted by the parent's command, which pierces into its document; a frame in a process of its own is counted by its own session; a target that is gone is not asked.
+- **Nested roots.** A closed root inside a closed root or inside an open root is counted as far as the protocol shows it, each host once.
+- **Failure.** A command that fails, or an answer that is not a document, ends the capture like any other protocol failure. The answer holds the whole tree of the page, so it is bounded by the client's `maxMessageChars`.
+- **Stopgap.** This count stands in until closed roots are read with the protocol and handed to the walker (todo C5c, on hold). When that lands, the loss must stay only for hosts that were not read.
+- **No loss when the walk followed every root.** If the walk's `shadowRoots` is `tracked`, no command is sent.
 
 ## Scrolling loads lazy content before the copy
 

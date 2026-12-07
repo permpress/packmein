@@ -16,6 +16,7 @@ import {
 } from '@packmein/core'
 import { type ByteFetcher, createByteFetcher } from './bytes.ts'
 import { CdpError, type CdpSession } from './client.ts'
+import { closedRootLosses } from './closed-hosts.ts'
 import {
   type BrowserFrame,
   type FrameEnv,
@@ -75,7 +76,10 @@ export interface TopFrameCapture {
   /** The waits' and the walk's losses. */
   losses: Loss[]
   getters: GettersSource
-  /** `open-only` until the host resolves closed roots: the isolated world cannot see them. */
+  /**
+   * `open-only` until the host resolves closed roots: the isolated world cannot see them. While it
+   * is, `losses` holds a `shadow-root-dropped` for the closed roots that the protocol shows.
+   */
   shadowRoots: ShadowRootsSource
   flags: ReportFlag[]
   /** How the scroll ended; `undefined` when `scroll` was `false`. */
@@ -397,6 +401,9 @@ export async function captureTopFrame(
       signal,
     })
     const { walk } = top
+    const shadowRoots = children.shadowRoots === 'open-only' ? 'open-only' : walk.shadowRoots
+    // A walk that followed every root has dropped none. Otherwise the closed ones are counted.
+    const closedRootLoss = shadowRoots === 'tracked' ? [] : await closedRootLosses(tab.tree, signal)
     const resourceRequests = [...walk.resourceRequests, ...children.resourceRequests]
     return {
       items: itemsOf(
@@ -407,9 +414,9 @@ export async function captureTopFrame(
       ),
       url,
       finalUrl: navigation.finalUrl,
-      losses: [...navigation.losses, ...walk.losses, ...children.losses],
+      losses: [...navigation.losses, ...walk.losses, ...children.losses, ...closedRootLoss],
       getters: walk.getters,
-      shadowRoots: children.shadowRoots === 'open-only' ? 'open-only' : walk.shadowRoots,
+      shadowRoots,
       flags: [...walk.flags, ...children.flags.filter((flag) => !walk.flags.includes(flag))],
       scrolled,
       release: releaseAll,
