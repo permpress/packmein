@@ -105,15 +105,20 @@ make ci
 
 ## Implementation Record (2026-12-07)
 
-- **Built:**
-  - **Unreadable request (D139):** `sinkhole.ts` now reads the bytes so far as one of three things: a message, `INCOMPLETE` (more bytes could still make a valid message) or `UNREADABLE` (none could). A first byte that is not the SOCKS5 version, or an address type other than a name, is unreadable. A connection that is unreadable is listed as `an unreadable request`, leaves the silent set and ends the waits that held on it. Its socket is left open, as before, and later bytes are dropped.
-  - **Lost page (D140):** `refusedConnections(sinkhole, lost)` in `in-chrome.ts` waits through `unlessAborted(lost, sinkhole.settled())`, so a loss during the wait rejects with the loss. All three callers pass `lost`. The function is exported so that `sinkhole.test.ts` can test it without Chrome.
-  - **`settleMs` (D141):** `startSinkhole` rejects with a `RangeError` for a value that is above 2^31-1, not finite or below 0, before it listens. 0 stays valid.
-- **Tests:** 11 new cases in `sinkhole.test.ts` with raw sockets and a fake `lost` signal (32 in the file). They cover each row of the edge-case table, and add a request sent one byte at a time and a `settleMs` of 0 with a silent connection. No Chrome test was added (D142).
-- **Deviations:** none from the todo. A condition that the todo leaves open: a command other than CONNECT with a name address is still parsed and listed by its destination, not as unreadable, because it was already out of the silent set.
-- **Reviews:** a first Opus review found no blocking bug and led to these changes: `setNoDelay` so that the split tests split, the byte-at-a-time and zero-wait tests, a RangeError test that fails clearly if a sinkhole starts, and three untrue comments (what Node does with a bad delay, "throws" for an async function, the list of entry kinds). A readability review (a cold read by one agent that reported it read the diff itself) led to named read outcomes and callbacks, braces on the guards and clearer test names, in their own commit. A second, independent Opus review of the fixed diff found one real bug: the `RangeError` message printed `null` for `NaN` and infinity. It is fixed and the test now checks the message. Its other points were comment wording, fixed.
+Three fixes are built as the todo says, with no deviation. Three points stay open for the owner.
+
+- **Built, unreadable request (D139):** `sinkhole.ts` reads the bytes so far as a message, `INCOMPLETE` (more bytes could still make a valid message) or `UNREADABLE` (none could). A first byte that is not the SOCKS5 version, or an address type other than a name, is unreadable. The sinkhole lists an unreadable connection as `an unreadable request`, removes it from the silent set and ends the waits that held on it. Its socket stays open, as before, and later bytes are dropped.
+- **Built, lost page (D140):** `refusedConnections(sinkhole, lost)` in `in-chrome.ts` waits through `unlessAborted(lost, sinkhole.settled())`, so a loss during the wait rejects with the loss. All three callers pass `lost`. The function is exported so that `sinkhole.test.ts` can test it without Chrome.
+- **Built, `settleMs` (D141):** `startSinkhole` rejects with a `RangeError` for a value above 2^31-1, not finite or below 0, before it listens. 0 stays valid.
+- **Tests:** 11 new cases in `sinkhole.test.ts` use raw sockets and a fake `lost` signal (32 in the file). They cover each row of the edge-case table, plus a request sent one byte at a time and a `settleMs` of 0 with a silent connection. No Chrome test was added (D142).
+- **Deviations:** none. The todo does not say how to treat a command other than CONNECT with a name address. The sinkhole still parses and lists it by destination, because it was already out of the silent set.
+- **Reviews:**
+  - The first Opus review found no blocking bug. It led to four changes: `setNoDelay` so that the split tests split; byte-at-a-time and zero-wait tests; a `RangeError` test that fails clearly if a sinkhole starts; and corrections to three untrue comments.
+  - A readability review, done as a cold read by one agent, named the read outcomes and callbacks, added braces on the guards and clarified test names. These changes sit in their own commit.
+  - A second, independent Opus review found one real bug: the `RangeError` message printed `null` for `NaN` and infinity. We fixed it, and the test now checks the message.
+  - The writing review of this record was a fresh agent's, not the author's.
 - **Open:**
-  - A page that is lost before `refusedConnections` is called now reports the loss, not a refusal that names a destination (`unlessAborted` rejects at once on an aborted signal). The run fails either way, so D119 holds. The todo says the lost-page error wins. The owner may want the named refusals added to the loss message.
-  - An unreadable connection is not closed by the sinkhole, so a client that is not SOCKS5 waits until it gives up.
-  - `refusedConnections` is exported for its test; its two tests sit in `sinkhole.test.ts`, not in a test file of `in-chrome.ts`.
-- **make ci:** see the pull request. GitHub's `code` job (full `make ci` with Bun) is the gate.
+  - Decision for the owner: should the loss message carry the named refusals? A page lost before `refusedConnections` runs now reports the loss, not a refusal naming a destination, because `unlessAborted` rejects at once on an aborted signal. The run fails either way, so D119 holds, and the todo says the lost-page error wins.
+  - The sinkhole does not close an unreadable connection, so a non-SOCKS5 client waits until it gives up.
+  - The two lost-page tests sit in `sinkhole.test.ts`, not in a test file of `in-chrome.ts`.
+- **make ci:** not run locally as a whole. The harness package's tests and `pnpm run check-code` ran locally. GitHub's `code` job (full `make ci` with Bun) is the gate; the pull request says which run it was.
