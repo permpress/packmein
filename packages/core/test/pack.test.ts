@@ -391,6 +391,7 @@ test('adding a code that keeps a report complete needs this list updated', () =>
     'getters-unverified',
     'nesting-repaired',
     'quirks-mode-changed',
+    'storage-disabled',
     'style-dropped',
   ])
 })
