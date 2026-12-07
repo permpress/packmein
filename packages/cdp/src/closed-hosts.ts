@@ -45,6 +45,13 @@ export interface ClosedRootOptions {
   timeoutMs?: number | undefined
 }
 
+export interface ClosedRootLimits extends Pick<ClosedRootOptions, 'signal'> {
+  /** The most that the count of the capture's own page may take, in milliseconds. */
+  pageMs: number
+  /** The most that the count of one frame in a process of its own may take, in milliseconds. */
+  frameMs: number
+}
+
 /**
  * Counts the hosts of closed shadow roots in the frames that one session reaches, with one
  * `DOM.getDocument` that pierces shadow roots and frames.
@@ -78,36 +85,47 @@ async function countAndDisable(session: CdpSession, options: ClosedRootOptions):
 }
 
 /**
- * The loss for the closed shadow roots of a capture that the walk did not read: one loss that
- * holds the number of hosts and nothing the page wrote. One `DOM.getDocument` runs per process
- * that holds a page or a frame, so a page with 10,000 hosts costs no more commands than one with
- * a single host. A frame whose command fails, or that is gone, costs only itself, as an unreadable
- * frame does elsewhere. A failure on the capture's own page ends the capture.
+ * The losses for the closed shadow roots of a capture that the walk did not read: one that holds
+ * the number of hosts and nothing the page wrote, and one that says how many frames could not be
+ * counted, so that a frame that failed never leaves a file `complete`. One `DOM.getDocument` runs
+ * per page or frame target, so a page with 10,000 hosts costs no more commands than one with a
+ * single host. A frame that is gone is not asked. A failure on the capture's own page ends the
+ * capture.
  */
 export async function closedRootLosses(
   tree: TargetTree,
-  options: ClosedRootOptions = {},
+  { signal, pageMs, frameMs }: ClosedRootLimits,
 ): Promise<Loss[]> {
-  // The tree lists the capture's own page first.
-  const sessions = tree
-    .targets()
-    .filter(({ kind, gone }) => (kind === 'page' || kind === 'frame') && !gone.aborted)
-    .map(({ session }) => session)
-  const counted = await Promise.allSettled(
-    sessions.map((session) => countAndDisable(session, options)),
-  )
-  const [pageCount] = counted
-  if (pageCount?.status === 'rejected') throw pageCount.reason
-  if (options.signal?.aborted) throw options.signal.reason
-  let hosts = 0
-  for (const count of counted) {
-    if (count.status === 'fulfilled') hosts += count.value
+  const targets = tree.targets()
+  const page = targets.find(({ kind }) => kind === 'page')
+  if (page === undefined || page.gone.aborted) {
+    throw new CdpError('detached', 'the page was gone before its closed shadow roots were counted')
   }
-  if (hosts === 0) return []
-  return [
-    {
+  const frames = targets.filter(({ kind, gone }) => kind === 'frame' && !gone.aborted)
+  const [pageCount, ...frameCounts] = await Promise.allSettled([
+    countAndDisable(page.session, { signal, timeoutMs: pageMs }),
+    ...frames.map(({ session }) => countAndDisable(session, { signal, timeoutMs: frameMs })),
+  ])
+  if (pageCount?.status === 'rejected') throw pageCount.reason
+  if (signal?.aborted) throw signal.reason
+  let hosts = pageCount?.status === 'fulfilled' ? pageCount.value : 0
+  let uncounted = 0
+  for (const count of frameCounts) {
+    if (count.status === 'fulfilled') hosts += count.value
+    else uncounted += 1
+  }
+  const losses: Loss[] = []
+  if (hosts > 0) {
+    losses.push({
       code: 'shadow-root-dropped',
       detail: `shadow roots that could not be read, on ${hosts} closed ${hosts === 1 ? 'host' : 'hosts'}`,
-    },
-  ]
+    })
+  }
+  if (uncounted > 0) {
+    losses.push({
+      code: 'shadow-root-dropped',
+      detail: `shadow roots that could not be counted, in ${uncounted} ${uncounted === 1 ? 'frame' : 'frames'}`,
+    })
+  }
+  return losses
 }

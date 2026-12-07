@@ -19,6 +19,7 @@ import { CdpError, type CdpSession } from './client.ts'
 import { closedRootLosses } from './closed-hosts.ts'
 import {
   type BrowserFrame,
+  DEFAULT_FRAME_READ_MS,
   type FrameEnv,
   readChildFrames,
   type WalkedFrame,
@@ -404,12 +405,26 @@ export async function captureTopFrame(
     const shadowRoots = children.shadowRoots === 'open-only' ? 'open-only' : walk.shadowRoots
     // `open-only` means the isolated world could not see closed roots, so they are counted.
     const walkFollowedEveryRoot = shadowRoots === 'tracked'
+    const timeLeftMs = Math.max(1, Math.ceil(deadlineAt - performance.now())) + DEADLINE_SLACK_MS
     const closedRootLoss = walkFollowedEveryRoot
       ? []
       : await closedRootLosses(tab.tree, {
           signal,
-          timeoutMs: Math.max(1, Math.ceil(deadlineAt - performance.now())) + DEADLINE_SLACK_MS,
+          pageMs: timeLeftMs,
+          frameMs: Math.min(frameReadMs ?? DEFAULT_FRAME_READ_MS, timeLeftMs),
         }).catch((error: unknown) => {
+          // Time ran out during the count, as it can during the walk.
+          if (
+            error instanceof CdpError &&
+            error.kind === 'timeout' &&
+            performance.now() >= deadlineAt
+          ) {
+            throw new PackmeinError(
+              'TIMEOUT_NO_SNAPSHOT',
+              "the capture's time limit ended while the closed shadow roots were counted",
+              { cause: error },
+            )
+          }
           throw namedFailure(error)
         })
     const resourceRequests = [...walk.resourceRequests, ...children.resourceRequests]
