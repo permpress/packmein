@@ -23,6 +23,7 @@ Resolve shadow roots that page script cannot reach, with the protocol, before th
 - Plan section 5.1: "resolve closed shadow roots, copy state". The host supplies the hook that opens a closed shadow root. [E2](../../research/capture-engine/hostile-round-trip.md): "the serializer cannot see a closed shadow root from page script".
 - [Clean getters (E10)](../../research/capture-engine/clean-getters.md) and [B10](../done/B10-page-walker-and-bundle.md): the shadow todo "adds a page-world hook for closed shadow roots, which must run before page code". The walker's `closedShadowRoot` hook is only typed in B10.
 - C5b: frames and their sessions. A closed root may sit inside a cross-origin frame, and is then resolved through that frame's session.
+- [C5e](../done/C5e-report-partial-for-unreadable-closed-roots.md): until this todo is built, `captureTopFrame` adds one `shadow-root-dropped` loss that counts the closed hosts (`packages/cdp/src/closed-hosts.ts`). When this todo reads a root, that loss must go for the hosts it read. Add that to its steps and tests when the hold lifts.
 
 ## Scope
 
