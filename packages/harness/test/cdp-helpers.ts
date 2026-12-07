@@ -132,9 +132,11 @@ export async function inTab<T>(
 }
 
 /** The records of a capture's items: the chunks of resource bytes are left out. */
-export async function collect(items: AsyncIterable<CaptureItem>): Promise<CaptureRecord[]> {
+export async function collectRecords(items: AsyncIterable<CaptureItem>): Promise<CaptureRecord[]> {
   const collected: CaptureRecord[] = []
-  for await (const item of items) if (item.kind !== 'chunk') collected.push(item)
+  for await (const item of items) {
+    if (item.kind !== 'chunk') collected.push(item)
+  }
   return collected
 }
 

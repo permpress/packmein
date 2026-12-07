@@ -23,6 +23,10 @@ async function collected(
   return items
 }
 
+/** What each item is: the status of a resource record, or `chunk`. */
+const statusesOf = (items: CaptureItem[]) =>
+  items.map((item) => (item.kind === 'resource' ? item.status : item.kind))
+
 /** A fetcher that names what it gives by the raw address, as the byte fetcher does. */
 const serving: FetchResource = async function* (asked) {
   yield { kind: 'resource', handle: asked.url, url: asked.url, status: 'loaded', bytes: 2 }
@@ -84,18 +88,12 @@ test('a fetch that fails before its header leaves that resource failed and the n
     (given, signal) =>
       given.url.endsWith('1.png') ? failing()(given, signal) : serving(given, signal),
   )
-  assert.deepEqual(
-    items.map((item) => (item.kind === 'resource' ? item.status : item.kind)),
-    ['failed', 'loaded', 'chunk'],
-  )
+  assert.deepEqual(statusesOf(items), ['failed', 'loaded', 'chunk'])
 })
 
 test('a fetch that gives nothing leaves the resource failed', async () => {
   const items = await collected([request('http://a.test/1.png')], async function* () {})
-  assert.deepEqual(
-    items.map((item) => (item.kind === 'resource' ? item.status : item.kind)),
-    ['failed'],
-  )
+  assert.deepEqual(statusesOf(items), ['failed'])
 })
 
 test('a fetch that fails after its header fails the capture', async () => {
@@ -139,10 +137,7 @@ test('an address that one frame shows loaded and another not is fetched', async 
     ],
     serving,
   )
-  assert.deepEqual(
-    items.map((item) => (item.kind === 'resource' ? item.status : item.kind)),
-    ['loaded', 'chunk'],
-  )
+  assert.deepEqual(statusesOf(items), ['loaded', 'chunk'])
 })
 
 test('items read after the fetcher stopped fail the capture, not the image', async () => {
@@ -161,10 +156,7 @@ test('a stream that gives a chunk first leaves the resource failed, and a second
     yield { kind: 'chunk', handle: given.url, index: 0, data: new Uint8Array(1), last: true }
   }
   const items = await collected([request('http://a.test/1.png')], chunkFirst)
-  assert.deepEqual(
-    items.map((item) => (item.kind === 'resource' ? item.status : item.kind)),
-    ['failed'],
-  )
+  assert.deepEqual(statusesOf(items), ['failed'])
   const twoHeaders: FetchResource = async function* (given) {
     yield { kind: 'resource', handle: given.url, url: given.url, status: 'loaded', bytes: 1 }
     yield { kind: 'resource', handle: given.url, url: given.url, status: 'loaded', bytes: 1 }

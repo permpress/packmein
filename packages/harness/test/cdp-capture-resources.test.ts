@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { after, before, test } from 'node:test'
-import { type CdpClient, packTopFrame } from '@packmein/cdp'
+import { type CdpClient, FETCHER_KEY_PREFIX, packTopFrame } from '@packmein/cdp'
 import { memorySpool, type Report, type Spool } from '@packmein/core'
 import { FIXTURES_ROOT, fillOrigins, loadManifest } from '../src/manifest.ts'
 import { type FixtureServer, startFixtureServer } from '../src/server.ts'
@@ -132,9 +132,9 @@ test(
       ),
     )
     assert.equal(report.status, 'complete')
-    // The fetcher's keys start with a NUL character, which no address does.
+    // The fetcher's keys carry a prefix that no address has.
     assert.deepEqual(
-      [...keys].filter((key) => key.startsWith('\u0000')),
+      [...keys].filter((key) => key.startsWith(FETCHER_KEY_PREFIX)),
       [],
     )
   },

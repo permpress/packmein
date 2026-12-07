@@ -11,6 +11,7 @@ import {
   type CaptureItem,
   CdpClient,
   createByteFetcher,
+  FETCHER_KEY_PREFIX,
   memorySpool,
   PackmeinError,
 } from '../src/index.ts'
@@ -535,7 +536,7 @@ test('stop discards what the fetcher stored in a spool of the caller and release
   load({ requestId: '1', url: 'http://a.test/1.png', dataLength: 4 })
   await fetcher.outcomeOf('http://a.test/1.png')
   await fetcher.stop()
-  assert.deepEqual(calls, ['discard \u0000bytes:1'])
+  assert.deepEqual(calls, [`discard ${FETCHER_KEY_PREFIX}1`])
 })
 
 test('a spool that fails fails the resource, not the capture', async () => {
@@ -691,6 +692,6 @@ test('pieces of a body whose write failed are discarded', async () => {
   bodies.set('1', { result: { body: base64Of(bytesOf(size)), base64Encoded: true } })
   load({ requestId: '1', url: 'http://a.test/1.png', dataLength: size })
   await assert.rejects(fetcher.outcomeOf('http://a.test/1.png'), /disk full/)
-  assert.deepEqual(discarded, ['\u0000bytes:1'])
+  assert.deepEqual(discarded, [`${FETCHER_KEY_PREFIX}1`])
   await fetcher.stop()
 })

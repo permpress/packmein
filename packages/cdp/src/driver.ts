@@ -2,6 +2,7 @@ import {
   type CaptureItem,
   type CaptureOptions,
   type CaptureRecord,
+  type FetchResource,
   type GettersSource,
   type Loss,
   PackmeinError,
@@ -309,11 +310,11 @@ export async function walkTopFrame(
 async function* itemsOf(
   records: readonly CaptureRecord[],
   resourceRequests: readonly FrameResourceRequest[],
-  fetcher: ByteFetcher,
+  fetchResource: FetchResource,
   signal: AbortSignal | undefined,
 ): AsyncGenerator<CaptureItem> {
   yield* records
-  yield* itemsOfResources(resourceRequests, fetcher.fetchResource, signal)
+  yield* itemsOfResources(resourceRequests, fetchResource, signal)
 }
 
 function throwIfAborted(signal: AbortSignal | undefined, cause?: unknown): void {
@@ -398,7 +399,12 @@ export async function captureTopFrame(
     const { walk } = top
     const resourceRequests = [...walk.resourceRequests, ...children.resourceRequests]
     return {
-      items: itemsOf([...walk.records, ...children.records], resourceRequests, fetcher, signal),
+      items: itemsOf(
+        [...walk.records, ...children.records],
+        resourceRequests,
+        fetcher.fetchResource,
+        signal,
+      ),
       url,
       finalUrl: navigation.finalUrl,
       losses: [...navigation.losses, ...walk.losses, ...children.losses],
@@ -409,7 +415,7 @@ export async function captureTopFrame(
       release: releaseAll,
     }
   } catch (error) {
-    // The failure that ended the capture is the one to report, not one of its cleanup.
+    // Report the failure that ended the capture. A cleanup failure after it is dropped.
     await releaseAll().catch(() => {})
     throwIfAborted(signal, error)
     throw error
@@ -448,9 +454,9 @@ export async function packTopFrame(
     options.verify === undefined
       ? chromeVerifier(tab.client, { signal })
       : { verify: options.verify, close: async () => {} }
-  // `pack` releases the spool it is given. The fetcher writes to and discards from the same spool,
-  // so `pack` gets one whose release waits until the fetcher has stopped.
-  const packSpool: Spool | undefined =
+  // `pack` releases the spool it is given, but the fetcher still discards from it. So `pack` gets a
+  // view whose release does nothing, and `cleanUp` releases the real spool after the fetcher stopped.
+  const spoolWithoutRelease: Spool | undefined =
     spool === undefined
       ? undefined
       : {
@@ -460,15 +466,13 @@ export async function packTopFrame(
           release: async () => {},
         }
   let capture: TopFrameCapture | undefined
-  // Stops the fetcher before the spool is released, and gives the first failure of the cleanup.
-  const cleanUp = async (): Promise<{ error: unknown } | undefined> => {
-    const releaseFailure = await capture?.release().then(
-      () => undefined,
-      (error: unknown) => ({ error }),
-    )
+  // Stops the fetcher, then releases the spool and the verifier whatever happened; throws the
+  // failure of stopping the fetcher, if any, once everything is released.
+  const cleanUp = async (): Promise<void> => {
+    const stopped = await Promise.allSettled([capture?.release()])
     await spool?.release().catch(() => {})
     await verifier.close().catch(() => {})
-    return releaseFailure
+    if (stopped[0]?.status === 'rejected') throw stopped[0].reason
   }
   let report: Report
   try {
@@ -476,7 +480,7 @@ export async function packTopFrame(
     report = await pack(capture.items, {
       verify: verifier.verify,
       sink,
-      ...(packSpool === undefined ? {} : { spool: packSpool }),
+      ...(spoolWithoutRelease === undefined ? {} : { spool: spoolWithoutRelease }),
       route: 'chrome',
       version,
       losses: capture.losses,
@@ -492,11 +496,10 @@ export async function packTopFrame(
       },
     })
   } catch (error) {
-    // The failure that ended the capture is the one to report, not one of its cleanup.
-    await cleanUp()
+    // Report the failure that ended the capture. A cleanup failure after it is dropped.
+    await cleanUp().catch(() => {})
     throw unwrapVerifierRefusal(error) ?? error
   }
-  const releaseFailure = await cleanUp()
-  if (releaseFailure !== undefined) throw releaseFailure.error
+  await cleanUp()
   return report
 }

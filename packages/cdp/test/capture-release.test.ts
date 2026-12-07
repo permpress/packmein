@@ -41,10 +41,12 @@ async function tabThatLoadsAnImageThenFails(onNavigate: () => Answer) {
     if (method === 'Network.getResponseBody') {
       return { result: { body: IMAGE_BODY, base64Encoded: true } }
     }
+    // The first command of `navigate`: the fetcher exists by now, so it sees this image load.
     if (method === 'Browser.setDownloadBehavior') {
       emit?.()
       return { result: {} }
     }
+    // The next command of `navigate` is where the capture fails or is aborted.
     if (method === 'Page.enable') return onNavigate()
     return { result: {} }
   })
@@ -58,42 +60,42 @@ async function tabThatLoadsAnImageThenFails(onNavigate: () => Answer) {
     net.emit('page', 'dataReceived', { requestId: '1', dataLength: 5, encodedDataLength: 5 })
     net.finish('page', '1', 5)
   }
-  const tab = {
+  return {
     client: net.client,
     table: net.table,
     context: { browserContextId: 'context' },
     page: { session: net.client.session('page') },
   } as unknown as CaptureTab
-  return tab
 }
 
 test('a capture that fails after the fetcher read a body leaves no key in the caller spool', async () => {
-  const held = countingSpool()
+  const recorder = countingSpool()
   const tab = await tabThatLoadsAnImageThenFails(() => ({ error: 'the page is gone' }))
-  await assert.rejects(captureTopFrame(tab, 'https://a.test/', { spool: held.spool }))
-  assert.ok(held.writes() > 0, 'the fetcher read the image before the failure')
-  assert.deepEqual(held.keys(), [])
+  await assert.rejects(captureTopFrame(tab, 'https://a.test/', { spool: recorder.spool }))
+  assert.ok(recorder.writes() > 0, 'the fetcher read the image before the failure')
+  assert.deepEqual(recorder.keys(), [])
 })
 
 test('a capture that is aborted during the navigation leaves no key and throws ABORTED', async () => {
-  const held = countingSpool()
+  const recorder = countingSpool()
   const stop = new AbortController()
   const tab = await tabThatLoadsAnImageThenFails(() => {
     stop.abort()
     return { error: 'the page is gone' }
   })
   await assert.rejects(
-    captureTopFrame(tab, 'https://a.test/', { spool: held.spool, signal: stop.signal }),
+    captureTopFrame(tab, 'https://a.test/', { spool: recorder.spool, signal: stop.signal }),
     { code: 'ABORTED' },
   )
-  assert.ok(held.writes() > 0)
-  assert.deepEqual(held.keys(), [])
+  assert.ok(recorder.writes() > 0)
+  assert.deepEqual(recorder.keys(), [])
 })
 
 test('a spool that holds other keys keeps them when the fetcher stops', async () => {
-  const held = countingSpool()
-  await held.spool.write('packer-key', 0, new Uint8Array(1))
+  const recorder = countingSpool()
+  await recorder.spool.write('packer-key', 0, new Uint8Array(1))
   const tab = await tabThatLoadsAnImageThenFails(() => ({ error: 'the page is gone' }))
-  await assert.rejects(captureTopFrame(tab, 'https://a.test/', { spool: held.spool }))
-  assert.deepEqual(held.keys(), ['packer-key'])
+  await assert.rejects(captureTopFrame(tab, 'https://a.test/', { spool: recorder.spool }))
+  assert.ok(recorder.writes() > 1, 'the fetcher read the image too')
+  assert.deepEqual(recorder.keys(), ['packer-key'])
 })

@@ -20,7 +20,7 @@ import { checkOffline } from '../src/open-offline.ts'
 import { readSavedText } from '../src/reference.ts'
 import { type FixtureServer, startFixtureServer } from '../src/server.ts'
 import { FIXTURE_THRESHOLDS, failedScores } from '../src/thresholds.ts'
-import { closeTab, collect, openTab, type Tab, withCdpClient } from './cdp-helpers.ts'
+import { closeTab, collectRecords, openTab, type Tab, withCdpClient } from './cdp-helpers.ts'
 import { BROWSER_TEST } from './offline-helpers.ts'
 import { PIXEL, type Site, type SiteFile, startSite } from './request-site.ts'
 import { withinLimit } from './step-limit.ts'
@@ -145,7 +145,7 @@ function loadedTiles(tab: Tab): number {
 }
 
 async function textOfRecords(items: AsyncIterable<CaptureItem>): Promise<string> {
-  return JSON.stringify(await collect(items))
+  return JSON.stringify(await collectRecords(items))
 }
 
 test(

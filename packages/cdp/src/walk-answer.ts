@@ -25,7 +25,7 @@ export interface FrameResourceRequest {
   handle: ResourceHandle
   /** What to fetch; empty when the element names nothing that can be fetched. */
   url: string
-  /** The walk's own number for the frame of the first element that used it. */
+  /** Local to the walk as the page answers it; `readChildFrames` renumbers it to the capture's frame ids. */
   frame: FrameId
   kind: ResourceRequest['kind']
   /** False when the page shows the resource as missing: it is reported as failed, not fetched. */
@@ -58,7 +58,13 @@ function isIdentity(value: unknown): value is FrameIdentity {
   return typeof url === 'string' && isCount(frame) && isCount(parent) && isCount(index)
 }
 
-const REQUEST_KINDS: readonly unknown[] = ['image', 'font', 'media', 'stylesheet', 'other']
+const REQUEST_KINDS = [
+  'image',
+  'font',
+  'media',
+  'stylesheet',
+  'other',
+] as const satisfies readonly ResourceRequest['kind'][]
 
 function isResourceRequest(value: unknown): value is FrameResourceRequest {
   const { handle, url, frame, kind, loaded } = (value ?? {}) as Record<string, unknown>
@@ -66,7 +72,7 @@ function isResourceRequest(value: unknown): value is FrameResourceRequest {
     typeof handle === 'string' &&
     typeof url === 'string' &&
     isCount(frame) &&
-    REQUEST_KINDS.includes(kind) &&
+    (REQUEST_KINDS as readonly unknown[]).includes(kind) &&
     typeof loaded === 'boolean'
   )
 }
