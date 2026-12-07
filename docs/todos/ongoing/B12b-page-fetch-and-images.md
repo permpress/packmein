@@ -5,11 +5,11 @@
 | Field | Value |
 |---|---|
 | ID | `B12b` |
-| Status | `ready` |
+| Status | `ongoing` |
 | Plan | [packmein v1](../../plans/packmein-v1.md), sections 5.1, 5.3, 5.4, 5.7, 7.2 and 9.2 (row 11 onward, resources) |
 | Depends on | B10, B12a |
 | ADRs | None |
-| Branch | `feat/b12b-page-fetch-and-images` |
+| Branch | `feat/b12b` |
 | PR title | `feat(browser): fetch images in the page and embed them as data` |
 | Size | L planned (about 400 lines of source, 600 of tests); expect more. If the diff passes 900 lines, move the `snapshot` hook parameter and its tests to their own pull request |
 | PR | — |
