@@ -319,22 +319,26 @@ export interface CaptureRead {
  * has no document. One that is still on its first `about:blank` while its `src` or `srcdoc` names
  * another page has not loaded, and an empty page there would be a wrong copy.
  */
-function readableDocumentOf(saved: SavedGetters, iframe: Element): Document | undefined {
+function readableDocumentOf(
+  saved: SavedGetters,
+  iframe: Element,
+  namesAddress: boolean,
+): Document | undefined {
   const { call } = saved
   try {
     const found = call(saved.contentDocument, iframe as HTMLIFrameElement)
     if (found === null) return undefined
     if (call(saved.contentType, found) !== 'text/html') return undefined
+    // The parser has not reached the end, so the tree is only a first part of the page.
+    if (call(saved.readyState, found) === 'loading') return undefined
     const root = call(saved.documentElement, found)
     if (root === null) return undefined
     if (namespaceOf(call(saved.namespaceURI, root)) !== 'html') return undefined
     if (call(saved.localName, root) !== 'html') return undefined
     const url = call(saved.url, found)
-    const src = call(saved.iframeSrc, iframe as HTMLIFrameElement)
     const srcdoc = call(saved.iframeSrcdoc, iframe as HTMLIFrameElement)
     const waitsForSrcdoc = srcdoc !== '' && url !== 'about:srcdoc'
-    const waitsForSrc =
-      srcdoc === '' && src !== '' && src !== 'about:blank' && url === 'about:blank'
+    const waitsForSrc = srcdoc === '' && namesAddress && url === 'about:blank'
     return waitsForSrcdoc || waitsForSrc ? undefined : found
   } catch {
     // A getter the page made throw, or a frame that went away: the host is asked instead.
@@ -342,9 +346,44 @@ function readableDocumentOf(saved: SavedGetters, iframe: Element): Document | un
   }
 }
 
+const HTTP_LETTERS = ['hH', 'tT', 'tT', 'pP']
+
+/**
+ * Whether `text` starts with `http:` or `https:`, in any letter case, after leading blanks. Read by
+ * index, because the page may have replaced the methods of `String`.
+ */
+function startsWithHttpScheme(text: string): boolean {
+  let at = 0
+  while (at < text.length && (text[at] === ' ' || text[at] === '\t' || text[at] === '\n')) at++
+  for (let letter = 0; letter < HTTP_LETTERS.length; letter++, at++) {
+    const expected = HTTP_LETTERS[letter] as string
+    if (text[at] !== expected[0] && text[at] !== expected[1]) return false
+  }
+  if (text[at] === 's' || text[at] === 'S') at++
+  return text[at] === ':'
+}
+
+/**
+ * Whether the `iframe` is told to load a page over the network: its own `src` attribute (as the
+ * walker read it, not as the browser resolves it) holds an `http` or `https` address. An empty
+ * `src` resolves to the parent's address but loads `about:blank`, and a `javascript:` or `data:`
+ * address never leaves its first document or gets another origin.
+ */
+function loadsFromNetwork(element: ElementOp): boolean {
+  for (let at = 0; at < element.attributes.length; at++) {
+    const attribute = element.attributes[at] as Attribute
+    if (attribute.namespace === undefined && attribute.name === 'src') {
+      return typeof attribute.value === 'string' && startsWithHttpScheme(attribute.value)
+    }
+  }
+  return false
+}
+
+/** The address that a hook is asked for: the resolved `src` when it is `http` or `https`, else none. */
 function frameAddressOf(saved: SavedGetters, iframe: Element): string {
   try {
-    return saved.call(saved.iframeSrc, iframe as HTMLIFrameElement)
+    const address = saved.call(saved.iframeSrc, iframe as HTMLIFrameElement)
+    return startsWithHttpScheme(address) ? address : ''
   } catch {
     return ''
   }
@@ -356,12 +395,17 @@ function frameAddressOf(saved: SavedGetters, iframe: Element): string {
  * synchronous pass; any other becomes a request for the host's hook. A frame is found once, at its
  * `iframe`, so no frame is read twice.
  */
-function readChildFrame(reading: Reading, iframe: Element, level: number): FrameId | undefined {
+function readChildFrame(
+  reading: Reading,
+  iframe: Element,
+  element: ElementOp,
+  level: number,
+): FrameId | undefined {
   if (level + 1 > reading.limits.frameDepth) return undefined
   const { saved } = reading
   const frame = reading.nextFrame
   reading.nextFrame += 1
-  const document = readableDocumentOf(saved, iframe)
+  const document = readableDocumentOf(saved, iframe, loadsFromNetwork(element))
   if (document === undefined) {
     saved.append(reading.requests, { frame, url: frameAddressOf(saved, iframe) })
   } else {
@@ -445,7 +489,7 @@ function readDocument(reading: Reading, document: Document, frame: FrameId, leve
       }
       const childFrame =
         element.namespace === 'html' && element.name === 'iframe'
-          ? readChildFrame(reading, node as Element, level)
+          ? readChildFrame(reading, node as Element, element, level)
           : undefined
       append(ops, childFrame === undefined ? element : withChildFrame(element, childFrame))
       const keepsChildren = !(element.namespace === 'html' && element.name === 'textarea')

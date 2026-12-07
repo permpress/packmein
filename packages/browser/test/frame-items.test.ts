@@ -4,7 +4,9 @@ import {
   type AbortSignalLike,
   type CaptureFrame,
   type CaptureItem,
+  type NodeOp,
   PackmeinError,
+  RECORD_LIMITS,
 } from '@packmein/core'
 import { itemsWithHostFrames } from '../src/frame-items.ts'
 import type { SavedGetters } from '../src/getters.ts'
@@ -12,6 +14,7 @@ import type { FrameRequest, WalkResult } from '../src/walk.ts'
 
 const saved = {
   append: (list: unknown[], value: unknown) => list.push(value),
+  plain: () => Object.create(null),
 } as unknown as SavedGetters
 
 const frameRecord = (frame: number): CaptureItem => ({
@@ -134,14 +137,55 @@ test('no hook call starts after the signal is aborted', async () => {
   assert.equal(calls, 0)
 })
 
-test('an id below the free ones, or not a number, does not move the counter', async () => {
+const refused = (error: unknown) => error instanceof PackmeinError && error.code === 'INVALID_INPUT'
+
+test('a hook may not define a frame of the walk, or write into one', async () => {
+  const defines = (frame: number): CaptureFrame =>
+    async function* () {
+      yield frameRecord(frame)
+    }
+  await assert.rejects(itemsOf(defines(0)), refused)
+  // Frame 2 belongs to the second request, not to the first.
+  await assert.rejects(itemsOf(defines(2)), refused)
+  const writes: CaptureFrame = async function* (request) {
+    yield frameRecord(request.frame)
+    yield nodes(0)
+  }
+  await assert.rejects(itemsOf(writes), refused)
+  const early: CaptureFrame = async function* (request) {
+    yield nodes(request.frame)
+  }
+  await assert.rejects(itemsOf(early), refused)
+})
+
+test('a frame that a hook only names as a childFrame is reserved for the next request', async () => {
   const seen: number[] = []
   const hook: CaptureFrame = async function* (request) {
     seen.push(request.firstFreeFrame)
-    yield frameRecord(0)
-    yield { kind: 'frame', frame: Number.NaN, url: '', compatMode: 'standards' }
     yield frameRecord(request.frame)
+    const iframe: NodeOp = {
+      op: 'element',
+      id: 1,
+      parent: 0,
+      namespace: 'html',
+      name: 'iframe',
+      attributes: [],
+      childFrame: request.firstFreeFrame,
+    }
+    yield { kind: 'nodes', frame: request.frame, ops: [iframe] }
   }
   await itemsOf(hook)
-  assert.deepEqual(seen, [3, 3])
+  assert.deepEqual(seen, [3, 4])
+})
+
+test('a hook that holds more items than a capture may is refused', async () => {
+  const hook: CaptureFrame = async function* (request) {
+    yield frameRecord(request.frame)
+    yield {
+      kind: 'nodes',
+      frame: request.frame,
+      ops: new Array(RECORD_LIMITS.nodes + 1).fill({ op: 'text', id: 1, parent: 0, text: '' }),
+    }
+  }
+  await assert.rejects(itemsOf(hook), refused)
 })

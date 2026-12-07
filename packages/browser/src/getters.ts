@@ -36,6 +36,8 @@ export interface SavedGetters extends FrameTools {
   readonly contentType: SavedFunction<string>
   readonly url: SavedFunction<string>
   readonly compatMode: SavedFunction<string>
+  /** `loading` while the parser has not finished the document. */
+  readonly readyState: SavedFunction<string>
   readonly nodeType: SavedFunction<number>
   readonly firstChild: SavedFunction<Node | null>
   readonly nextSibling: SavedFunction<Node | null>
@@ -78,6 +80,7 @@ const WALK_SOURCES: readonly Source[] = [
   ['contentType', 'Document', 'contentType', 'getter'],
   ['url', 'Document', 'URL', 'getter'],
   ['compatMode', 'Document', 'compatMode', 'getter'],
+  ['readyState', 'Document', 'readyState', 'getter'],
   ['nodeType', 'Node', 'nodeType', 'getter'],
   ['firstChild', 'Node', 'firstChild', 'getter'],
   ['nextSibling', 'Node', 'nextSibling', 'getter'],

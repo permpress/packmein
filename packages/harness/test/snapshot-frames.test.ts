@@ -174,6 +174,40 @@ test(
   },
 )
 
+test(
+  'a frame with an empty or script src is read, and the host is not sent a false address',
+  BROWSER_TEST,
+  async () => {
+    const result = await walked(
+      sessions.pageWorld,
+      `document.body.innerHTML = '<iframe src=""></iframe><iframe src="javascript:&quot;&quot;"></iframe>'
+     for (const frame of document.querySelectorAll('iframe')) {
+       frame.contentDocument.body.textContent = 'filled by the page'
+     }`,
+    )
+    assert.deepEqual(frameIds(result), [0, 1, 2])
+    assert.deepEqual(textsOfFrame(result, 1), ['filled by the page'])
+    assert.deepEqual(result.frameRequests, [])
+  },
+)
+
+test(
+  'a frame whose document is still being written is asked of the host',
+  BROWSER_TEST,
+  async () => {
+    const result = await walked(
+      sessions.pageWorld,
+      `document.body.innerHTML = '<iframe></iframe>'
+     const written = document.querySelector('iframe').contentDocument
+     written.open()
+     written.write('<p>first part')`,
+    )
+    await sessions.pageWorld.evaluate(`document.querySelector('iframe').contentDocument.close()`)
+    assert.deepEqual(frameIds(result), [0])
+    assert.deepEqual(result.frameRequests, [{ frame: 1, url: '' }])
+  },
+)
+
 test('a lazy frame that never loaded is asked of the host', BROWSER_TEST, async () => {
   const url = sameOrigin('frame-a.html')
   const result = await walked(
@@ -608,10 +642,10 @@ test(
         'Outer page on the first origin.',
         'Middle frame on the second origin.',
       ])
-      // The inner frame is the host's to supply, and it did not.
+      // The inner frame is the host's to supply, and it did not. Each dropped `src` is a loss too.
       assert.deepEqual(
         result.report.losses.map(({ code }) => code),
-        ['frame-unreadable'],
+        ['reference-dropped', 'frame-unreadable'],
       )
     } finally {
       await server.close()

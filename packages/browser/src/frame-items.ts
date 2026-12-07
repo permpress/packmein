@@ -4,6 +4,7 @@ import {
   type CaptureItem,
   type FrameId,
   PackmeinError,
+  RECORD_LIMITS,
 } from '@packmein/core'
 import type { SavedGetters } from './getters.ts'
 import type { WalkResult } from './walk.ts'
@@ -16,11 +17,54 @@ interface HostFrame {
   firstFreeFrame: FrameId
 }
 
+function refuse(request: { frame: FrameId }, why: string): never {
+  throw new PackmeinError('INVALID_INPUT', `the frame hook for frame ${request.frame} ${why}`)
+}
+
+/** A count that a record may hold, tested with operators because the page may have replaced `Number`. */
+const isFrameId = (value: unknown): value is FrameId =>
+  typeof value === 'number' && value >= 0 && value <= 9007199254740991 && value % 1 === 0
+
+/**
+ * What one hook may define: the frame it was asked for, and frames nested in it that take ids from
+ * `firstFreeFrame` on. It cannot add to a frame of the page's own walk or to another request's frame.
+ * The counter moves past every id that its records define or name as a `childFrame`, so the next
+ * request cannot reuse one.
+ */
+function createScope(saved: SavedGetters, request: { frame: FrameId; firstFreeFrame: FrameId }) {
+  const declared = saved.plain()
+  let firstFreeFrame = request.firstFreeFrame
+  const reserve = (id: unknown): void => {
+    if (isFrameId(id) && id >= firstFreeFrame) firstFreeFrame = id + 1
+  }
+  return {
+    firstFreeFrame: () => firstFreeFrame,
+    check(item: CaptureItem): void {
+      if (item.kind === 'frame') {
+        const own = item.frame === request.frame
+        if (!own && !(isFrameId(item.frame) && item.frame >= request.firstFreeFrame)) {
+          refuse(request, `defined frame ${String(item.frame)}, which it may not`)
+        }
+        declared[item.frame] = true
+        reserve(item.frame)
+      } else if (item.kind === 'nodes' || item.kind === 'stylesheet' || item.kind === 'state') {
+        if (declared[item.frame] !== true) {
+          refuse(request, `sent records for frame ${String(item.frame)} before defining it`)
+        }
+      }
+      if (item.kind === 'nodes') {
+        for (const op of item.ops) if (op.op === 'element') reserve(op.childFrame)
+      }
+    },
+  }
+}
+
 /**
  * The items that the hook gives for one frame, held until it has finished: a hook that throws
  * leaves nothing of the frame behind, so a half-captured page is never written as a whole one. A
  * throw is the host's way to say that it cannot capture the frame, so the frame stays unreadable
- * and the serializer says so; only an abort is passed on.
+ * and the serializer says so. An abort is passed on, and so is a hook that breaks its scope or
+ * holds more items than a capture may.
  */
 async function hostFrame(
   saved: SavedGetters,
@@ -29,24 +73,22 @@ async function hostFrame(
   signal: AbortSignalLike | undefined,
 ): Promise<HostFrame | undefined> {
   const items: CaptureItem[] = []
-  let firstFreeFrame = request.firstFreeFrame
+  const scope = createScope(saved, request)
+  let held = 0
   try {
     for await (const item of captureFrame(request, signal)) {
+      held += item.kind === 'nodes' ? item.ops.length + 1 : 1
+      if (held > RECORD_LIMITS.nodes)
+        refuse(request, `holds more than ${RECORD_LIMITS.nodes} items`)
+      scope.check(item)
       saved.append(items, item)
-      // Only a frame id above the ones already handed out moves the counter on; the packer judges the rest.
-      if (
-        item.kind === 'frame' &&
-        Number.isSafeInteger(item.frame) &&
-        item.frame >= firstFreeFrame
-      ) {
-        firstFreeFrame = item.frame + 1
-      }
     }
   } catch (cause) {
     if (signal?.aborted === true) throw new PackmeinError('ABORTED', ABORTED_MESSAGE, { cause })
+    if (cause instanceof PackmeinError && cause.code === 'INVALID_INPUT') throw cause
     return undefined
   }
-  return { items, firstFreeFrame }
+  return { items, firstFreeFrame: scope.firstFreeFrame() }
 }
 
 /**
@@ -61,7 +103,7 @@ export async function* itemsWithHostFrames(
   captureFrame: CaptureFrame,
   signal: AbortSignalLike | undefined,
 ): AsyncGenerator<CaptureItem> {
-  yield* walked.records
+  for (let at = 0; at < walked.records.length; at++) yield walked.records[at] as CaptureItem
   let firstFreeFrame = walked.firstFreeFrame
   for (let at = 0; at < walked.frameRequests.length; at++) {
     if (signal?.aborted === true) throw new PackmeinError('ABORTED', ABORTED_MESSAGE)
@@ -69,6 +111,8 @@ export async function* itemsWithHostFrames(
     const captured = await hostFrame(saved, captureFrame, { frame, url, firstFreeFrame }, signal)
     if (captured === undefined) continue
     firstFreeFrame = captured.firstFreeFrame
-    yield* captured.items
+    for (let index = 0; index < captured.items.length; index++) {
+      yield captured.items[index] as CaptureItem
+    }
   }
 }
