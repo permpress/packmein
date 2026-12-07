@@ -32,7 +32,7 @@ Replace the drop of D24 for `style` elements and stylesheet records. `serializeF
 
 **In scope:** records of kind `stylesheet` in the document, in a shadow root and in a frame; `media` on the written element; CSS resource slots (image and font types); the loss rules for what stays dropped; the B9e style rows; the end-to-end test from hand-built records.
 
-**Out of scope:** `style` attributes ([B11e](B11e-inline-style-attributes.md)); reading sheets from a page ([B11d](B11d-walker-reads-stylesheets.md)); the `fonts` option and the move of `@font-face` out of shadow trees ([B12d](B12d-fonts.md)); fetching bytes ([B12b](B12b-page-fetch-and-images.md)).
+**Out of scope:** `style` attributes ([B11e](B11e-inline-style-attributes.md)); reading sheets from a page ([B11d](B11d-walker-reads-stylesheets.md)); the `fonts` option and the move of `@font-face` out of shadow trees ([B12d](B12d-fonts.md)); fetching bytes ([B12b](../done/B12b-page-fetch-and-images.md)).
 
 ## Target files
 

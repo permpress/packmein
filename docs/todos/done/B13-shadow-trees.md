@@ -41,7 +41,7 @@ Stop dropping shadow trees. The walker emits a `shadow` operation and the root's
 | `packages/core/src/report.ts`, `packages/browser/src/install.ts` | (D59) the optional report field `shadowRoots` (`tracked` or `open-only`, proposed name), set by the install mode; a closed root written open adds no loss |
 | `packages/browser/src/closed-roots.ts` | (new) the tracker: wraps `Element.prototype.attachShadow` in the page world, stores closed roots in a `WeakMap`, returns the original's result |
 | `packages/browser/src/install.ts`, `install-entry.ts` | in mode `new-document`, install the tracker before page scripts and expose the lookup on the frozen hook object |
-| `packages/browser/src/hooks.ts`, `snapshot.ts` | `closedShadowRoot` comes from the hook object, or from `SnapshotHooks` when the host gives one; add the `hooks` parameter if [B12b](../ready/B12b-page-fetch-and-images.md) has not |
+| `packages/browser/src/hooks.ts`, `snapshot.ts` | `closedShadowRoot` comes from the hook object, or from `SnapshotHooks` when the host gives one; add the `hooks` parameter if [B12b](B12b-page-fetch-and-images.md) has not |
 | `packages/harness/fixtures/shadow-plain/`, `shadow-closed/` | (new) pages, `saved.html`, `fixture.json` |
 | `packages/harness/test/snapshot-shadow.test.ts` | (new) |
 | `docs/agents/layout.md`, `packages/browser/README.md` | document the tracker and what it changes in the page |
