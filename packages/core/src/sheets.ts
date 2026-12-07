@@ -17,17 +17,21 @@ function addTo(map: Map<NodeId, StylesheetRecord[]>, key: NodeId, sheet: Stylesh
 export class FrameSheets {
   private readonly owned = new Map<NodeId, StylesheetRecord[]>()
   private readonly adopted = new Map<NodeId, StylesheetRecord[]>()
-  private left = 0
+  private left: number
+  /** How many sheets the frame holds, whatever has been taken. */
+  readonly total: number
 
   constructor(sheets: readonly StylesheetRecord[]) {
     for (const sheet of sheets) {
       if (sheet.owner === undefined) addTo(this.adopted, sheet.scope, sheet)
       else addTo(this.owned, sheet.owner, sheet)
     }
+    this.total = sheets.length
     this.left = sheets.length
   }
 
-  get count(): number {
+  /** How many sheets nobody has taken yet. */
+  get unclaimed(): number {
     return this.left
   }
 

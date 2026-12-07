@@ -510,6 +510,8 @@ function frameLabel(frame: string): string {
   return frame === '' ? 'top document' : `frame ${frame.slice(0, MAX_FRAME_PATH_SHOWN)}`
 }
 
+const STYLE_WARNING = 'style rules may no longer match'
+
 /**
  * One `nesting-repaired` loss per frame that was repaired, in the order the frames first appear.
  * A loss log merges equal names into counts and shortens long ones, which keeps a long list of
@@ -526,7 +528,8 @@ export function repairLosses(steps: readonly RepairStep[], repaired?: TreeDocume
     if (step.droppedHref) droppedLinks.set(frame, (droppedLinks.get(frame) ?? 0) + 1)
   }
   return [...logs].flatMap(([frame, log]) => {
-    const warning = repaired && holdsStyle(documentOfFrame(repaired, frame)) ? STYLE_WARNING : ''
+    const warning =
+      repaired && holdsStyle(documentOfFrame(repaired, frame)) ? `; ${STYLE_WARNING}` : ''
     const repair = {
       code: 'nesting-repaired',
       detail: `${frameLabel(frame)}: ${log.losses()[0]?.detail}${warning}`,
@@ -537,8 +540,6 @@ export function repairLosses(steps: readonly RepairStep[], repaired?: TreeDocume
     return [repair, { code: 'reference-dropped', detail: `${frameLabel(frame)}: href (${links})` }]
   })
 }
-
-const STYLE_WARNING = '; style rules may no longer match'
 
 /** The document of the frame whose iframe stands at `framePath`, or `undefined` when the path fits no iframe. */
 function documentOfFrame(doc: TreeDocument, framePath: string): TreeDocument | undefined {

@@ -440,9 +440,10 @@ const SHEETLESS_PARENTS: ReadonlySet<string> = new Set(['html', 'select', 'optgr
 
 /**
  * A dropped `style` or `link` leaves its sheets at its own position, so the cascade order holds.
- * A `style` that is replaced by its sheets is no loss; one with no sheet is.
+ * A `style` that is replaced by its sheets is no loss; one with no sheet is. A `link` is always
+ * dropped by policy, so it keeps its loss even when its sheets are written.
  */
-function writeDroppedElement(
+function writeSheetsOfDroppedElement(
   writer: Writer,
   source: SourceElement,
   fate: Extract<ElementFate, { action: 'drop' }>,
@@ -457,7 +458,10 @@ function writeDroppedElement(
   for (const sheet of sheets) writeSheet(writer, parent, sheet)
 }
 
-/** What a sheet's `url()` becomes: a token in a data address, or the neutral value when the resource cannot stand there. */
+/**
+ * What a sheet's `url()` becomes: a token in a data address, or the neutral value when the resource
+ * cannot stand there. The rewriter writes the same neutral value for a reference it cannot supply.
+ */
 function sheetUrl(writer: Writer, { resource, context }: CssResourceSegment): string {
   const address = claimDataAddress(writer, CSS_RESOURCE_SLOTS[context], resource)
   return address === undefined ? NEUTRAL_URL : `url("${address}")`
@@ -475,7 +479,8 @@ function sheetText(writer: Writer, sheet: StylesheetRecord): string {
     .join('')
   const { text, hadControlCharacter } = cleanText(withNewlines(joined))
   if (hadControlCharacter) writer.log.note('control-character-replaced', 'style element')
-  // The rewriter writes every `<` as an escape. Raw text ends at `</style`, so one would be a hole.
+  // An invariant, not a loss: the rewriter writes every `<` as an escape and a data address holds
+  // none. Raw text ends at `</style`, so one that got here would end the sheet early.
   if (text.includes('<')) {
     throw new PackmeinError('UNSAFE_OUTPUT', 'the rewritten stylesheet holds a "<"')
   }
@@ -512,7 +517,7 @@ function writeChild(writer: Writer, child: SourceChild, parent: TreeElement): vo
   }
   const fate = judgeElement(child.op)
   if (fate.action === 'drop') {
-    writeDroppedElement(writer, child, fate, parent)
+    writeSheetsOfDroppedElement(writer, child, fate, parent)
     return
   }
   if (fate.name === 'iframe') {
@@ -544,7 +549,8 @@ function writeShadowRoot(writer: Writer, shadow: SourceShadow, host: TreeElement
   const template = appendElement(writer, host, 'template', [['shadowrootmode', 'open']])
   template.content = []
   for (const child of shadow.children) writeChild(writer, child, template)
-  // A sheet is one level below the template: past the depth limit it stays unwritten.
+  // A sheet is one level below the template. Past the depth limit it stays untaken, and the end of
+  // the document reports it as `style-dropped`.
   if (shadow.depth < MAX_ELEMENT_DEPTH) {
     for (const sheet of writer.sheets.takeAdopted(shadow.id)) writeSheet(writer, template, sheet)
   }
@@ -588,7 +594,7 @@ function chargeNodeBudget(
   ops: unknown,
   document: DocumentSource,
 ): void {
-  const unwritten = document.stateRecords + document.sheets.count
+  const unwritten = document.stateRecords + document.sheets.total
   writer.used.nodes += (Array.isArray(ops) ? ops.length : 0) + unwritten
   if (writer.used.nodes > RECORD_LIMITS.nodes) {
     throw invalidInput(frame, `the frames hold more than ${RECORD_LIMITS.nodes} operations`)
@@ -796,8 +802,9 @@ function countIgnored(frame: FrameId, ignored: unknown): number {
  */
 function copiedSheets(frame: FrameId, stylesheets: unknown): FrameSheets {
   if (stylesheets === undefined) return new FrameSheets([])
-  if (!Array.isArray(stylesheets))
+  if (!Array.isArray(stylesheets)) {
     throw invalidInput(frame, 'the stylesheet records are not a list')
+  }
   const count = stylesheets.length
   if (count > RECORD_LIMITS.nodes) {
     throw invalidInput(frame, `${count} stylesheet records, over ${RECORD_LIMITS.nodes}`)
@@ -840,7 +847,7 @@ function writeDocument(shared: Shared, document: DocumentSource, depth: number):
   if (source) writeStrays(writer, html, source, head, body)
   closeElement(writer, html)
   // A sheet that no element or scope of the written tree took was not written.
-  for (let count = 0; count < writer.sheets.count; count += 1) {
+  for (let count = 0; count < writer.sheets.unclaimed; count += 1) {
     writer.log.note('style-dropped', 'stylesheet record')
   }
 

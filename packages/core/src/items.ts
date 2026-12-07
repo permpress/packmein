@@ -68,16 +68,19 @@ function copyNodes(raw: Record<string, unknown>): NodesRecord {
   return { kind: 'nodes', frame, ops: copies }
 }
 
+const isCssContext = (value: unknown): value is CssContext =>
+  CSS_CONTEXTS.includes(value as CssContext)
+
 /** One segment of a stylesheet: text, or a handle with its context. Only its shape is judged here. */
 function copySegment(segment: unknown, index: number): CssSegment {
-  if (typeof segment === 'string') return segment
-  if (!isRecordObject(segment))
-    return refuse(`segment ${index} of a stylesheet has a shape no record has`)
-  const { resource, context } = segment
-  if (typeof resource !== 'string' || !CSS_CONTEXTS.includes(context as CssContext)) {
+  if (typeof segment === 'string') {
+    return segment
+  }
+  const { resource, context } = isRecordObject(segment) ? segment : ({} as Record<string, unknown>)
+  if (typeof resource !== 'string' || !isCssContext(context)) {
     return refuse(`segment ${index} of a stylesheet has a shape no record has`)
   }
-  return { resource: shortText(resource, 'a segment handle'), context: context as CssContext }
+  return { resource: shortText(resource, 'a segment handle'), context }
 }
 
 /** The packer keeps the segments until the serializer writes them, so their text is bounded here. */
