@@ -11,10 +11,18 @@ Todos that can be claimed once everything in their `Depends on` is in `done/`. C
 | [B10d](B10d-chunked-transfer-from-the-page.md) | The page keeps the output and hands it out one chunk per evaluate (D55) |
 | [B10e](B10e-step-timeout-closes-the-browser.md) | Every Chrome test step runs under a limit, and a step that times out closes its browser (D104, D105) |
 | [B10g](B10g-sinkhole-unreadable-request-and-bad-settlems.md) | The sinkhole lists an unreadable request at once, `refusedConnections` races its wait against a lost page, and `settleMs` is range-checked (D139 to D141) |
+| [B13b](B13b-closed-root-fallback-order-and-this.md) | The closed-root fallback order tested on Node, the hook called with `this` undefined (D168) |
+| [C5d](C5d-frame-capture-follow-ups.md) | A failed target tree is an error, cheaper owner lookup, four Chrome tests that ran on fakes (D167, D172) |
+| [R4](R4-fix-two-flaky-tests.md) | Find the causes of two flaky tests and fix both without weakening them |
+| [R5](R5-split-hostile-topics-2-and-refresh-slow-tests.md) | Split `hostile-topics-2.test.ts` and re-measure `SLOW_TESTS` |
 | [B11e](B11e-inline-style-attributes.md) | Inline `style` attributes |
 | [B11d](B11d-walker-reads-stylesheets.md) | Walker reads stylesheets |
 | [B11f](B11f-keep-fragment-url-references.md) | Keep a CSS `url(#id)` that loads nothing |
+| [B11g](B11g-oversized-sheet-is-dropped-alone.md) | A stylesheet that grows past the limit after escaping is dropped alone with `style-dropped` (D164) |
+| [B11h](B11h-fragment-url-in-svg-reference-properties-only.md) | A fragment-only `url()` is kept only in SVG reference properties (D165) |
+| [B11i](B11i-e8-css-spike-cases-as-test-rows.md) | The 14 CSS cases of the E8 spike as test rows |
 | [B12c](B12c-srcset-and-picture.md) | `srcset` and `picture` |
+| [B12h](B12h-page-fetch-follow-ups.md) | Page fetch: a 30 s deadline per resource, prefixed handles, a hardened fetch stage (D166, D170) |
 | [B12d](B12d-fonts.md) | Fonts: embed, local, omit; hoist out of shadow trees |
 | [B12e](B12e-media-option.md) | Video and audio by the `media` option; a video's current frame as its poster |
 | [B12f](B12f-list-refused-and-empty-resources.md) | Refused and empty resources appear in `Report.resources` with computed bytes and hash; a header hash must be 64 lowercase hex or `INVALID_INPUT` (D106, D109) |

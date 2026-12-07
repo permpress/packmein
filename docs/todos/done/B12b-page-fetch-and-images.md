@@ -164,3 +164,4 @@ The walker now turns image `src` values into resource handles, and `snapshot` fe
 - Re-fetched bytes may differ from the drawn ones. Nothing detects the difference; the only signal is `via: 'fetch'` (D74).
 - An `input` of type image is requested whether or not the browser showed it; a host `fetchResource` must apply its own network policy.
 - `make ci`: the gate is GitHub's `code` job (see the pull request). Locally: `pnpm run check-code`; the whole core and browser suites on Node (802) and Bun; `snapshot-image.test.ts` (26), `server.test.ts` and `manifest.test.ts` one at a time. No local `ci-queue.sh` run: the machine's load was far above 100.
+- Answered 2026-12-07 (D166, D170): the deadline is 30 s by default, and the rest stays as built. [B12h](../ready/B12h-page-fetch-follow-ups.md) builds the deadline, the handle prefix and the hardened fetch stage.
