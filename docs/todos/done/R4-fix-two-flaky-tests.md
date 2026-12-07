@@ -137,12 +137,14 @@ Worker test 40 of 40; service-worker test 20 of 20; `boxes.test.ts` "font" 8 of 
 - The Opus review of the removed `pageEnded` change is described under items 3 and 5.
 - Opus, first round: the service-worker wait hung to the 60 s limit for a waiting worker or a stuck install (fixed: `installed` counts, plus the 10 s bound); the cost fix missed a late `ps` snapshot (fixed: `readNow`).
 - Opus, second round: the limit test did not show the limit holding (fixed); a doubt that `Network.responseReceived` arrives for a missing worker script (kept: without it the missing-script case ran to the 60 s limit in my run, and with it 11 s).
+- The service-worker settling had both Opus rounds on the bounded version (installed counts, 10 s cap). The readability edits made after the second round, and the sinkhole diagnostics, were not reviewed by Opus again.
 - Readability: a fresh agent's review is in its own commit.
 - Writing review of this record: a self-review.
 
 ### Deviations and what is open
 
 - The todo expected 50 runs under load per test and a `commands.md` line; both are not done. Nothing failed locally, so there was nothing to compare, and no rule was added. The owner accepted the logs, the confirmed worker cause, the planted faults and the diagnostics as the evidence.
+- Follow-up, not built: `in-chrome.ts` builds its own refusal error in `refusedConnections` and does not yet append `silentConnections()`; it is not a one-line change, so it is left out of this pull request.
 - Not reproduced at all: items 2 (cause not shown), 3 and 5, and 4.
 - Whether the cost failure was a killed `ps` or a late snapshot stays open until a CI failure prints its `reads` message.
 - No changeset (D23).
