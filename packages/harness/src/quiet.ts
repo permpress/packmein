@@ -15,12 +15,27 @@ export function unlessAborted<T>(signal: AbortSignal, work: Promise<T>): Promise
   })
 }
 
-/** Resolves once the count has stayed the same for the quiet time. */
-export async function fallQuiet(count: () => number, signal: AbortSignal): Promise<void> {
+/**
+ * Resolves once the count has stayed the same for the quiet time and `isSettled` says that what the
+ * page started has finished. Something that has not finished may be silent for longer than the
+ * quiet time on a loaded machine, so the wait checks that state. A state that never comes, such as
+ * a worker that waits for ever, ends the wait after `settleLimitMs`, and the page is read as it is.
+ * The signal ends the wait too.
+ */
+export async function fallQuiet(
+  count: () => number,
+  signal: AbortSignal,
+  {
+    isSettled = () => true,
+    settleLimitMs = 0,
+  }: { isSettled?: () => boolean; settleLimitMs?: number } = {},
+): Promise<void> {
+  const settleDeadline = Date.now() + settleLimitMs
+  const isStillSettling = () => !isSettled() && Date.now() < settleDeadline
   let before: number
   do {
     before = count()
     // An abort also cancels the timer, and the signal's own reason is the one thrown.
     await unlessAborted(signal, sleep(QUIET_MS, undefined, { signal }))
-  } while (count() !== before)
+  } while (count() !== before || isStillSettling())
 }

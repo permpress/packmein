@@ -1,6 +1,6 @@
 // Tests of the size, time and memory that a saved file costs.
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -85,6 +85,46 @@ test('memory that cannot be read is missing and not zero', async () => {
   assert.ok(run.milliseconds >= 0)
 })
 
+test('a read that the work waits for sees the process list while the work is still running', async () => {
+  const folder = await mkdtemp(join(tmpdir(), 'packmein-late-ps-'))
+  try {
+    // A `ps` that takes its snapshot 1.5 s after it starts, as one does on a loaded machine: it
+    // lists a process only if the browser, here a file, is still there by then.
+    const alive = join(folder, 'browser-is-up')
+    const latePs = join(folder, 'late-ps')
+    await writeFile(
+      latePs,
+      [
+        '#!/bin/sh',
+        'sleep 1.5',
+        `[ -e "${alive}" ] && echo "1234 chrome --user-data-dir=marker-of-this-run"`,
+        'exit 0',
+        '',
+      ].join('\n'),
+    )
+    await chmod(latePs, 0o755)
+    const run = await measured(
+      'marker-of-this-run',
+      async (readNow) => {
+        await writeFile(alive, '')
+        await readNow()
+        await rm(alive)
+      },
+      latePs,
+    )
+    assert.equal(run.peakMemoryBytes, 1234 * 1024)
+  } finally {
+    await rm(folder, { recursive: true, force: true })
+  }
+})
+
+test('memory that no read could find says why', async () => {
+  const run = await measured('no-process-has-this', async () => 7, 'no-such-ps-command')
+  assert.equal(run.peakMemoryBytes, undefined)
+  assert.ok(run.reads.tried > 0)
+  assert.match(run.reads.problems.join('; '), /ps failed \(ENOENT\)/)
+})
+
 test('time and peak memory of opening each fixture are recorded', BROWSER_TEST, async (t) => {
   const tempRoot = await mkdtemp(join(tmpdir(), 'packmein-cost-test-'))
   try {
@@ -93,17 +133,19 @@ test('time and peak memory of opening each fixture are recorded', BROWSER_TEST, 
       const open = () =>
         measured(
           tempRoot,
-          () => watchIsolated(url, { tempRoot, waitsForSilentConnections: false }),
+          (readNow) =>
+            watchIsolated(url, { tempRoot, waitsForSilentConnections: false, beforeStop: readNow }),
           'ps',
         )
-      // A loaded machine may answer `ps` too late to see a short run; one more try is fair.
-      let run = await open()
-      if (run.peakMemoryBytes === undefined) run = await open()
+      const run = await open()
       assert.ok(run.milliseconds > 0)
       // The memory may be unreadable where `ps` differs; then it must say so and not read as zero.
       // Where `ps` is known to work, the memory must be read: a quiet failure would record nothing.
       if (process.platform === 'darwin' || process.platform === 'linux')
-        assert.ok((run.peakMemoryBytes ?? 0) > 1_000_000, `${name}: no memory was read`)
+        assert.ok(
+          (run.peakMemoryBytes ?? 0) > 1_000_000,
+          `${name}: no memory was read in ${run.reads.tried} tries: ${run.reads.problems.join('; ')}`,
+        )
       const megabytes =
         run.peakMemoryBytes === undefined
           ? 'missing'

@@ -24,6 +24,7 @@ import {
   scanFile,
   shortAddress,
 } from './scan.ts'
+import { serviceWorkersAreSettled } from './service-workers.ts'
 import { startSinkhole } from './sinkhole.ts'
 
 // A first start of Chrome on a busy machine has taken 17 seconds.
@@ -439,6 +440,13 @@ export async function attachNewPage(devTools: DevTools): Promise<string> {
 }
 
 /**
+ * The longest the read waits for the page's service workers to finish starting. A worker that
+ * waits for another to leave, or whose install never ends, does not finish, and the page is read
+ * without it, as it was before the wait.
+ */
+const SERVICE_WORKER_LIMIT_MS = 10_000
+
+/**
  * Opens `url` in a new page of the browser and reports what the page does. `countConnections` only
  * helps to tell when the page has fallen quiet, so its count must never fall; reporting the
  * connections is the caller's job.
@@ -494,7 +502,10 @@ export async function watchPage(
   )
   if (errorText) throw new Error(`could not open ${url}: ${errorText}`)
   await unlessAborted(watchingFailed, loaded.promise)
-  await fallQuiet(() => events.length + countConnections(), watchingFailed)
+  await fallQuiet(() => events.length + countConnections(), watchingFailed, {
+    isSettled: () => serviceWorkersAreSettled(events),
+    settleLimitMs: SERVICE_WORKER_LIMIT_MS,
+  })
   await unlessAborted(watchingFailed, followed.settled())
   const attached = followed.attachedCount()
   const tree = await captureFrameTree(sessionId, followed, events, sendToPage)
@@ -562,6 +573,8 @@ export interface IsolatedWatchOptions extends ReadOptions {
    * the wait. The wait counts against `timeLimitMs`.
    */
   waitsForSilentConnections?: boolean | undefined
+  /** Awaited once the page is read and before the browser stops, while the browser is still up. */
+  beforeStop?: (() => Promise<void>) | undefined
 }
 
 /**
@@ -578,8 +591,9 @@ export async function watchIsolated(
     readResources,
     readPixels,
     waitsForSilentConnections = true,
+    beforeStop,
   }: IsolatedWatchOptions = {},
-): Promise<{ page: PageReport; notPassedOn: string[] }> {
+): Promise<{ page: PageReport; notPassedOn: string[]; silentConnections: string[] }> {
   const sinkhole = await startSinkhole(localOrigins)
   try {
     const chromeOptions = { proxyPort: sinkhole.port, timeLimitMs, tempRoot }
@@ -589,13 +603,20 @@ export async function watchIsolated(
         readResources,
         readPixels,
       })
+      // Whatever the caller still has to do with the browser comes first, so that nothing is left
+      // between the last check of the sinkhole and the stop.
+      await beforeStop?.()
       // Wait before stopping: the stop would cut a connection that is about to name its destination,
       // and it would be listed as naming none. A connection opened after the wait is still listed,
       // as silent, because `notPassedOn()` is read once the browser has stopped.
       if (waitsForSilentConnections) await sinkhole.settled()
       return report
     })
-    return { page, notPassedOn: sinkhole.notPassedOn() }
+    return {
+      page,
+      notPassedOn: sinkhole.notPassedOn(),
+      silentConnections: sinkhole.silentConnections(),
+    }
   } finally {
     await sinkhole.close()
   }

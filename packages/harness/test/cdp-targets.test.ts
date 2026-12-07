@@ -129,8 +129,12 @@ test('a dedicated worker is attached, set up and marked as a worker', BROWSER_TE
         assert.ok(worker?.url.endsWith('/scratch/worker.js'))
         assert.deepEqual(commands, ['setup of the worker'])
         assert.equal(worker?.parentSessionId, tree.targets()[0]?.sessionId)
-        // Resumed: a worker still waiting for the debugger answers nothing.
-        assert.equal(await evaluate(worker as Target, 'self.started'), true)
+        // Resumed: a worker still waiting for the debugger answers nothing. One that has just been
+        // let run may answer before its script has, so the test waits for the script's own mark.
+        await until(
+          'the worker script to run',
+          async () => (await evaluate(worker as Target, 'self.started')) === true,
+        )
       })
     },
   )
