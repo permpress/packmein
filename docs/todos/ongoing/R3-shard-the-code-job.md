@@ -1,15 +1,15 @@
 # R3: Shard the `code` job so a pull request's CI takes 6 to 8 minutes
 
-> Proposed, awaiting the owner. Do not claim this todo until the owner has said yes. No decision number exists yet; the owner's answer to the open questions at the end becomes one.
+> Approved by the owner on 2026-12-07. The owner's answers are under "Owner answers of 2026-12-07" at the end. A docs agent records them as a numbered decision in the plan; this todo cites them as the owner answers of 2026-12-07.
 
 | Field | Value |
 |---|---|
 | ID | `R3` |
-| Status | `ready` |
+| Status | `ongoing` |
 | Plan | [packmein v1](../../plans/packmein-v1.md), section 9.2 (CI follow-up) |
 | Depends on | None |
 | ADRs | None |
-| Branch | `ci/r3-shard-the-code-job` |
+| Branch | `ci/r3-shard-code-job` |
 | PR title | `ci: split the code job into static, sharded Node and Bun jobs` |
 | Size | M (about 120 lines of workflow, 80 of script, 80 of tests, and the docs) |
 | PR | — |
@@ -150,11 +150,18 @@ gh pr checks <number> --watch
 - A split by file cannot beat the longest file. If `hostile.test.ts` dominates, the target needs a file split first.
 - Setup is repeated per shard, about 90 seconds each; a cache miss on the pnpm store or on the Playwright browsers costs more.
 - A hand-kept heavy-file list goes stale. The `--check` keeps coverage whole but not balance; the todo accepts that and checks balance in the acceptance run.
-- Open questions for the owner: (1) Is 50 percent more total minutes acceptable? (2) N = 3, or 4? (3) May the first step run the measurement on a spike branch? (4) Should `hostile.test.ts` be split first?
+- The four open questions are answered below.
+
+## Owner answers of 2026-12-07
+
+1. Approve R3. About 50 percent more total Linux Actions minutes is accepted.
+2. Use three Node shards (N = 3), then measure.
+3. The measurement step may run on a spike branch. A few workflow runs of Actions minutes are allowed for it.
+4. Split `hostile.test.ts` first if it takes more than about 5 minutes alone on a runner.
 
 ## Definition of done
 
-- [ ] Claimed: first commit moved this file `ready/` -> `ongoing/`, after the owner's yes
+- [x] Claimed: first commit moved this file `ready/` -> `ongoing/`, after the owner's yes (2026-12-07)
 - [ ] Follows the applicable guidelines
 - [ ] Both `/code-review` rounds run per `AGENTS.md`; findings and fixes in commit messages
 - [ ] `/write-readable-code` run on the script; findings fixed or explained
