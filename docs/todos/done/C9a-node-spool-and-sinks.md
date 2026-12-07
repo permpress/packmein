@@ -110,20 +110,20 @@ make ci
 ### What was built
 
 - `fileSpool(directory, { maxBytes })` makes a folder with `mkdtemp` under `directory` (mode 0700) and keeps each resource in one file of mode 0600. A handle is a key in a map and never a file name. It remembers each chunk's length, so a read gives back the chunks as they were written. `maxBytes` bounds the bytes held at once, and `discard` gives bytes back. The default is 4 GiB (D77).
-- `fileSink(path)` refuses a missing folder and a directory at once, before any capture work. It makes `<path>.<random>.partial` at the first write, and `close()` syncs it and renames it over `path`. `discard()` removes the partial file. A failed write removes it as well and raises an error that names the path.
-- `streamSink(writable)` finishes each write when the stream has taken the bytes. It keeps one error listener for its whole life and fails every write after the first failure. It never ends the stream.
+- `fileSink(path)` refuses a missing folder and a directory before any capture work starts. It makes `<path>.<random>.partial` at the first write, and `close()` syncs it and renames it over `path`. `discard()` removes the partial file. A failed write removes it as well and raises an error that names the path.
+- `streamSink(writable)` finishes each write when the stream has taken the bytes. It keeps one error listener until `detach()` and fails every write after the first failure. It never ends the stream.
 - `FileSink` adds `close` and `discard` to core's `Sink`, which has only `write`.
 - `test/spool-pack.test.ts` packs a page of eight 24 MiB images (output 268 MB) through `pack` with the file spool and the file sink. A second case plants a verifier failure.
 
 ### Measured
 
-On a laptop (macOS, Node 24.19 and Bun 1.4.4): the 200 MiB run took 8 to 19 s on Node (depending on load) with a peak resident size of about 145 MiB, and 47 s on Bun with 42 MiB. E4 gives no figure that fits this run, so none is asserted. It leaves one output file and no spool folder.
+The 200 MiB run was measured on a laptop (macOS). On Node 24.19 it took 8 to 19 s, depending on load, and peaked at about 145 MiB resident. On Bun 1.4.4 it took 47 s and peaked at 42 MiB. E4 gives no figure that fits this run, so none is asserted. The run leaves one output file and no spool folder.
 
 ### Deviations
 
 - `fileSpool` is `async` and returns a promise, because the folder is made when the spool is made. The todo does not say.
 - Failures of the file system, such as a full disk, are `INVALID_INPUT` with the path in the message. The plan has no code for them. See the question below.
-- `streamSink` waits for each write's callback, not for `drain`. This also reports an error of that write. It keeps an error listener until `detach()`, which the todo does not mention.
+- `streamSink` waits for each write's callback, not for `drain`. Waiting on the callback also reports any error from that write. It keeps an error listener until `detach()`, which the todo does not mention.
 - `fileSpool` counts a chunk's bytes before it writes, so concurrent writes cannot pass `maxBytes`; `release()` waits for writes in flight and may be called again after it failed.
 - The planted-fault check ("write the output file before verification") was not run as a mutation. The refused-page case would fail then, because the sink opens its file at the first write and the verifier runs first.
 
@@ -140,8 +140,8 @@ On a laptop (macOS, Node 24.19 and Bun 1.4.4): the 200 MiB run took 8 to 19 s on
 
 ### Reviews
 
-- Opus round 1 and round 2, and the readability review: see the commit messages of the PR.
-- Prose: drafted with the writing rules and reviewed with `writing-review`.
+- Opus round 1 found 2 high and 4 medium or low problems (an abort could leave the spool folder, a short write could commit a truncated file, a listener leak, accounting during a discard, a concurrent first write, a link to a directory). All are fixed. Round 2 and the readability review are in the commit messages.
+- Prose: reviewed by a fresh subagent with `writing-review`; its findings are fixed.
 
 ### Checks
 

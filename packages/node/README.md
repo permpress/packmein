@@ -55,11 +55,11 @@ A Chrome that runs as root on Linux cannot start its sandbox. `launchChrome` doe
 
 ## Spool and sinks
 
-`fileSpool(directory, { maxBytes? })` is a `Spool` that keeps each resource in a file, so a large page does not live in memory. It makes a folder of mode 0700 under `directory`, with files of mode 0600, and `release()` removes the folder (twice is fine). `maxBytes` bounds the bytes held at once and defaults to 4 GiB; a write past it fails with `INVALID_INPUT` and the spool stays usable. Pass a folder on a disk with room, because a page of 200 MiB can fill a small `tmpfs`; `TMPDIR` is the usual choice. No option picks the folder for you yet.
+`fileSpool(directory, { maxBytes? })` is a `Spool` that keeps each resource in a file, so a large page does not live in memory. It makes a folder of mode 0700 under `directory`, with files of mode 0600, and `release()` removes the folder (a second call does nothing). `maxBytes` bounds the bytes held at once and defaults to 4 GiB; a write past it fails with `INVALID_INPUT` and the spool stays usable. No option picks the folder for you yet, so pass one on a disk with room, because a page of 200 MiB can fill a small `tmpfs`; `TMPDIR` is the usual choice.
 
-`fileSink(path)` writes the packed file safely. It writes to `<path>.<random>.partial` beside `path`, and `close()` renames it over `path`, so a reader never sees half a file and an old file stays until the new one is complete. Call `close()` after `pack` returns and `discard()` when anything failed. A symbolic link at `path` is replaced and its target is not touched. A missing folder or a directory at `path` is refused at once.
+`fileSink(path)` writes the packed file safely. It writes to `<path>.<random>.partial` beside `path`, and `close()` renames it over `path`, so a reader never sees half a file and an old file stays until the new one is complete. Call `close()` after `pack` returns and `discard()` when anything failed. A symbolic link at `path` is replaced and its target is not touched. A missing folder or a directory at `path` is refused before any capture work starts. The new file has mode 0600.
 
-`streamSink(writable)` writes to a stream such as `process.stdout`, one write at a time, waiting until the stream takes the bytes. A closed pipe rejects the write. It does not end the stream.
+`streamSink(writable)` writes to a stream such as `process.stdout`, one write at a time, waiting until the stream takes the bytes. A closed pipe rejects the write. It does not end the stream. It keeps an error listener on the stream until `detach()`, so call that when the run is over.
 
 ```ts
 const spool = await fileSpool(tmpdir())
