@@ -32,17 +32,17 @@ async function* itemsOfRequest(
   try {
     const { url, frame, kind } = request
     for await (const item of fetchResource({ url, frame, kind }, signal)) {
-      hasHeader = true
-      if (item.kind === 'resource') {
-        yield { ...item, handle: request.handle, url: shownAddress(request.url) }
-      } else if (item.kind === 'chunk') {
-        yield { ...item, handle: request.handle }
-      } else {
+      const expectedKind = hasHeader ? 'chunk' : 'resource'
+      if (item.kind !== expectedKind) {
         throw new PackmeinError(
           'INVALID_INPUT',
-          'the byte fetcher gave a record that is not a resource',
+          `the byte fetcher gave a ${item.kind} ${hasHeader ? 'after its header' : 'first'}`,
         )
       }
+      hasHeader = true
+      yield item.kind === 'resource'
+        ? { ...item, handle: request.handle, url: shownAddress(request.url) }
+        : { ...item, handle: request.handle }
     }
   } catch (cause) {
     if (signal?.aborted === true) {
@@ -60,7 +60,7 @@ async function* itemsOfRequest(
 /**
  * The resource records and chunks for every request that the walks found, one request after the
  * other, as the page route gives them after its records. Frames are walked apart, so two requests
- * may carry one handle: the first is kept (loaded if any of them with its address is), because one handle is one resource in the packer.
+ * may carry one handle: the first is kept, because one handle is one resource in the packer. If another request with the same address shows it loaded, that one is kept instead.
  */
 export async function* itemsOfResources(
   requests: readonly FrameResourceRequest[],

@@ -448,13 +448,35 @@ export async function packTopFrame(
     options.verify === undefined
       ? chromeVerifier(tab.client, { signal })
       : { verify: options.verify, close: async () => {} }
+  // `pack` releases the spool it is given. The fetcher writes to and discards from the same spool,
+  // so `pack` gets one whose release waits until the fetcher has stopped.
+  const packSpool: Spool | undefined =
+    spool === undefined
+      ? undefined
+      : {
+          write: (handle, index, data) => spool.write(handle, index, data),
+          read: (handle) => spool.read(handle),
+          discard: (handle) => spool.discard(handle),
+          release: async () => {},
+        }
   let capture: TopFrameCapture | undefined
+  // Stops the fetcher before the spool is released, and gives the first failure of the cleanup.
+  const cleanUp = async (): Promise<{ error: unknown } | undefined> => {
+    const releaseFailure = await capture?.release().then(
+      () => undefined,
+      (error: unknown) => ({ error }),
+    )
+    await spool?.release().catch(() => {})
+    await verifier.close().catch(() => {})
+    return releaseFailure
+  }
+  let report: Report
   try {
     capture = await captureTopFrame(tab, url, options)
-    return await pack(capture.items, {
+    report = await pack(capture.items, {
       verify: verifier.verify,
       sink,
-      ...(spool === undefined ? {} : { spool }),
+      ...(packSpool === undefined ? {} : { spool: packSpool }),
       route: 'chrome',
       version,
       losses: capture.losses,
@@ -470,9 +492,11 @@ export async function packTopFrame(
       },
     })
   } catch (error) {
+    // The failure that ended the capture is the one to report, not one of its cleanup.
+    await cleanUp()
     throw unwrapVerifierRefusal(error) ?? error
-  } finally {
-    await capture?.release()
-    await verifier.close().catch(() => {})
   }
+  const releaseFailure = await cleanUp()
+  if (releaseFailure !== undefined) throw releaseFailure.error
+  return report
 }

@@ -155,3 +155,21 @@ test('items read after the fetcher stopped fail the capture, not the image', asy
   })
   await assert.rejects(collected([request('http://a.test/1.png')], stopped), { code: 'ABORTED' })
 })
+
+test('a stream that gives a chunk first leaves the resource failed, and a second header fails the capture', async () => {
+  const chunkFirst: FetchResource = async function* (given) {
+    yield { kind: 'chunk', handle: given.url, index: 0, data: new Uint8Array(1), last: true }
+  }
+  const items = await collected([request('http://a.test/1.png')], chunkFirst)
+  assert.deepEqual(
+    items.map((item) => (item.kind === 'resource' ? item.status : item.kind)),
+    ['failed'],
+  )
+  const twoHeaders: FetchResource = async function* (given) {
+    yield { kind: 'resource', handle: given.url, url: given.url, status: 'loaded', bytes: 1 }
+    yield { kind: 'resource', handle: given.url, url: given.url, status: 'loaded', bytes: 1 }
+  }
+  await assert.rejects(collected([request('http://a.test/1.png')], twoHeaders), {
+    code: 'INVALID_INPUT',
+  })
+})
