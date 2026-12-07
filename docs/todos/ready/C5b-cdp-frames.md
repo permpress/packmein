@@ -1,6 +1,6 @@
 # C5b: Capture child frames, cross-origin ones included
 
-> **B14 is done; B14a must merge first.** [B14](../done/B14-frames.md) built the in-page frame walk and its `captureFrame` hook. [B14a](B14a-captured-frames-lose-nothing.md) adds the frame identity (`parent` and `index`) to the request, which this todo uses, and settles the `src` loss and the over-limit frame. Do not claim C5b until B14a is in `done/`. The step on linking frames below changes with it.
+> **B14 and B14a are done.** [B14](../done/B14-frames.md) built the in-page frame walk and its `captureFrame` hook. [B14a](../done/B14a-captured-frames-lose-nothing.md) added the frame identity (`parent` and `index`) to the request, settled the `src` loss and made an over-limit frame fail alone. Its record lists what this todo can rely on.
 
 > **Decided 2026-12-06 (D113).** The owner chose 'Fold into C5b (Recommended)': a prerendered page that becomes the shown document gets the viewport in this todo (see the step on prerendered pages), as C3's record left open.
 

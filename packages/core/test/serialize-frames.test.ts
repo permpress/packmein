@@ -556,3 +556,12 @@ for (const name of ADDRESS_ATTRIBUTES) {
     assert.deepEqual(lossCodes(captured), name === 'src' ? [] : expected)
   })
 }
+
+test('a captured frame whose own iframe has no records loses its address only once', () => {
+  const parent = frameInput(1, [iframeOf(2, { src: 'https://example.test/inner' })])
+  const result = serializeWithFrames([iframeOf(1, { src: 'https://example.test/outer' })], [parent])
+  assert.deepEqual(result.losses, [
+    { code: 'reference-dropped', detail: 'src (1)' },
+    { code: 'frame-unreadable', detail: 'no records for the frame (1)' },
+  ])
+})
