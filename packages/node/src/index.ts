@@ -20,6 +20,8 @@ export {
   type PipeConnectionOptions,
   pipeConnection,
 } from './pipe.ts'
+export { type FileSink, fileSink, streamSink } from './sinks.ts'
+export { DEFAULT_SPOOL_MAX_BYTES, type FileSpoolOptions, fileSpool } from './spool.ts'
 export { unsupportedForEndpoint } from './unsupported.ts'
 export { type ChromeVersion, chromeVersion, MIN_CHROME_MAJOR } from './version.ts'
 export {

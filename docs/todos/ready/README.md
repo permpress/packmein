@@ -36,7 +36,6 @@ Todos that can be claimed once everything in their `Depends on` is in `done/`. C
 | [C8b](C8b-egress-proxy.md) | Chrome step: egress address table and checked resolver |
 | [C8d](C8d-egress-proxy-and-launcher.md) | Chrome step: egress proxy and launcher wiring |
 | [C8c](C8c-egress-tests.md) | Chrome step: egress tests through the route |
-| [C9a](C9a-node-spool-and-sinks.md) | Chrome step: file spool and output sinks |
 | [C9b](C9b-node-capture.md) | Chrome step: `capture(url, options)` |
 | [C10](C10-chrome-verification-of-large-output.md) | Chrome step: large output verified in Chrome in pieces |
 | [C11a](C11a-cli-arguments-and-exit-codes.md) | Chrome step: `@packmein/cli` arguments and exit codes |
