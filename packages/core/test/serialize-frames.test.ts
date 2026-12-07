@@ -10,6 +10,7 @@ import {
   serializeFrame,
   type TreeElement,
 } from '../src/index.ts'
+import { ADDRESS_ATTRIBUTES } from '../src/rules.ts'
 import {
   bodyHtml,
   build,
@@ -515,3 +516,43 @@ test('a malformed child frame fails the capture, as a malformed top frame does',
     code: 'INVALID_INPUT',
   })
 })
+
+test('the src of a captured frame is no loss, and its address is not in the file', () => {
+  const child = frameInput(1, [h('p', {}, 'inner')])
+  const result = serializeWithFrames([iframeOf(1, { src: 'https://example.test/inner' })], [child])
+  assert.deepEqual(result.losses, [])
+  assert.equal(result.html.includes('example.test'), false)
+  assert.equal(result.html.includes('inner'), true)
+})
+
+test('the src of a frame that is not captured is a loss, and a frame with no src has none', () => {
+  const withSrc = serializeWithFrames([iframeOf(1, { src: 'https://example.test/x' })], [])
+  assert.deepEqual(lossCodes(withSrc), ['reference-dropped', 'frame-unreadable'])
+  const withoutSrc = serializeWithFrames([iframeOf(1)], [])
+  assert.deepEqual(lossCodes(withoutSrc), ['frame-unreadable'])
+})
+
+test('a captured empty document is captured, so its src is no loss', () => {
+  const result = serializeWithFrames(
+    [iframeOf(1, { src: 'https://example.test/' })],
+    [frameInput(1, [])],
+  )
+  assert.deepEqual(result.losses, [])
+})
+
+test('a namespaced src on a captured frame is still dropped as an attribute', () => {
+  const frame = iframeOf(1)
+  frame.attributes = [{ name: 'src', namespace: 'urn:other', value: 'x' }]
+  const result = serializeWithFrames([frame], [frameInput(1, [])])
+  assert.deepEqual(lossCodes(result), ['attribute-dropped'])
+})
+
+for (const name of ADDRESS_ATTRIBUTES) {
+  test(`on a captured frame, the address attribute ${name} ${name === 'src' ? 'is no loss' : 'keeps its loss'}`, () => {
+    const attributes = { [name]: 'https://example.test/a' }
+    const captured = serializeWithFrames([iframeOf(1, attributes)], [frameInput(1, [])])
+    const notCaptured = serializeWithFrames([iframeOf(1, attributes)], [])
+    const expected = lossCodes(notCaptured).filter((code) => code !== 'frame-unreadable')
+    assert.deepEqual(lossCodes(captured), name === 'src' ? [] : expected)
+  })
+}

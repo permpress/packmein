@@ -64,7 +64,14 @@ function sameCapture(a: CaptureRead, b: CaptureRead): boolean {
   for (let at = 0; at < a.requests.length; at++) {
     const left = a.requests[at]
     const right = b.requests[at]
-    if (left?.frame !== right?.frame || left?.url !== right?.url) return false
+    if (
+      left?.frame !== right?.frame ||
+      left?.url !== right?.url ||
+      left?.parent !== right?.parent ||
+      left?.index !== right?.index
+    ) {
+      return false
+    }
   }
   return true
 }

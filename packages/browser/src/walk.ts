@@ -5,6 +5,7 @@ import {
   DEFAULT_FRAME_DEPTH,
   type ElementOp,
   type FrameId,
+  type FrameIdentity,
   type FrameRecord,
   type GettersSource,
   type Loss,
@@ -43,16 +44,9 @@ export interface WalkResult {
   /** Whether closed shadow roots were tracked, so that a missing one is a limit, not a drop. */
   shadowRoots: ShadowRootsSource
   /** The frames the walk could not read, each for the host's `captureFrame` hook to supply. */
-  frameRequests: FrameRequest[]
+  frameRequests: FrameIdentity[]
   /** The first frame id that no record of this walk uses: a hook's own nested frames start here. */
   firstFreeFrame: FrameId
-}
-
-/** An `iframe` whose document the page cannot read, and the id that its element's `childFrame` names. */
-export interface FrameRequest {
-  frame: FrameId
-  /** The `src` of the `iframe`, resolved by the browser; empty when it has none. */
-  url: string
 }
 
 /** What `readCapture` finds in one document, before it is cut into records. */
@@ -76,6 +70,24 @@ const MAX_NAME_LENGTH = 40
 
 function refuse(message: string): never {
   throw new PackmeinError('INVALID_INPUT', message)
+}
+
+/**
+ * A record limit that one document broke. It fails the capture for the top frame, but a frame
+ * inside the page loses only itself. The class is private to the walker, so a page cannot throw
+ * one. `detail` holds numbers and fixed limit names only, never text of the page.
+ */
+class RecordLimitRefusal extends PackmeinError {
+  readonly detail: string
+
+  constructor(message: string, detail: string) {
+    super('INVALID_INPUT', message)
+    this.detail = detail
+  }
+}
+
+function refuseOverLimit(message: string, detail: string): never {
+  throw new RecordLimitRefusal(message, detail)
 }
 
 /** The limits that one walk obeys, after they are checked. */
@@ -155,8 +167,9 @@ type NameCounts = ReturnType<typeof createNameCounts>
 function readText(saved: SavedGetters, node: Node, id: number, parent: number): TextOp {
   const text = saved.call(saved.data, node)
   if (text.length > RECORD_LIMITS.textLength) {
-    refuse(
+    refuseOverLimit(
       `the text of node ${id} is ${text.length} code units, over textLength (${RECORD_LIMITS.textLength})`,
+      `text of ${text.length} code units, over textLength (${RECORD_LIMITS.textLength})`,
     )
   }
   return { op: 'text', id, parent, text }
@@ -182,8 +195,9 @@ function readAttributes(
   const map = call(saved.attributes, element)
   const length = call(saved.attributesLength, map)
   if (length > RECORD_LIMITS.attributesPerElement) {
-    refuse(
+    refuseOverLimit(
       `element ${id} holds ${length} attributes, over attributesPerElement (${RECORD_LIMITS.attributesPerElement})`,
+      `an element with ${length} attributes, over attributesPerElement (${RECORD_LIMITS.attributesPerElement})`,
     )
   }
   const isLink = namespace === 'html' && (name === 'a' || name === 'area')
@@ -199,8 +213,9 @@ function readAttributes(
     if (isInput && isPlain && attributeName === 'value') continue
     let value = call(saved.attrValue, attr)
     if (value.length > RECORD_LIMITS.attributeLength) {
-      refuse(
+      refuseOverLimit(
         `attribute "${attributeName.length > MAX_NAME_LENGTH ? '(long name)' : attributeName}" of element ${id} holds ${value.length} code units, over attributeLength (${RECORD_LIMITS.attributeLength})`,
+        `an attribute of ${value.length} code units, over attributeLength (${RECORD_LIMITS.attributeLength})`,
       )
     }
     if (isLink && isPlain && attributeName === 'href')
@@ -220,7 +235,10 @@ function readElement(saved: SavedGetters, element: Element, id: number, parent: 
   const { call } = saved
   const namespace = namespaceOf(call(saved.namespaceURI, element))
   if (namespace === undefined) {
-    refuse(`element ${id} is in a namespace other than HTML, SVG and MathML`)
+    refuseOverLimit(
+      `element ${id} is in a namespace other than HTML, SVG and MathML`,
+      'an element in a namespace other than HTML, SVG and MathML',
+    )
   }
   const name = call(saved.localName, element)
   const attributes = readAttributes(saved, element, id, namespace, name)
@@ -297,7 +315,9 @@ interface Reading {
   firstFreeFrame: FrameId
   /** The tree of each frame that was read, by frame id. */
   readonly trees: Record<number, Tree | undefined>
-  readonly requests: FrameRequest[]
+  readonly requests: FrameIdentity[]
+  /** The `frame-over-limit` losses of the frames that were left out. */
+  readonly losses: Loss[]
   /** Whether any frame's document was read through the parent, which has no tracker in it. */
   readsFrames: boolean
 }
@@ -306,7 +326,9 @@ interface Reading {
 export interface CaptureRead {
   /** In frame id order, so that a parent comes before its children. */
   trees: Tree[]
-  requests: FrameRequest[]
+  requests: FrameIdentity[]
+  /** The losses of frames that broke a record limit, one for each. */
+  losses: Loss[]
   /** The first frame id that nothing in this read uses. */
   firstFreeFrame: FrameId
   /** Whether a frame's document was read through its parent: its closed roots were not tracked. */
@@ -401,17 +423,43 @@ function loadsFromNetwork(saved: SavedGetters, iframe: Element, element: Element
   return false
 }
 
+/** Where an `iframe` stands: the frame that holds it and its place among that frame's `iframe` elements. */
+interface IframePlace {
+  parent: FrameId
+  index: number
+}
+
+/** What a read of one child frame added to the shared state, so that a failed read can be undone. */
+interface ReadingMark {
+  nodesRead: number
+  requests: number
+  readsFrames: boolean
+}
+
+/**
+ * Forgets what the read of frame `frame`, and of every frame found inside it, added. The ids stay
+ * used (`firstFreeFrame` does not move back), so no later frame takes one of them.
+ */
+function rollBack(reading: Reading, frame: FrameId, mark: ReadingMark): void {
+  reading.nodesRead = mark.nodesRead
+  reading.requests.length = mark.requests
+  reading.readsFrames = mark.readsFrames
+  for (let id = frame; id < reading.firstFreeFrame; id++) delete reading.trees[id]
+}
+
 /**
  * Takes the next frame id for an `iframe`'s content, or returns `undefined` past the depth limit, where nothing is read
  * and the serializer writes the frame as unreadable. A readable document is read now, in this one
  * synchronous pass; any other becomes a request for the host's hook. A frame is found once, at its
- * `iframe`, so no frame is read twice.
+ * `iframe`, so no frame is read twice. A readable frame that breaks a record limit is left out
+ * with a loss, and the serializer writes it as unreadable.
  */
 function claimChildFrame(
   reading: Reading,
   iframe: Element,
   element: ElementOp,
   frameLevel: number,
+  place: IframePlace,
 ): FrameId | undefined {
   if (frameLevel + 1 > reading.limits.frameDepth) return undefined
   const { saved } = reading
@@ -419,10 +467,30 @@ function claimChildFrame(
   reading.firstFreeFrame += 1
   const document = readableDocumentOf(saved, iframe, loadsFromNetwork(saved, iframe, element))
   if (document === undefined) {
-    saved.append(reading.requests, { frame, url: frameAddressOf(saved, iframe) })
-  } else {
-    reading.readsFrames = true
+    // A literal, so that a setter on `Object.prototype` cannot catch a field.
+    saved.append(reading.requests, {
+      frame,
+      url: frameAddressOf(saved, iframe),
+      parent: place.parent,
+      index: place.index,
+    })
+    return frame
+  }
+  const mark: ReadingMark = {
+    nodesRead: reading.nodesRead,
+    requests: reading.requests.length,
+    readsFrames: reading.readsFrames,
+  }
+  reading.readsFrames = true
+  try {
     readDocument(reading, document, frame, frameLevel + 1)
+  } catch (error) {
+    if (!(error instanceof RecordLimitRefusal)) throw error
+    rollBack(reading, frame, mark)
+    saved.append(reading.losses, {
+      code: 'frame-over-limit',
+      detail: `frame ${frame}: ${error.detail}`,
+    })
   }
   return frame
 }
@@ -473,6 +541,7 @@ function readDocument(
   const openIds = saved.plain() as Record<number, number>
   const resumes = saved.plain() as Record<number, Resume | undefined>
   let idsUsed = 0
+  let iframesSeen = 0
   let openDepth = -1
   let next: Node | null = root
 
@@ -504,10 +573,12 @@ function readDocument(
       if (openDepth < 0 && (element.namespace !== 'html' || element.name !== 'html')) {
         refuse('the root element is not html')
       }
-      const childFrame =
-        element.namespace === 'html' && element.name === 'iframe'
-          ? claimChildFrame(reading, node as Element, element, frameLevel)
-          : undefined
+      let childFrame: FrameId | undefined
+      if (element.namespace === 'html' && element.name === 'iframe') {
+        const place = { parent: frame, index: iframesSeen }
+        iframesSeen += 1
+        childFrame = claimChildFrame(reading, node as Element, element, frameLevel, place)
+      }
       append(ops, childFrame === undefined ? element : withChildFrame(element, childFrame))
       const keepsChildren = !(element.namespace === 'html' && element.name === 'textarea')
       const found = rootOf(saved, node as Element, element.name, closedRoots, unreadable)
@@ -589,6 +660,7 @@ export function readCapture(
     firstFreeFrame: 1,
     trees: saved.plain() as Record<number, Tree | undefined>,
     requests: [],
+    losses: [],
     readsFrames: false,
   }
   readDocument(reading, document, 0, 0)
@@ -600,6 +672,7 @@ export function readCapture(
   return {
     trees,
     requests: reading.requests,
+    losses: reading.losses,
     firstFreeFrame: reading.firstFreeFrame,
     readsFrames: reading.readsFrames,
   }
@@ -676,6 +749,7 @@ export function walkInstalled(
   for (let at = 0; at < read.trees.length; at++) {
     appendAll(saved, losses, (read.trees[at] as Tree).losses)
   }
+  appendAll(saved, losses, read.losses)
   const flags: ReportFlag[] = []
   appendAll(saved, flags, installed.flags)
   if (judgement !== undefined) appendAll(saved, flags, judgement.flags)

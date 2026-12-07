@@ -541,8 +541,7 @@ function resolveChildFrame(writer: Writer, source: SourceElement): ChildFrame {
   return { id: childFrame, document: { ...document, source: root } }
 }
 
-function writeChildDocument(writer: Writer, source: SourceElement): ChildDocument {
-  const resolved = resolveChildFrame(writer, source)
+function writeChildDocument(writer: Writer, resolved: ChildFrame): ChildDocument {
   if ('unreadable' in resolved) {
     writer.log.note('frame-unreadable', resolved.unreadable)
     // An empty string would parse as a quirks-mode document, so the child has a full scaffold.
@@ -561,16 +560,24 @@ function lossCodeForDroppedFrameAttribute({ name, namespace }: Attribute): LossC
   return ADDRESS_ATTRIBUTES.has(name) ? 'reference-dropped' : 'attribute-dropped'
 }
 
+/** The one address that a captured frame's `srcdoc` document replaces. */
+function isFrameAddress({ name, namespace }: Attribute): boolean {
+  return namespace === undefined && name === 'src'
+}
+
 /**
  * Writes an `iframe` as a sandboxed `srcdoc` frame holding the child's own document, which is
  * escaped again as an attribute value. The tree holds the unescaped document and its tree.
  */
 function writeFrame(writer: Writer, source: SourceElement, parent: TreeElement): void {
+  // Decided before the attributes, so that a frame whose document the file holds loses no `src`.
+  const resolved = resolveChildFrame(writer, source)
+  const isCaptured = !('unreadable' in resolved)
   const allowed: Attribute[] = []
   for (const attribute of source.op.attributes) {
     if (IFRAME_ATTRIBUTES.has(attribute.name)) {
       allowed.push(attribute)
-    } else {
+    } else if (!(isCaptured && isFrameAddress(attribute))) {
       writer.log.note(lossCodeForDroppedFrameAttribute(attribute), attribute.name)
     }
   }
@@ -580,7 +587,7 @@ function writeFrame(writer: Writer, source: SourceElement, parent: TreeElement):
     if (isElement(child)) writer.log.note('invalid-nesting-dropped', child.op.name)
   }
   const attributes = keptAttributes(writer, 'iframe', allowed)
-  const child = writeChildDocument(writer, source)
+  const child = writeChildDocument(writer, resolved)
   // Count the escaped size first: escaping can grow a long document sixfold, and that string
   // must not be built if it is over the limit.
   if (writer.used.codeUnits + escapedAttributeLength(child.html) > writer.maxLength) {

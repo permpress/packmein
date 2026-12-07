@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 import type { WalkResult } from '@packmein/browser'
-import type { FrameRecord, NodeOp } from '@packmein/core'
+import type { FrameRecord, FrameRequest, NodeOp } from '@packmein/core'
 import { compare } from '../src/compare.ts'
 import { type ChromeSession, evaluateInChrome } from '../src/in-chrome.ts'
 import { loadManifest } from '../src/manifest.ts'
@@ -141,7 +141,7 @@ test('a frame of another origin is asked of the host', BROWSER_TEST, async () =>
   const result = await walked(sessions.pageWorld, `await loadFrame(${JSON.stringify(url)})`)
   assert.deepEqual(frameIds(result), [0])
   assert.deepEqual(childFramesIn(result, 0), [1])
-  assert.deepEqual(result.frameRequests, [{ frame: 1, url }])
+  assert.deepEqual(result.frameRequests, [{ frame: 1, url, parent: 0, index: 0 }])
   assert.equal(result.firstFreeFrame, 2)
 })
 
@@ -151,7 +151,7 @@ test('a sandboxed frame without allow-same-origin is asked of the host', BROWSER
     `await loadFrame(undefined, { sandbox: '', srcdoc: '<p>sandboxed</p>' })`,
   )
   assert.deepEqual(frameIds(result), [0])
-  assert.deepEqual(result.frameRequests, [{ frame: 1, url: '' }])
+  assert.deepEqual(result.frameRequests, [{ frame: 1, url: '', parent: 0, index: 0 }])
   // With allow-same-origin the page can read it again.
   const same = await walked(
     sessions.pageWorld,
@@ -170,7 +170,7 @@ test(
       `const frame = document.createElement('iframe'); frame.src = ${JSON.stringify(url)}; document.body.append(frame)`,
     )
     assert.deepEqual(frameIds(result), [0])
-    assert.deepEqual(result.frameRequests, [{ frame: 1, url }])
+    assert.deepEqual(result.frameRequests, [{ frame: 1, url, parent: 0, index: 0 }])
   },
 )
 
@@ -204,7 +204,7 @@ test(
     )
     await sessions.pageWorld.evaluate(`document.querySelector('iframe').contentDocument.close()`)
     assert.deepEqual(frameIds(result), [0])
-    assert.deepEqual(result.frameRequests, [{ frame: 1, url: '' }])
+    assert.deepEqual(result.frameRequests, [{ frame: 1, url: '', parent: 0, index: 0 }])
   },
 )
 
@@ -221,7 +221,9 @@ test(
      document.body.append(frame)`,
     )
     assert.deepEqual(frameIds(result), [0])
-    assert.deepEqual(result.frameRequests, [{ frame: 1, url: sameOrigin('frame-a.html') }])
+    assert.deepEqual(result.frameRequests, [
+      { frame: 1, url: sameOrigin('frame-a.html'), parent: 0, index: 0 },
+    ])
   },
 )
 
@@ -236,14 +238,14 @@ test('a lazy frame that never loaded is asked of the host', BROWSER_TEST, async 
      document.body.append(frame)`,
   )
   assert.deepEqual(frameIds(result), [0])
-  assert.deepEqual(result.frameRequests, [{ frame: 1, url }])
+  assert.deepEqual(result.frameRequests, [{ frame: 1, url, parent: 0, index: 0 }])
 })
 
 test('a frame whose document is not HTML is asked of the host', BROWSER_TEST, async () => {
   const url = sameOrigin('vector.svg')
   const result = await walked(sessions.pageWorld, `await loadFrame(${JSON.stringify(url)})`)
   assert.deepEqual(frameIds(result), [0])
-  assert.deepEqual(result.frameRequests, [{ frame: 1, url }])
+  assert.deepEqual(result.frameRequests, [{ frame: 1, url, parent: 0, index: 0 }])
 })
 
 /** Nests `count` empty frames, each inside the last one. */
@@ -406,6 +408,220 @@ test('a late walk reads frames and its frame check agrees', BROWSER_TEST, async 
   assert.equal(result.firstFreeFrame, 4)
 })
 
+// The identity of a request: which `iframe` of which frame it is for.
+
+const identities = (result: WalkResult) =>
+  result.frameRequests.map(({ frame, parent, index }) => ({ frame, parent, index }))
+
+test('a request names the frame and the position of its iframe', BROWSER_TEST, async () => {
+  const result = await walked(
+    sessions.pageWorld,
+    `await ${otherFrame()}; await loadFrame(${JSON.stringify(sameOrigin('frame-a.html'))}); await ${otherFrame()}`,
+  )
+  assert.deepEqual(identities(result), [
+    { frame: 1, parent: 0, index: 0 },
+    { frame: 3, parent: 0, index: 2 },
+  ])
+})
+
+test('an iframe inside a frame is counted inside that frame only', BROWSER_TEST, async () => {
+  const result = await walked(
+    sessions.pageWorld,
+    `const outer = await loadFrame(${JSON.stringify(sameOrigin('frame-a.html'))})
+     const inner = outer.contentDocument.createElement('iframe')
+     inner.src = ${JSON.stringify(otherOrigin('frame-a.html'))}
+     outer.contentDocument.body.append(inner)`,
+  )
+  assert.deepEqual(identities(result), [{ frame: 2, parent: 1, index: 0 }])
+})
+
+test('an iframe in a shadow root counts before the light iframes', BROWSER_TEST, async () => {
+  const other = JSON.stringify(otherOrigin('frame-a.html'))
+  const result = await walked(
+    sessions.pageWorld,
+    `document.body.innerHTML = '<div id="h"><iframe src=' + ${other} + '></iframe><iframe src=' + ${other} + '></iframe></div>'
+     const root = document.getElementById('h').attachShadow({ mode: 'closed' })
+     root.innerHTML = '<iframe src=' + ${other} + '></iframe>'`,
+  )
+  assert.deepEqual(identities(result), [
+    { frame: 1, parent: 0, index: 0 },
+    { frame: 2, parent: 0, index: 1 },
+    { frame: 3, parent: 0, index: 2 },
+  ])
+})
+
+test('frame and frameset elements are not counted', BROWSER_TEST, async () => {
+  const other = JSON.stringify(otherOrigin('frame-a.html'))
+  const result = await walked(
+    sessions.pageWorld,
+    `document.body.innerHTML = '<object></object><iframe src=' + ${other} + '></iframe>'`,
+  )
+  assert.deepEqual(identities(result), [{ frame: 1, parent: 0, index: 0 }])
+})
+
+test('a hostile page changes neither number of a request', BROWSER_TEST, async () => {
+  const result = await walked(
+    sessions.pageWorld,
+    `document.body.innerHTML = '<iframe src=' + ${JSON.stringify(otherOrigin('frame-a.html'))} + '></iframe>'
+     const trap = { get() { throw new Error('read from the prototype') }, set() { throw new Error('set') }, configurable: true }
+     for (const name of ['index', 'parent', 'frame', 'url']) Object.defineProperty(Object.prototype, name, trap)
+     globalThis.savedItem = HTMLCollection.prototype.item
+     HTMLCollection.prototype.item = () => null
+     globalThis.restoreObject = () => {
+       for (const name of ['index', 'parent', 'frame', 'url']) delete Object.prototype[name]
+       HTMLCollection.prototype.item = globalThis.savedItem
+     }`,
+  )
+  await sessions.pageWorld.evaluate('restoreObject()')
+  assert.deepEqual(identities(result), [{ frame: 1, parent: 0, index: 0 }])
+})
+
+test(
+  'a request reaches the hook frozen, and a hook cannot change the next one',
+  BROWSER_TEST,
+  async () => {
+    const captured = await capture(
+      sessions.pageWorld,
+      `await ${otherFrame()}; await ${otherFrame()}`,
+      `{ captureFrame: async function* (request) {
+        'use strict'
+        let threw = false
+        try { request.index = 9 } catch { threw = true }
+        seen.push({ ...request, frozen: Object.isFrozen(request), threw })
+        yield* []
+      } }`,
+    )
+    assert.deepEqual(
+      captured.seen.map(({ frame, parent, index, frozen, threw }) => [
+        frame,
+        parent,
+        index,
+        frozen,
+        threw,
+      ]),
+      [
+        [1, 0, 0, true, true],
+        [2, 0, 1, true, true],
+      ],
+    )
+  },
+)
+
+// A same-origin frame that breaks a record limit is left out with a loss; the page survives.
+
+const LOSS_FRAME_URL = JSON.stringify(sameOrigin('frame-a.html'))
+const OVER_LIMIT_FRAME = (inside: string) =>
+  `const bad = await loadFrame(${LOSS_FRAME_URL}); const inner = bad.contentDocument; ${inside}`
+
+const overLimitLosses = (result: WalkResult) =>
+  result.losses.filter(({ code }) => code === 'frame-over-limit').map(({ detail }) => detail)
+
+for (const [name, inside, detail] of [
+  [
+    'a text node over textLength',
+    `inner.body.append(inner.createTextNode('x'.repeat(1048577)))`,
+    'frame 1: text of 1048577 code units, over textLength (1048576)',
+  ],
+  [
+    'an attribute over attributeLength',
+    `inner.body.setAttribute('data-x', 'x'.repeat(4194305))`,
+    'frame 1: an attribute of 4194305 code units, over attributeLength (4194304)',
+  ],
+  [
+    'an element with more than attributesPerElement attributes',
+    `for (let at = 0; at < 1001; at++) inner.body.setAttribute('a' + at, '')`,
+    'frame 1: an element with 1001 attributes, over attributesPerElement (1000)',
+  ],
+  [
+    'an element in another namespace',
+    `inner.body.append(inner.createElementNS('urn:other', 'odd'))`,
+    'frame 1: an element in a namespace other than HTML, SVG and MathML',
+  ],
+] as const) {
+  test(
+    `a same-origin frame with ${name} is left out, and the page is kept`,
+    BROWSER_TEST,
+    async () => {
+      const result = await walked(
+        sessions.pageWorld,
+        `${OVER_LIMIT_FRAME(inside)}; await loadFrame(${LOSS_FRAME_URL})`,
+      )
+      assert.deepEqual(overLimitLosses(result), [detail])
+      assert.deepEqual(frameIds(result), [0, 2])
+      assert.deepEqual(childFramesIn(result, 0), [1, 2])
+      assert.deepEqual(textsOfFrame(result, 2), ['t', 'Frame A text.'])
+      assert.deepEqual(result.frameRequests, [])
+      assert.equal(result.firstFreeFrame, 3)
+    },
+  )
+}
+
+test('a same-origin frame exactly at the limits is read', BROWSER_TEST, async () => {
+  const result = await walked(
+    sessions.pageWorld,
+    OVER_LIMIT_FRAME(
+      `inner.body.append(inner.createTextNode('x'.repeat(1048576)))
+       for (let at = 0; at < 1000; at++) inner.body.setAttribute('a' + at, '')`,
+    ),
+  )
+  assert.deepEqual(overLimitLosses(result), [])
+  assert.deepEqual(frameIds(result), [0, 1])
+})
+
+test(
+  'a frame over a limit takes its readable grandchild with it, and its node count',
+  BROWSER_TEST,
+  async () => {
+    const other = JSON.stringify(otherOrigin('frame-a.html'))
+    const setup = `${OVER_LIMIT_FRAME(
+      `const grandchild = inner.createElement('iframe')
+     grandchild.src = ${other}
+     inner.body.append(grandchild)
+     inner.body.append(inner.createTextNode('x'.repeat(1048577)))`,
+    )}; await loadFrame(${LOSS_FRAME_URL})`
+    const result = await walked(sessions.pageWorld, setup)
+    assert.equal(overLimitLosses(result).length, 1)
+    assert.deepEqual(frameIds(result), [0, 3])
+    assert.deepEqual(result.frameRequests, [])
+    assert.equal(result.firstFreeFrame, 4)
+    await assertNodeLimitIsTight(
+      sessions.pageWorld,
+      setup,
+      ({ records }) =>
+        records.flatMap((record) => (record.kind === 'nodes' ? record.ops : [])).length,
+    )
+  },
+)
+
+test('the top frame over a limit still fails the capture', BROWSER_TEST, async () => {
+  const result = await attemptWalk(
+    sessions.pageWorld,
+    `document.body.append(document.createTextNode('x'.repeat(1048577)))`,
+  )
+  assert.ok(!result.ok && result.code === 'INVALID_INPUT')
+})
+
+test(
+  'a capture with a frame over a limit is partial and keeps the other text',
+  BROWSER_TEST,
+  async () => {
+    const captured = await capture(
+      sessions.pageWorld,
+      `${OVER_LIMIT_FRAME(`inner.body.append(inner.createTextNode('x'.repeat(1048577)))`)}
+     await loadFrame(${LOSS_FRAME_URL})`,
+      '{}',
+    )
+    const file = fileOf(captured)
+    assert.match(file, /top text/)
+    assert.match(file, /Frame A text\./)
+    assert.equal(reportOf(captured)?.status, 'partial')
+    assert.deepEqual(
+      lossCodes(captured)?.filter((code) => code.startsWith('frame-')),
+      ['frame-over-limit', 'frame-unreadable'],
+    )
+  },
+)
+
 // The end-to-end tests: the host's hooks are functions, so they live in the page with the capture.
 
 /** A frame of one paragraph, as a hook hands it over. */
@@ -422,7 +638,7 @@ const FRAME_OF = (text: string, extra = '') => `[
 
 interface Captured {
   result: Attempt<RunResult>
-  seen: { frame: number; url: string; firstFreeFrame: number }[]
+  seen: FrameRequest[]
 }
 
 /** Builds the page with `setup`, then runs the whole capture with the hooks whose source is `hooks`. */
@@ -480,7 +696,7 @@ test("a hook that gives a frame's records puts its text in the file", BROWSER_TE
   assert.match(fileOf(captured), /Text from the host\./)
   assert.ok(!lossCodes(captured)?.includes('frame-unreadable'))
   assert.deepEqual(captured.seen, [
-    { frame: 1, url: otherOrigin('frame-a.html'), firstFreeFrame: 2 },
+    { frame: 1, url: otherOrigin('frame-a.html'), parent: 0, index: 0, firstFreeFrame: 2 },
   ])
 })
 
