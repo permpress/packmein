@@ -12,7 +12,7 @@
 | Branch | `fix/b10f-sinkhole-waits-for-silent-connections` |
 | PR title | `fix(harness): wait for a silent connection to name its destination before reporting it` |
 | Size | S (about 40 changed lines in `src`, about 100 in tests) |
-| PR | — |
+| PR | [#86](https://github.com/permpress/packmein/pull/86) |
 
 ## Goal
 

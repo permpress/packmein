@@ -150,3 +150,9 @@ make ci
 - `scroll-snap` and a tall frame have no test.
 - The numbers (40 steps, 10 s, 100 ms, 250 ms, 2 s, 3 s) are ours until the real-page run.
 - `make ci`: the GitHub `code` job is the gate, and the pull request names the local run that preceded it.
+
+### Owner decisions (2026-12-07, D157 to D159)
+
+- **`stuck` is listed in the plan (D157)** next to `scroll-limit`, with no loss (D81).
+- **Both open edges stay as built (D158).** A supplied endpoint skips focus emulation, and a crash during the scroll shows up only when the walk starts.
+- **The README line is enough (D159)** for scrolling with scripts off.
