@@ -740,8 +740,11 @@ function appendAll<Item>(saved: SavedGetters, target: Item[], items: readonly It
 }
 
 /**
- * The host's hook if the options carry one, else the early hook's. The hook is read as an own data
+ * The host's hook combined with the early hook, or either alone. The host's hook is read as an own data
  * property, so that a function a page put on `Object.prototype` is never taken for the host's.
+ * With both, the host's hook answers first. The early hook is asked only for an element that the
+ * host's hook answered `null` or `undefined` for: a throw or a refused answer is the host's and
+ * never falls back.
  */
 function closedRootsFor(
   saved: SavedGetters,
@@ -749,16 +752,28 @@ function closedRootsFor(
   options: WalkOptions,
 ): ClosedRoots | undefined {
   const hook = saved.ownValue(options, 'closedShadowRoot')
-  if (typeof hook !== 'function') return installed.closedRoots
-  // A host's hook has no wrapper to lose, so it always counts as tracking.
-  return { lookup: hook as ClosedShadowRootOf, isIntact: () => true, coversFrames: true }
+  const tracker = installed.closedRoots
+  if (typeof hook !== 'function') return tracker
+  const lookup: ClosedShadowRootOf = (element) => {
+    const answer = saved.call<ShadowRoot | null | undefined>(hook as ClosedShadowRootOf, options, [
+      element,
+    ])
+    const hostAnswered = answer !== null && answer !== undefined
+    if (hostAnswered) return answer
+    if (tracker === undefined) return null
+    return saved.call<ShadowRoot | null>(tracker.lookup, tracker, [element])
+  }
+  // `isIntact` is the tracker's: if the page replaced its `attachShadow` wrapper, a root may have
+  // been missed even though the host's hook is there. With no tracker there is no wrapper to lose,
+  // so the host's hook alone counts as tracking.
+  return { lookup, isIntact: tracker?.isIntact ?? (() => true), coversFrames: true }
 }
 
 /**
  * One synchronous copy of the page, read only through the functions that `installed` saved. It
  * never awaits and changes nothing, except that a late install adds a frame to compare with. Open
- * shadow roots are read; closed ones come from the early hook or the host's hook, and `shadowRoots`
- * says which of the two was there.
+ * shadow roots are read; closed ones come from the host's hook, then the early hook, and
+ * `shadowRoots` is `tracked` only when that lookup was intact and no getter was suspect.
  */
 export function walkInstalled(
   document: Document,
@@ -783,9 +798,12 @@ export function walkInstalled(
   const flags: ReportFlag[] = []
   appendAll(saved, flags, installed.flags)
   if (judgement !== undefined) appendAll(saved, flags, judgement.flags)
-  // A frame read through its parent has closed roots that only a host's lookup could have seen.
+  // Suspect getters may fake the checks that vouch for a lookup's answer. A frame read through its
+  // parent has closed roots that only a host's lookup could have seen.
   const tracksEveryRoot =
-    closedRoots?.isIntact() === true && (closedRoots.coversFrames || !read.readsFrames)
+    !installed.getterSuspects &&
+    closedRoots?.isIntact() === true &&
+    (closedRoots.coversFrames || !read.readsFrames)
   const top = read.trees[0] as Tree
   return {
     url: top.url,
