@@ -7,6 +7,8 @@ import {
   type Loss,
   PackmeinError,
   type ReportFlag,
+  type ResourceHandle,
+  type ResourceRequest,
   type ShadowRootsSource,
 } from '@packmein/core'
 import { CdpError } from './client.ts'
@@ -18,6 +20,18 @@ export interface FramePlace {
   index: number
 }
 
+/** A resource that the walk found in a frame and an attribute names by `handle`. */
+export interface FrameResourceRequest {
+  handle: ResourceHandle
+  /** What to fetch; empty when the element names nothing that can be fetched. */
+  url: string
+  /** The walk's own number for the frame of the first element that used it. */
+  frame: FrameId
+  kind: ResourceRequest['kind']
+  /** False when the page shows the resource as missing: it is reported as failed, not fetched. */
+  loaded: boolean
+}
+
 /** What the walk read in one frame, as the injected bundle answers. */
 export interface FrameWalk {
   url: string
@@ -26,6 +40,8 @@ export interface FrameWalk {
   getters: GettersSource
   shadowRoots: ShadowRootsSource
   flags: ReportFlag[]
+  /** The resources that the records name, for the host to fetch. */
+  resourceRequests: FrameResourceRequest[]
   /** The frames that the walk could not read itself, for the host to read. */
   frameRequests: FrameIdentity[]
   /** The first frame id that the walk did not use. */
@@ -40,6 +56,19 @@ const isCount = (value: unknown): value is number =>
 function isIdentity(value: unknown): value is FrameIdentity {
   const { frame, url, parent, index } = (value ?? {}) as Record<string, unknown>
   return typeof url === 'string' && isCount(frame) && isCount(parent) && isCount(index)
+}
+
+const REQUEST_KINDS: readonly unknown[] = ['image', 'font', 'media', 'stylesheet', 'other']
+
+function isResourceRequest(value: unknown): value is FrameResourceRequest {
+  const { handle, url, frame, kind, loaded } = (value ?? {}) as Record<string, unknown>
+  return (
+    typeof handle === 'string' &&
+    typeof url === 'string' &&
+    isCount(frame) &&
+    REQUEST_KINDS.includes(kind) &&
+    typeof loaded === 'boolean'
+  )
 }
 
 function isPlaceOrNull(value: unknown): boolean {
@@ -59,7 +88,7 @@ export function checkedWalk(value: unknown): FrameWalk {
     throw new CdpError('protocol', `the walk failed in the page: ${printable(message)}`)
   }
   const { url, records, losses, getters, shadowRoots, flags } = answer
-  const { frameRequests, firstFreeFrame, ownerPlaces } = answer
+  const { frameRequests, firstFreeFrame, ownerPlaces, resourceRequests } = answer
   const isShaped =
     typeof url === 'string' &&
     typeof getters === 'string' &&
@@ -69,6 +98,8 @@ export function checkedWalk(value: unknown): FrameWalk {
     Array.isArray(flags) &&
     Array.isArray(frameRequests) &&
     frameRequests.every(isIdentity) &&
+    Array.isArray(resourceRequests) &&
+    resourceRequests.every(isResourceRequest) &&
     isCount(firstFreeFrame) &&
     firstFreeFrame >= 1 &&
     Array.isArray(ownerPlaces) &&
@@ -89,6 +120,7 @@ export function checkedWalk(value: unknown): FrameWalk {
     getters,
     shadowRoots,
     flags,
+    resourceRequests,
     frameRequests,
     firstFreeFrame,
     ownerPlaces,

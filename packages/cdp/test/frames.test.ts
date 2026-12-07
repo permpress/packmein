@@ -30,6 +30,7 @@ const walkOf = (parts: Partial<FrameWalk> = {}, text = 'text'): FrameWalk => ({
   getters: 'isolated',
   shadowRoots: 'open-only',
   flags: [],
+  resourceRequests: [],
   frameRequests: [],
   firstFreeFrame: 1,
   ownerPlaces: [],
@@ -168,6 +169,26 @@ test('each request is read in the frame that holds its iframe, whatever the orde
   assert.deepEqual(frameRecords(records), [1, 2])
   assert.deepEqual(textsOf(records, 1), ['first text'.replace('first', 'second')])
   assert.deepEqual(textsOf(records, 2), ['first text'])
+})
+
+test("a frame's resource requests come back under the frame ids of the capture", async () => {
+  const image = {
+    handle: 'https://a.test/i.png',
+    url: 'https://a.test/i.png',
+    kind: 'image' as const,
+  }
+  const top = topOf([
+    [
+      { parent: 0, index: 0 },
+      frameOn(
+        fakeSession('a', {
+          walk: walkOf({ resourceRequests: [{ ...image, frame: 0, loaded: true }] }),
+        }).session,
+      ),
+    ],
+  ])
+  const { resourceRequests } = await readChildFrames(top, { env: environment() })
+  assert.deepEqual(resourceRequests, [{ ...image, frame: 1, loaded: true }])
 })
 
 test('the frames inside a frame take ids that no other frame uses', async () => {

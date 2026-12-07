@@ -12,7 +12,7 @@ import {
   type ScrollResult,
   scrollThrough,
 } from '@packmein/cdp'
-import type { CaptureRecord } from '@packmein/core'
+import type { CaptureItem } from '@packmein/core'
 import { LAZY_TILE_COUNT } from '../src/assets.ts'
 import { compare } from '../src/compare.ts'
 import { FIXTURES_ROOT, loadManifest } from '../src/manifest.ts'
@@ -20,7 +20,7 @@ import { checkOffline } from '../src/open-offline.ts'
 import { readSavedText } from '../src/reference.ts'
 import { type FixtureServer, startFixtureServer } from '../src/server.ts'
 import { FIXTURE_THRESHOLDS, failedScores } from '../src/thresholds.ts'
-import { closeTab, openTab, type Tab, withCdpClient } from './cdp-helpers.ts'
+import { closeTab, collect, openTab, type Tab, withCdpClient } from './cdp-helpers.ts'
 import { BROWSER_TEST } from './offline-helpers.ts'
 import { PIXEL, type Site, type SiteFile, startSite } from './request-site.ts'
 import { withinLimit } from './step-limit.ts'
@@ -144,10 +144,8 @@ function loadedTiles(tab: Tab): number {
     .filter((record) => /\/lazy\/tile-\d\.png$/.test(record.url) && record.status === 200).length
 }
 
-async function textOfRecords(items: AsyncIterable<CaptureRecord>): Promise<string> {
-  const kept: CaptureRecord[] = []
-  for await (const item of items) kept.push(item)
-  return JSON.stringify(kept)
+async function textOfRecords(items: AsyncIterable<CaptureItem>): Promise<string> {
+  return JSON.stringify(await collect(items))
 }
 
 test(

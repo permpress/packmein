@@ -1,4 +1,5 @@
 import {
+  type CaptureItem,
   type CaptureOptions,
   type CaptureRecord,
   type GettersSource,
@@ -12,6 +13,7 @@ import {
   type Spool,
   type Verifier,
 } from '@packmein/core'
+import { type ByteFetcher, createByteFetcher } from './bytes.ts'
 import { CdpError, type CdpSession } from './client.ts'
 import {
   type BrowserFrame,
@@ -21,6 +23,7 @@ import {
   walkFrame,
 } from './frames.ts'
 import { type CaptureTab, navigate } from './navigate.ts'
+import { itemsOfResources } from './resource-items.ts'
 import { type ScrollResult, scrollThrough } from './scroll.ts'
 import type { Target, TargetTree } from './targets.ts'
 import { chromeVerifier } from './verifier.ts'
@@ -31,6 +34,7 @@ import {
   type Timeouts,
   waitDeadline,
 } from './wait.ts'
+import type { FrameResourceRequest } from './walk-answer.ts'
 import { type CaptureNames, HOOK_MISSING_MARK, installSource, newCaptureNames } from './world.ts'
 
 export interface TopFrameOptions {
@@ -49,6 +53,8 @@ export interface TopFrameOptions {
    * `DEFAULT_FRAME_READ_MS`). A frame whose process crashed may never say so, and this ends its read.
    */
   frameReadMs?: number | undefined
+  /** Where the bytes that Chrome gave wait until the packer takes them. In memory if left out; a spool passed in is the caller's. */
+  spool?: Spool | undefined
   signal?: AbortSignal | undefined
 }
 
@@ -56,9 +62,11 @@ export interface TopFrameOptions {
 export interface TopFrameCapture {
   /**
    * The top frame's records as the walker made them, then those of each frame that the browser
-   * holds in another process or another origin, each frame's after its parent's.
+   * holds in another process or another origin, each frame's after its parent's, then the
+   * resources that the records name, with the bytes that Chrome read as each load finished.
+   * Read it before `release`, which stops the reads.
    */
-  items: AsyncIterable<CaptureRecord>
+  items: AsyncIterable<CaptureItem>
   /** The address that was asked for. */
   url: string
   /** The address of the document that was copied, as Chrome has it. */
@@ -71,7 +79,7 @@ export interface TopFrameCapture {
   flags: ReportFlag[]
   /** How the scroll ended; `undefined` when `scroll` was `false`. */
   scrolled: ScrollResult | undefined
-  /** Removes the early script. Safe to call again. */
+  /** Removes the early script and stops the byte reads. Safe to call again. */
   release(): Promise<void>
 }
 
@@ -298,8 +306,14 @@ export async function walkTopFrame(
   }
 }
 
-async function* itemsOf(records: readonly CaptureRecord[]): AsyncGenerator<CaptureRecord> {
-  for (const record of records) yield record
+async function* itemsOf(
+  records: readonly CaptureRecord[],
+  resourceRequests: readonly FrameResourceRequest[],
+  fetcher: ByteFetcher,
+  signal: AbortSignal | undefined,
+): AsyncGenerator<CaptureItem> {
+  yield* records
+  yield* itemsOfResources(resourceRequests, fetcher.fetchResource, signal)
 }
 
 function throwIfAborted(signal: AbortSignal | undefined, cause?: unknown): void {
@@ -340,7 +354,18 @@ export async function captureTopFrame(
     throwIfAborted(signal, error)
     throw error
   })
+  let fetcher: ByteFetcher | undefined
+  const releaseAll = async () => {
+    await Promise.allSettled([prepared.release(), fetcher?.stop()])
+  }
   try {
+    // Made before the page loads, so that no request ends unwatched.
+    fetcher = createByteFetcher({
+      client: tab.client,
+      table: tab.table,
+      resourceBytes: options.limits?.resourceBytes,
+      spool: options.spool,
+    })
     const startedAt = options.startedAt ?? performance.now()
     const navigation = await navigate(tab, url, { ...options, startedAt })
     const { totalMs, scrollMs } = resolveTimeouts(options.timeouts)
@@ -369,8 +394,9 @@ export async function captureTopFrame(
       signal,
     })
     const { walk } = top
+    const resourceRequests = [...walk.resourceRequests, ...children.resourceRequests]
     return {
-      items: itemsOf([...walk.records, ...children.records]),
+      items: itemsOf([...walk.records, ...children.records], resourceRequests, fetcher, signal),
       url,
       finalUrl: navigation.finalUrl,
       losses: [...navigation.losses, ...walk.losses, ...children.losses],
@@ -378,10 +404,10 @@ export async function captureTopFrame(
       shadowRoots: children.shadowRoots === 'open-only' ? 'open-only' : walk.shadowRoots,
       flags: [...walk.flags, ...children.flags.filter((flag) => !walk.flags.includes(flag))],
       scrolled,
-      release: prepared.release,
+      release: releaseAll,
     }
   } catch (error) {
-    await prepared.release()
+    await releaseAll()
     throwIfAborted(signal, error)
     throw error
   }
@@ -400,7 +426,6 @@ export interface PackTopFrameOptions extends TopFrameOptions {
   sink: Sink
   /** The caller's package version, for the report. */
   version: string
-  spool?: Spool | undefined
   /** The Chrome verifier in a page of its own if left out. */
   verify?: Verifier | undefined
 }

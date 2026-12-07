@@ -89,7 +89,7 @@ Not here: closed shadow roots, the resource methods that run after the load-time
 - **Limits.** A child walk gets the nodes that the capture has left and `frameDepth` minus the frame's depth, so the limits hold across the whole call. A frame past the depth is not asked for, and the serializer writes it as unreadable. A child that breaks a record limit costs only itself, with the loss `frame-over-limit`.
 - **A frame that cannot be read is left out.** It gets a `frame-unreadable` loss that says which frame and why, and the rest of the capture goes on. The cases are: its session ended or crashed; its read took longer than `frameReadMs` (30 s by default), which matters because Chrome 158 on Linux may never report a crash; it navigated while its world was made; or it shows Chrome's error page. An abort and the capture's deadline still end the whole capture.
 - **Late frames.** A frame whose `document.readyState` is not `complete` is read as it stands, with a `wait-timed-out` loss that says `loaded late`; the wait is not extended. A target that attached without being held, or whose world never got the early script (scripts off, a sandbox without `allow-scripts`), gets the hook installed in its world and a `getters-unverified` loss. The getters are still clean, because the world has its own copies of the DOM, but the early script had not run.
-- **Not here.** Resource bytes of frames, scrolling inside frames, and closed shadow roots inside frames.
+- **Not here.** Scrolling inside frames, and closed shadow roots inside frames. The resources that a frame names are fetched like the top frame's (see "Bytes are read as each request ends").
 
 ## Scrolling loads lazy content before the copy
 
@@ -112,6 +112,8 @@ Not here: closed shadow roots, the resource methods that run after the load-time
 ## Bytes are read as each request ends
 
 `createByteFetcher({ client, table })` returns the `fetchResource` hook for the Chrome route. It reads each response with `Network.getResponseBody` when its request ends, while Chrome still holds the body, and keeps the bytes in a core `Spool` (in memory unless the caller passes one). Anything it cannot read is a named miss, never a guess.
+
+`captureTopFrame` makes one before it navigates, from the tab's client and request table, with `limits.resourceBytes` and the caller's `spool`, and `release()` stops it. `packTopFrame` therefore embeds the images that the page shows, `srcset` choices and cross-origin images included, and reports a resource that Chrome could not read as `failed`. Each walk, the top frame's and every child frame's, lists the resources that its records name. `items` gives the records of all frames first, then each resource's record and chunks, under the handle that the walk chose and with the address as the report shows it (without credentials). Two frames that name one handle give one resource. A fetch that fails before its header leaves that resource `failed`. A fetch that fails after its header fails the capture.
 
 Create it before the page loads, so that it sees every request end. Call `stop()` when the capture is over. It waits for reads under way, then releases its own spool, or discards only its own entries from a spool that the caller passed.
 
