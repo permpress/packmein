@@ -3,6 +3,8 @@ import {
   type CaptureFrame,
   type CaptureItem,
   type FrameId,
+  type FrameIdentity,
+  type FrameRequest,
   type NodeOp,
   PackmeinError,
   RECORD_LIMITS,
@@ -18,8 +20,11 @@ interface HostFrame {
   firstFreeFrame: FrameId
 }
 
-function refuse(request: { frame: FrameId }, why: string): never {
-  throw new PackmeinError('INVALID_INPUT', `the frame hook for frame ${request.frame} ${why}`)
+function refuse(request: FrameIdentity, why: string): never {
+  throw new PackmeinError(
+    'INVALID_INPUT',
+    `the frame hook for frame ${request.frame} (iframe index ${request.index} of frame ${request.parent}) ${why}`,
+  )
 }
 
 /** `Number.MAX_SAFE_INTEGER`, written out because the page may have replaced `Number`. */
@@ -35,7 +40,7 @@ const isFrameId = (value: unknown): value is FrameId =>
  * The counter moves past every id that its records define or name as a `childFrame`, so the next
  * request cannot reuse one.
  */
-function createScope(saved: SavedGetters, request: { frame: FrameId; firstFreeFrame: FrameId }) {
+function createScope(saved: SavedGetters, request: FrameRequest) {
   const declared = saved.plain()
   let firstFreeFrame = request.firstFreeFrame
   const reserve = (id: unknown): void => {
@@ -82,7 +87,7 @@ function createScope(saved: SavedGetters, request: { frame: FrameId; firstFreeFr
 async function captureHostFrame(
   saved: SavedGetters,
   captureFrame: CaptureFrame,
-  request: { frame: FrameId; url: string; firstFreeFrame: FrameId },
+  request: Readonly<FrameRequest>,
   signal: AbortSignalLike | undefined,
 ): Promise<HostFrame | undefined> {
   const items: CaptureItem[] = []
@@ -120,17 +125,16 @@ export async function* itemsWithHostFrames(
   let firstFreeFrame = walked.firstFreeFrame
   for (let at = 0; at < walked.frameRequests.length; at++) {
     if (signal?.aborted === true) throw new PackmeinError('ABORTED', ABORTED_MESSAGE)
-    const { frame, url } = walked.frameRequests[at] as WalkResult['frameRequests'][number]
-    const captured = await captureHostFrame(
-      saved,
-      captureFrame,
-      { frame, url, firstFreeFrame },
-      signal,
-    )
+    const { frame, url, parent, index } = walked.frameRequests[at] as FrameIdentity
+    // A literal, frozen with the saved `Object.freeze`: a hook cannot change it for the next request.
+    const request = { frame, url, parent, index, firstFreeFrame }
+    // The result is not used: a page's own `freeze` in a late install could return another object.
+    saved.freeze(request)
+    const captured = await captureHostFrame(saved, captureFrame, request, signal)
     if (captured === undefined) continue
     firstFreeFrame = captured.firstFreeFrame
-    for (let index = 0; index < captured.items.length; index++) {
-      yield captured.items[index] as CaptureItem
+    for (let item = 0; item < captured.items.length; item++) {
+      yield captured.items[item] as CaptureItem
     }
   }
 }

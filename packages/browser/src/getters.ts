@@ -63,6 +63,8 @@ export interface SavedGetters extends FrameTools, FetchTools, ImageTools {
   readonly ownValue: (object: object, name: string) => unknown
   /** Adds `value` at the end of `list` as an own property, which no setter on a prototype can catch. */
   readonly append: (list: unknown[], value: unknown) => void
+  /** `Object.freeze`, as saved before the page ran. */
+  readonly freeze: <Value extends object>(value: Value) => Readonly<Value>
 
   readonly documentElement: SavedFunction<Element | null>
   readonly contentType: SavedFunction<string>
@@ -181,6 +183,17 @@ const HELPER_NAMES = [
 const NO_ARGUMENTS: readonly unknown[] = []
 const NATIVE_MARK = ['[native code]']
 
+/** What is wrong with a saved function, if anything: it is missing, not native, or named otherwise. */
+function problemWith(
+  fn: unknown,
+  expectedName: string,
+  looksNative: (fn: unknown) => boolean,
+): 'missing' | 'nonnative' | 'name' | undefined {
+  if (typeof fn !== 'function') return 'missing'
+  if (!looksNative(fn)) return 'nonnative'
+  return (fn as { name: unknown }).name !== expectedName ? 'name' : undefined
+}
+
 /**
  * Reads the functions from `scope`'s prototypes, which are the page's own in an early or late read
  * and a fresh frame's in the frame comparison. It calls nothing on a prototype but the saved
@@ -199,6 +212,7 @@ export function readGetters(scope: typeof globalThis): ReadGetters {
   const apply = scope.Reflect.apply
   const create = ObjectConstructor.create
   const defineProperty = ObjectConstructor.defineProperty
+  const freezeObject = ObjectConstructor.freeze
   const getOwnDescriptor = ObjectConstructor.getOwnPropertyDescriptor
   const hasOwn = ObjectConstructor.prototype.hasOwnProperty
   const functionToString = scope.Function.prototype.toString
@@ -219,6 +233,9 @@ export function readGetters(scope: typeof globalThis): ReadGetters {
     descriptor.value = value
     apply(defineProperty, ObjectConstructor, [list, list.length, descriptor])
   }
+
+  const freeze = <Value extends object>(value: Value): Readonly<Value> =>
+    apply(freezeObject, ObjectConstructor, [value]) as Readonly<Value>
 
   const ownValue = (object: object, name: string): unknown => {
     const found = apply(getOwnDescriptor, ObjectConstructor, [object, name])
@@ -245,6 +262,7 @@ export function readGetters(scope: typeof globalThis): ReadGetters {
   saved.call = call
   saved.plain = plain
   saved.append = append
+  saved.freeze = freeze
   saved.ownValue = ownValue
   const suspects: string[] = []
   const missing: string[] = []
@@ -269,14 +287,7 @@ export function readGetters(scope: typeof globalThis): ReadGetters {
         holder === undefined
           ? { fn: undefined, expectedName: '' }
           : take(holder, source[2], source[3])
-      const why =
-        typeof fn !== 'function'
-          ? 'missing'
-          : !looksNative(fn)
-            ? 'nonnative'
-            : (fn as { name: unknown }).name !== expectedName
-              ? 'name'
-              : undefined
+      const why = problemWith(fn, expectedName, looksNative)
       if (why !== undefined) onProblem(source, why)
       // A late read keeps what the page left, flagged; a tool that would run page code is not kept.
       if (typeof fn === 'function' && (why === undefined || keepsSuspect)) saved[source[0]] = fn

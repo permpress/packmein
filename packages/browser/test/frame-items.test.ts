@@ -4,17 +4,19 @@ import {
   type AbortSignalLike,
   type CaptureFrame,
   type CaptureItem,
+  type FrameIdentity,
   type NodeOp,
   PackmeinError,
   RECORD_LIMITS,
 } from '@packmein/core'
 import { itemsWithHostFrames } from '../src/frame-items.ts'
 import type { SavedGetters } from '../src/getters.ts'
-import type { FrameRequest, WalkResult } from '../src/walk.ts'
+import type { WalkResult } from '../src/walk.ts'
 
 const saved = {
   append: (list: unknown[], value: unknown) => list.push(value),
   plain: () => Object.create(null),
+  freeze: Object.freeze,
 } as unknown as SavedGetters
 
 const frameRecord = (frame: number): CaptureItem => ({
@@ -26,7 +28,7 @@ const frameRecord = (frame: number): CaptureItem => ({
 const nodes = (frame: number): CaptureItem => ({ kind: 'nodes', frame, ops: [] })
 
 /** A walk that found `requests` and used ids below `firstFreeFrame`. */
-function walkOf(requests: FrameRequest[], firstFreeFrame: number): WalkResult {
+function walkOf(requests: FrameIdentity[], firstFreeFrame: number): WalkResult {
   return {
     url: 'https://example.test/',
     records: [frameRecord(0), nodes(0)],
@@ -46,15 +48,15 @@ async function collect(items: AsyncIterable<CaptureItem>): Promise<CaptureItem[]
   return all
 }
 
-const TWO_REQUESTS: FrameRequest[] = [
-  { frame: 1, url: 'a' },
-  { frame: 2, url: 'b' },
+const TWO_REQUESTS: FrameIdentity[] = [
+  { frame: 1, url: 'a', parent: 0, index: 0 },
+  { frame: 2, url: 'b', parent: 0, index: 1 },
 ]
 
 /** What the hook adds to a walk that found `requests` and used ids below `firstFreeFrame`. */
 const itemsOf = (
   hook: CaptureFrame,
-  requests: FrameRequest[] = TWO_REQUESTS,
+  requests: FrameIdentity[] = TWO_REQUESTS,
   firstFreeFrame = 3,
   signal?: AbortSignalLike,
 ) => collect(itemsWithHostFrames(saved, walkOf(requests, firstFreeFrame), hook, signal))
@@ -88,8 +90,8 @@ test('each request carries its address and the first id that is free', async () 
   }
   await itemsOf(hook)
   assert.deepEqual(seen, [
-    { frame: 1, url: 'a', firstFreeFrame: 3 },
-    { frame: 2, url: 'b', firstFreeFrame: 4 },
+    { frame: 1, url: 'a', parent: 0, index: 0, firstFreeFrame: 3 },
+    { frame: 2, url: 'b', parent: 0, index: 1, firstFreeFrame: 4 },
   ])
 })
 
@@ -105,7 +107,7 @@ test('a hook that throws leaves nothing of its frame, and the next request still
 
 test('a hook that returns something that is not iterable leaves the frame empty', async () => {
   const hook = (() => 42) as unknown as CaptureFrame
-  const items = await itemsOf(hook, [{ frame: 1, url: 'a' }], 2)
+  const items = await itemsOf(hook, [{ frame: 1, url: 'a', parent: 0, index: 0 }], 2)
   assert.deepEqual(kindsAndFrames(items), ['frame 0', 'nodes 0'])
 })
 
@@ -116,7 +118,7 @@ test('an abort that ends a hook is passed on as ABORTED, not read as an unreadab
     throw new Error('stopped')
   }
   await assert.rejects(
-    itemsOf(hook, [{ frame: 1, url: 'a' }], 2, controller.signal),
+    itemsOf(hook, [{ frame: 1, url: 'a', parent: 0, index: 0 }], 2, controller.signal),
     (error) => error instanceof PackmeinError && error.code === 'ABORTED',
   )
 })
@@ -129,7 +131,7 @@ test('no hook call starts after the signal is aborted', async () => {
   }
   await assert.rejects(
     collect(
-      itemsWithHostFrames(saved, walkOf([{ frame: 1, url: 'a' }], 2), hook, {
+      itemsWithHostFrames(saved, walkOf([{ frame: 1, url: 'a', parent: 0, index: 0 }], 2), hook, {
         aborted: true,
       } as never),
     ),
@@ -206,4 +208,40 @@ test('a hook may not name a frame below the free ids as a child', async () => {
     yield { kind: 'nodes', frame: request.frame, ops: [iframe] }
   }
   await assert.rejects(itemsOf(hook), refused)
+})
+
+test('a request is frozen, so a hook cannot change it or the next one', async () => {
+  const outcomes: boolean[] = []
+  const hook: CaptureFrame = async function* (request) {
+    outcomes.push(Object.isFrozen(request))
+    assert.throws(() => {
+      ;(request as { index: number }).index = 9
+    }, TypeError)
+    yield* []
+  }
+  await itemsOf(hook)
+  assert.deepEqual(outcomes, [true, true])
+})
+
+test('the parent and index of a request come from the walk, never from a hook item', async () => {
+  const seen: [number, number][] = []
+  const hook: CaptureFrame = async function* (request) {
+    seen.push([request.parent, request.index])
+    yield { ...frameRecord(request.frame), parent: 7, index: 9 } as unknown as CaptureItem
+  }
+  await itemsOf(hook)
+  assert.deepEqual(seen, [
+    [0, 0],
+    [0, 1],
+  ])
+})
+
+test('a refusal names the frame, its parent and its iframe index', async () => {
+  const hook: CaptureFrame = async function* () {
+    yield frameRecord(3)
+  }
+  await assert.rejects(
+    itemsOf(hook, [{ frame: 4, url: 'a', parent: 2, index: 3 }], 5),
+    /frame 4 \(iframe index 3 of frame 2\)/,
+  )
 })

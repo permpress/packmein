@@ -22,7 +22,7 @@ Replace the drop of D24 for `style` elements and stylesheet records. `serializeF
 
 ## Context
 
-- D24: "from B9 to B10, every `style` element and attribute is dropped and reported as `style-dropped`"; the styles todos replace it. D27: `style-dropped` is informational (file stays `complete`). D28: loosen the scan only with evidence ([B11c](B11c-verifier-checks-css.md) gives it).
+- D24: "from B9 to B10, every `style` element and attribute is dropped and reported as `style-dropped`"; the styles todos replace it. D27: `style-dropped` is informational (file stays `complete`). D28: loosen the scan only with evidence ([B11c](../done/B11c-verifier-checks-css.md) gives it).
 - [B9a](../done/B9a-serializer-documents.md): `serializeFrame(..., ignored)` counts stylesheet and state records and notes `style-dropped`; `keptAttributeValue` drops every `style` attribute. [B9b](../done/B9b-serializer-shadow-and-frames.md): frames carry their `ignored` records.
 - [B9c](../done/B9c-spooling-packer.md): tokens, the anchor, `RESOURCE_SLOTS`; the anchor accepts a token followed by `"` or its escaped form, so `url("data:...;base64,TOKEN")` with a double quote passes.
 - [E8](../../research/capture-engine/skeleton-verification.md): correct CSS forms were inert in all three engines; moved tokens were rejected.

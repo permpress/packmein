@@ -74,16 +74,30 @@ function sameResourceRequests(a: CaptureRead, b: CaptureRead): boolean {
   return true
 }
 
-/** Whether two reads found the same frames, each tree compared op by op, and asked for the same hosts' frames. */
+/**
+ * Whether two reads found the same frames (each tree op by op), left out the same frames (by loss
+ * detail; every such loss is `frame-over-limit`), and asked for the same requests, identity included.
+ */
 function sameCapture(a: CaptureRead, b: CaptureRead): boolean {
   if (a.trees.length !== b.trees.length || a.requests.length !== b.requests.length) return false
+  if (a.losses.length !== b.losses.length) return false
+  for (let at = 0; at < a.losses.length; at++) {
+    if (a.losses[at]?.detail !== b.losses[at]?.detail) return false
+  }
   for (let at = 0; at < a.trees.length; at++) {
     if (!sameTree(a.trees[at] as Tree, b.trees[at] as Tree)) return false
   }
   for (let at = 0; at < a.requests.length; at++) {
     const left = a.requests[at]
     const right = b.requests[at]
-    if (left?.frame !== right?.frame || left?.url !== right?.url) return false
+    if (
+      left?.frame !== right?.frame ||
+      left?.url !== right?.url ||
+      left?.parent !== right?.parent ||
+      left?.index !== right?.index
+    ) {
+      return false
+    }
   }
   return sameResourceRequests(a, b)
 }

@@ -79,6 +79,7 @@ export interface Report {
  */
 export const LOSS_CODES = [
   'frame-unreadable',
+  'frame-over-limit',
   'resource-unreadable',
   'element-dropped',
   'element-dropped-by-policy',
