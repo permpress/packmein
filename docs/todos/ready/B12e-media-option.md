@@ -24,7 +24,7 @@ Make `media: 'poster' | 'embed'` real. By default (`poster`) a `video` keeps its
 
 - Plan section 5.3: `media?: 'poster' | 'embed'`, default `poster`; section 5.5: `--media` on the command line; the serializer's slots `video poster`, `video src`, `audio src`, `source src` exist ([B9a](../done/B9a-serializer-documents.md), types in `PLAYABLE_MEDIA_TYPES`).
 - [E1](../../research/capture-engine/offline-output.md): `data:` audio and video posters pass in three engines; "video playback bytes, large files" were not tested. [E8](../../research/capture-engine/skeleton-verification.md): Firefox printed decoder warnings for image-typed addresses on `video`/`audio`; slot and type pairing was not enforced.
-- [B12b](B12b-page-fetch-and-images.md): fetch hook, limits. D29: 25 MiB per resource, so most videos are `oversized` unless the caller raises `limits.resourceBytes`.
+- [B12b](../done/B12b-page-fetch-and-images.md): fetch hook, limits. D29: 25 MiB per resource, so most videos are `oversized` unless the caller raises `limits.resourceBytes`.
 - [B7](../done/B7-state-and-cost-measures.md) and [B5e](../done/B5e-resources.md): the harness reads images and fonts only; a video's poster is an image only if it is drawn.
 
 ## Scope

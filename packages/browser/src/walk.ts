@@ -14,6 +14,7 @@ import {
   PackmeinError,
   RECORD_LIMITS,
   type ReportFlag,
+  type ResourceHandle,
   type ShadowOp,
   type ShadowRootsSource,
   type TextOp,
@@ -22,6 +23,13 @@ import type { ClosedRoots } from './closed-roots.ts'
 import type { SavedGetters } from './getters.ts'
 import type { ClosedShadowRootOf } from './hooks.ts'
 import type { Installed } from './install.ts'
+import {
+  claimImage,
+  createResourceRequests,
+  isImageType,
+  type PageResourceRequest,
+  type ResourceRequests,
+} from './resource-requests.ts'
 
 export interface WalkOptions {
   limits?: Pick<NonNullable<CaptureOptions['limits']>, 'nodes' | 'frameDepth'>
@@ -55,6 +63,8 @@ export interface WalkResult {
   firstFreeFrame: FrameId
   /** For each of `WalkOptions.owners`, where the walk met it, or `null` if it never did (a closed root it could not read, a frame it left out). */
   ownerPlaces: (IframePlace | null)[]
+  /** The resources that `{ resource }` attributes name, for the host's `fetchResource` hook to supply. */
+  resourceRequests: PageResourceRequest[]
 }
 
 /** What `readCapture` finds in one document, before it is cut into records. */
@@ -194,12 +204,27 @@ function linkValue(saved: SavedGetters, element: Element, name: string, raw: str
   return saved.call(name === 'a' ? saved.anchorHref : saved.areaHref, element)
 }
 
+/** Whether an `input` is of type image, the only kind whose `src` loads a picture. */
+function hasImageType(saved: SavedGetters, map: NamedNodeMap, length: number): boolean {
+  const { call } = saved
+  for (let at = 0; at < length; at++) {
+    const attr = call(saved.attributesItem, map, [at])
+    if (attr === null || call(saved.attrNamespaceURI, attr) !== null) continue
+    if (call(saved.attrName, attr) === 'type') return isImageType(call(saved.attrValue, attr))
+  }
+  return false
+}
+
+/** Names the resource that the element's `src` stands for. */
+type ImageClaimer = (element: Element, isInput: boolean, hasEmptySrc: boolean) => ResourceHandle
+
 function readAttributes(
   saved: SavedGetters,
   element: Element,
   id: number,
   namespace: ElementOp['namespace'],
   name: string,
+  claimFor: ImageClaimer,
 ): Attribute[] {
   const { call } = saved
   const map = call(saved.attributes, element)
@@ -212,6 +237,8 @@ function readAttributes(
   }
   const isLink = namespace === 'html' && (name === 'a' || name === 'area')
   const isInput = namespace === 'html' && name === 'input'
+  const isImage = namespace === 'html' && name === 'img'
+  const hasImageSrc = isImage || (isInput && hasImageType(saved, map, length))
   const attributes: Attribute[] = []
   for (let at = 0; at < length; at++) {
     const attr = call(saved.attributesItem, map, [at])
@@ -221,6 +248,15 @@ function readAttributes(
     const isPlain = attributeNamespace === null
     // Typed and default text of a field is a secret until form text is read reads it by its rules.
     if (isInput && isPlain && attributeName === 'value') continue
+    // The address is not copied: the handle stands for it, and the host fetches it.
+    if (hasImageSrc && isPlain && attributeName === 'src') {
+      const hasEmptySrc = call(saved.attrValue, attr).length === 0
+      saved.append(attributes, {
+        name: attributeName,
+        value: { resource: claimFor(element, isInput, hasEmptySrc) },
+      })
+      continue
+    }
     let value = call(saved.attrValue, attr)
     if (value.length > RECORD_LIMITS.attributeLength) {
       refuseOverLimit(
@@ -241,7 +277,13 @@ function readAttributes(
   return attributes
 }
 
-function readElement(saved: SavedGetters, element: Element, id: number, parent: number): ElementOp {
+function readElement(
+  saved: SavedGetters,
+  element: Element,
+  id: number,
+  parent: number,
+  claimFor: ImageClaimer,
+): ElementOp {
   const { call } = saved
   const namespace = namespaceOf(call(saved.namespaceURI, element))
   if (namespace === undefined) {
@@ -251,7 +293,7 @@ function readElement(saved: SavedGetters, element: Element, id: number, parent: 
     )
   }
   const name = call(saved.localName, element)
-  const attributes = readAttributes(saved, element, id, namespace, name)
+  const attributes = readAttributes(saved, element, id, namespace, name, claimFor)
   return { op: 'element', id, parent, namespace, name, attributes }
 }
 
@@ -333,6 +375,7 @@ interface Reading {
   /** The elements whose place the host asked for, and what the walk found for each. */
   readonly owners: readonly Element[]
   readonly ownerPlaces: (IframePlace | null)[]
+  readonly resources: ResourceRequests
   /** The `frame-over-limit` losses of the frames that were left out. */
   readonly losses: Loss[]
   /** Whether any frame's document was read through the parent, which has no tracker in it. */
@@ -345,6 +388,7 @@ export interface CaptureRead {
   trees: Tree[]
   requests: FrameIdentity[]
   ownerPlaces: (IframePlace | null)[]
+  resourceRequests: PageResourceRequest[]
   /** The losses of frames that broke a record limit, one for each. */
   losses: Loss[]
   /** The first frame id that nothing in this read uses. */
@@ -585,6 +629,8 @@ function readDocument(
 
   const ops: (ElementOp | TextOp | ShadowOp)[] = []
   const unreadable = createNameCounts(saved)
+  const claimFor: ImageClaimer = (element, isInput, hasEmptySrc) =>
+    claimImage(saved, reading.resources, frame, element, isInput, hasEmptySrc)
   // `open[openDepth]` is the node whose children are being read (an element or a shadow root) and
   // `openIds[openDepth]` is its id; `resumes[openDepth]` is set for a shadow root. Depth -1 means that no
   // node is open yet.
@@ -624,7 +670,7 @@ function readDocument(
     if (type === TEXT_NODE) {
       append(ops, readText(saved, node, claimId(), parent))
     } else if (type === ELEMENT_NODE) {
-      const element = readElement(saved, node as Element, claimId(), parent)
+      const element = readElement(saved, node as Element, claimId(), parent, claimFor)
       if (openDepth < 0 && (element.namespace !== 'html' || element.name !== 'html')) {
         refuse('the root element is not html')
       }
@@ -724,6 +770,7 @@ export function readCapture(
     requests: [],
     owners,
     ownerPlaces,
+    resources: createResourceRequests(saved),
     losses: [],
     readsFrames: false,
   }
@@ -737,6 +784,7 @@ export function readCapture(
     trees,
     requests: reading.requests,
     ownerPlaces,
+    resourceRequests: reading.resources.list,
     losses: reading.losses,
     firstFreeFrame: reading.firstFreeFrame,
     readsFrames: reading.readsFrames,
@@ -775,8 +823,11 @@ function appendAll<Item>(saved: SavedGetters, target: Item[], items: readonly It
 }
 
 /**
- * The host's hook if the options carry one, else the early hook's. The hook is read as an own data
+ * The host's hook combined with the early hook, or either alone. The host's hook is read as an own data
  * property, so that a function a page put on `Object.prototype` is never taken for the host's.
+ * With both, the host's hook answers first. The early hook is asked only for an element that the
+ * host's hook answered `null` or `undefined` for: a throw or a refused answer is the host's and
+ * never falls back.
  */
 function closedRootsFor(
   saved: SavedGetters,
@@ -784,9 +835,21 @@ function closedRootsFor(
   options: WalkOptions,
 ): ClosedRoots | undefined {
   const hook = saved.ownValue(options, 'closedShadowRoot')
-  if (typeof hook !== 'function') return installed.closedRoots
-  // A host's hook has no wrapper to lose, so it always counts as tracking.
-  return { lookup: hook as ClosedShadowRootOf, isIntact: () => true, coversFrames: true }
+  const tracker = installed.closedRoots
+  if (typeof hook !== 'function') return tracker
+  const lookup: ClosedShadowRootOf = (element) => {
+    const answer = saved.call<ShadowRoot | null | undefined>(hook as ClosedShadowRootOf, options, [
+      element,
+    ])
+    const hostAnswered = answer !== null && answer !== undefined
+    if (hostAnswered) return answer
+    if (tracker === undefined) return null
+    return saved.call<ShadowRoot | null>(tracker.lookup, tracker, [element])
+  }
+  // `isIntact` is the tracker's: if the page replaced its `attachShadow` wrapper, a root may have
+  // been missed even though the host's hook is there. With no tracker there is no wrapper to lose,
+  // so the host's hook alone counts as tracking.
+  return { lookup, isIntact: tracker?.isIntact ?? (() => true), coversFrames: true }
 }
 
 /** The elements the host asked about; only an own array of the options is taken, never one a page put on a prototype. */
@@ -798,8 +861,8 @@ function ownersOf(saved: SavedGetters, options: WalkOptions): readonly Element[]
 /**
  * One synchronous copy of the page, read only through the functions that `installed` saved. It
  * never awaits and changes nothing, except that a late install adds a frame to compare with. Open
- * shadow roots are read; closed ones come from the early hook or the host's hook, and `shadowRoots`
- * says which of the two was there.
+ * shadow roots are read; closed ones come from the host's hook, then the early hook, and
+ * `shadowRoots` is `tracked` only when that lookup was intact and no getter was suspect.
  */
 export function walkInstalled(
   document: Document,
@@ -824,9 +887,12 @@ export function walkInstalled(
   const flags: ReportFlag[] = []
   appendAll(saved, flags, installed.flags)
   if (judgement !== undefined) appendAll(saved, flags, judgement.flags)
-  // A frame read through its parent has closed roots that only a host's lookup could have seen.
+  // Suspect getters may fake the checks that vouch for a lookup's answer. A frame read through its
+  // parent has closed roots that only a host's lookup could have seen.
   const tracksEveryRoot =
-    closedRoots?.isIntact() === true && (closedRoots.coversFrames || !read.readsFrames)
+    !installed.getterSuspects &&
+    closedRoots?.isIntact() === true &&
+    (closedRoots.coversFrames || !read.readsFrames)
   const top = read.trees[0] as Tree
   return {
     url: top.url,
@@ -838,6 +904,7 @@ export function walkInstalled(
     frameRequests: read.requests,
     firstFreeFrame: read.firstFreeFrame,
     ownerPlaces: read.ownerPlaces,
+    resourceRequests: read.resourceRequests,
   }
 }
 

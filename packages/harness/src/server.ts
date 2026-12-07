@@ -24,11 +24,36 @@ export interface FixtureServer {
   close(): Promise<void>
 }
 
+/** A request under this prefix gets the file behind it only with the gate cookie. */
+const GATED_PREFIX = '/gated'
+/** A request under this prefix gets the file behind it with a header that lets any origin read it. */
+const OPEN_PREFIX = '/cors'
+const GATE_COOKIE = 'gate=open'
+
+/** Which file a request names and who may have it: `gated` needs the cookie, `open` is readable by any origin. */
+function routeOf(path: string): { path: string; access: 'gated' | 'open' | 'plain' } {
+  if (path.startsWith(`${GATED_PREFIX}/`)) {
+    return { path: path.slice(GATED_PREFIX.length), access: 'gated' }
+  }
+  if (path.startsWith(`${OPEN_PREFIX}/`)) {
+    return { path: path.slice(OPEN_PREFIX.length), access: 'open' }
+  }
+  return { path, access: 'plain' }
+}
+
+const hasGateCookie = (cookies: string | undefined): boolean =>
+  cookies?.split(';').some((cookie) => cookie.trim() === GATE_COOKIE) === true
+
 // A request can only name a file in the index, so no request path ever reaches the file system.
 function serve(files: Map<string, string>, origins: Origins, requested: string[]): RequestListener {
   return async (request, response) => {
-    const path = requestPath(request.url ?? '')
-    requested.push(path)
+    const requestedPath = requestPath(request.url ?? '')
+    requested.push(requestedPath)
+    const { path, access } = routeOf(requestedPath)
+    if (access === 'gated' && !hasGateCookie(request.headers.cookie)) {
+      response.writeHead(403, { 'content-type': 'text/plain' }).end('the gate cookie is missing')
+      return
+    }
     const file = files.get(path)
     if (file === undefined) {
       response.writeHead(404, { 'content-type': 'text/plain' }).end('not found')
@@ -40,7 +65,8 @@ function serve(files: Map<string, string>, origins: Origins, requested: string[]
       // Only the textual types carry a character set, and only they get the origins filled in.
       const body = type.includes('charset') ? fillOrigins(bytes.toString('utf8'), origins) : bytes
       // Browsers refuse a font from another origin without this header.
-      if (type === 'font/ttf') response.setHeader('access-control-allow-origin', '*')
+      if (type === 'font/ttf' || access === 'open')
+        response.setHeader('access-control-allow-origin', '*')
       response.writeHead(200, { 'content-type': type, 'cache-control': 'no-store' }).end(body)
     } catch {
       response.writeHead(500, { 'content-type': 'text/plain' }).end('could not read the file')

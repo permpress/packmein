@@ -23,6 +23,13 @@ export interface Installed {
   readonly getters: GettersSource
   readonly flags: readonly ReportFlag[]
   /**
+   * Whether a getter failed the native-code or name test when it was saved. The getters that vouch
+   * for a closed root (`ShadowRoot.host`, `shadowRoot`) may then be fakes, so the walk reports
+   * `open-only`. The late frame comparison does not count: it runs after the read, and the field
+   * must not change once the tree is read.
+   */
+  readonly getterSuspects: boolean
+  /**
    * Early installs: `getters-replaced` when a suspect was found at save time. Late installs: always
    * empty; `judge` returns `getters-replaced` (if flagged) and `getters-unverified` with the read.
    */
@@ -87,6 +94,7 @@ function early(
     saved,
     getters: mode === 'isolated-world' ? 'isolated' : 'early',
     flags: [],
+    getterSuspects: suspects.length > 0,
     losses,
     walk: undefined,
     judge: undefined,
@@ -129,6 +137,7 @@ function late(saved: SavedGetters, suspects: readonly string[]): Installed {
     saved,
     getters: suspects.length > 0 ? 'late-flagged' : 'late-unflagged',
     flags: [],
+    getterSuspects: suspects.length > 0,
     losses: [],
     walk: undefined,
     judge,

@@ -39,6 +39,7 @@ function walkOf(requests: FrameIdentity[], firstFreeFrame: number): WalkResult {
     frameRequests: requests,
     firstFreeFrame,
     ownerPlaces: [],
+    resourceRequests: [],
   } as WalkResult
 }
 

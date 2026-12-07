@@ -20,7 +20,7 @@ Plan section 5.7 removes every `srcset` and `imagesrcset` that is not embedded, 
 
 - [B9a](../done/B9a-serializer-documents.md): `srcset` and `imagesrcset` are in the dropped lists (`sizes` is not, and is written today); `srcset` and `ping` are violations whatever they hold in B9d's scan (D28), so no file may carry a `srcset`. The serializer's slots are `img src`, `video poster` and the media sources.
 - [E1](../../research/capture-engine/offline-output.md): remote `img srcset` and `picture source srcset` made a request in Firefox even under the file's policy, in a shadow template as well.
-- [B12b](B12b-page-fetch-and-images.md): `img src` handles and `createPageFetcher`.
+- [B12b](../done/B12b-page-fetch-and-images.md): `img src` handles and `createPageFetcher`.
 - `fixtures/image` has no `srcset`; this todo adds a fixture.
 
 ## Scope
