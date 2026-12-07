@@ -65,6 +65,29 @@ for (const fixture of ['image', 'srcset']) {
 }
 
 test(
+  'the css-sources fixture embeds the images that its sheets and style attribute name',
+  SLOW_BROWSER_TEST,
+  async () => {
+    const { report, bytes } = await withChrome((client) => packPage(client, urlOf('css-sources')))
+    const expected = await expectedResources('css-sources')
+    assert.deepEqual(
+      outcomesOf(report)
+        .map(([url, outcome]) => [url, outcome])
+        .sort(),
+      expected.map((url) => [url, 'embedded']).sort(),
+    )
+    const file = bytes.toString('utf8')
+    assert.match(file, /<style>[^<]*background: url\("data:image\/png;base64,/)
+    assert.match(file, /\.imported \{/)
+    assert.match(file, /\.adopted \{/)
+    assert.deepEqual(
+      report.losses.map(({ code }) => code),
+      ['element-dropped-by-policy'],
+    )
+  },
+)
+
+test(
   'an embedded image is the file that the server sent, byte for byte',
   SLOW_BROWSER_TEST,
   async () => {

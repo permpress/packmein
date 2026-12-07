@@ -1,0 +1,6 @@
+.imported {
+  border-left: 8px solid rgb(200 120 0);
+  padding: 8px;
+  width: 220px;
+  background: url(../../../image/stripes.png) no-repeat right center;
+}

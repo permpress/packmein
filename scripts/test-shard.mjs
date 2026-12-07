@@ -31,6 +31,7 @@ export const SLOW_TESTS = new Map([
   ['packages/harness/test/style-browser.test.ts', 60], // an estimate: 88 s locally with nine tests
   ['packages/harness/test/open-live.test.ts', 120],
   ['packages/harness/test/snapshot-shadow.test.ts', 116],
+  ['packages/harness/test/snapshot-style.test.ts', 100], // 34 tests, about 100 s locally under load
   ['packages/harness/test/resources.test.ts', 105],
   ['packages/harness/test/reference.test.ts', 100],
   ['packages/harness/test/pixels.test.ts', 99],
