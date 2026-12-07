@@ -7,7 +7,7 @@ import { type CaptureItem, PackmeinError, pack, type Verifier } from '@packmein/
 import { fileSink, fileSpool } from '../src/index.ts'
 
 // Bun's `bun test` runs the same file; the 200 MiB run is the point of it, so nothing is skipped.
-const CHUNK_BYTES = 262_144
+const CHUNK_BYTES = 256 * 1024
 const RESOURCES = 8
 const RESOURCE_BYTES = 24 * 1024 * 1024
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
@@ -61,7 +61,7 @@ async function* largePage(): AsyncGenerator<CaptureItem> {
   }
 }
 
-const setup = (verify: Verifier) => ({
+const packOptions = (verify: Verifier) => ({
   verify,
   route: 'test',
   version: '0.0.0-test',
@@ -77,7 +77,7 @@ test('a 200 MiB page runs through pack on disk and leaves one file and no spool 
   const sink = await fileSink(path)
   const spool = await fileSpool(folder)
   const started = Date.now()
-  await pack(largePage(), { ...setup(async () => ({ ok: true })), sink, spool })
+  await pack(largePage(), { ...packOptions(async () => ({ ok: true })), sink, spool })
   await sink.close()
   const seconds = (Date.now() - started) / 1000
   const written = (await stat(path)).size
@@ -103,7 +103,7 @@ test('a page that fails verification leaves no file, no partial file and no spoo
     detail: 'planted',
   })
   await assert.rejects(
-    pack(largePage(), { ...setup(verify), sink, spool }),
+    pack(largePage(), { ...packOptions(verify), sink, spool }),
     (error) => error instanceof PackmeinError,
   )
   await sink.discard()

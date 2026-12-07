@@ -1,29 +1,45 @@
 import { randomBytes } from 'node:crypto'
-import { type FileHandle, open, rename, rm, stat } from 'node:fs/promises'
+import type { Stats } from 'node:fs'
+import { type FileHandle, lstat, open, rename, rm, stat } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import type { Writable } from 'node:stream'
 import { PackmeinError, type Sink } from '@packmein/cdp'
 
 /** A sink whose output counts only once the caller says the run succeeded. */
 export interface FileSink extends Sink {
-  /** Puts the written bytes at the path, replacing what was there. Call it after `pack` returns. */
+  /**
+   * Puts the written bytes at the path, replacing what was there, with mode 0600. Call it after
+   * `pack` returns. With nothing written, it makes an empty file.
+   */
   close(): Promise<void>
   /** Removes what was written. Safe to call at any time and more than once. */
   discard(): Promise<void>
 }
 
+/** A sink that holds an error listener on its stream until `detach()`. */
+export interface StreamSink extends Sink {
+  /** Removes the sink's error listener, so the stream's own error handling is the host's again. */
+  detach(): void
+}
+
 async function statOrUndefined(
   path: string,
-): Promise<Awaited<ReturnType<typeof stat>> | undefined> {
+  statPath: typeof stat | typeof lstat,
+): Promise<Stats | undefined> {
   try {
-    return await stat(path)
+    return await statPath(path)
   } catch {
     return undefined
   }
 }
 
-function causeText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
+/** Writes every byte; one `write` call may take only part of them. */
+async function writeFully(file: FileHandle, bytes: Uint8Array): Promise<void> {
+  let written = 0
+  while (written < bytes.length) {
+    const { bytesWritten } = await file.write(bytes, written, bytes.length - written)
+    written += bytesWritten
+  }
 }
 
 /**
@@ -34,102 +50,72 @@ function causeText(error: unknown): string {
  */
 export async function fileSink(path: string): Promise<FileSink> {
   const folder = dirname(path)
-  if ((await statOrUndefined(folder))?.isDirectory() !== true) {
+  if ((await statOrUndefined(folder, stat))?.isDirectory() !== true) {
     throw new PackmeinError(
       'INVALID_INPUT',
       `the folder of the output file "${path}" does not exist`,
     )
   }
-  if ((await statOrUndefined(path))?.isDirectory() === true) {
+  // lstat, so that a link to a directory counts as a link, which the rename replaces.
+  if ((await statOrUndefined(path, lstat))?.isDirectory() === true) {
     throw new PackmeinError('INVALID_INPUT', `the output path "${path}" is a directory`)
   }
 
   const partialPath = join(folder, `${basename(path)}.${randomBytes(6).toString('hex')}.partial`)
-  let partial: FileHandle | undefined
-  let finished = false
+  let opening: Promise<FileHandle> | undefined
+  // Set by `close`, by `discard` and by a failed write: the sink takes no more writes after it.
+  let isDone = false
+
+  function requireNotDone(): void {
+    if (isDone) {
+      throw new PackmeinError('INVALID_INPUT', `the sink for "${path}" is closed or discarded`)
+    }
+  }
 
   async function removePartial(): Promise<void> {
-    finished = true
-    await partial?.close().catch(() => undefined)
-    partial = undefined
+    isDone = true
+    await (await opening?.catch(() => undefined))?.close().catch(() => undefined)
+    opening = undefined
     await rm(partialPath, { force: true })
   }
 
-  async function openPartial(): Promise<FileHandle> {
-    if (finished) {
-      throw new PackmeinError('INVALID_INPUT', `the sink for "${path}" is closed or discarded`)
-    }
-    partial ??= await open(partialPath, 'wx', 0o600)
-    return partial
+  function openPartial(): Promise<FileHandle> {
+    opening ??= open(partialPath, 'wx', 0o600)
+    return opening
   }
 
   // Node's own message can include the path, never the bytes, so it is safe to pass on.
-  async function failed(action: string, error: unknown): Promise<never> {
-    await removePartial()
-    throw new PackmeinError('INVALID_INPUT', `could not ${action} "${path}": ${causeText(error)}`, {
+  function fileError(action: string, error: unknown): PackmeinError {
+    return new PackmeinError('INVALID_INPUT', `could not ${action} "${path}": ${String(error)}`, {
       cause: error,
     })
   }
 
   return {
     async write(bytes) {
+      requireNotDone()
       try {
-        await (await openPartial()).write(bytes)
+        await writeFully(await openPartial(), bytes)
       } catch (error) {
-        if (error instanceof PackmeinError) throw error
-        return failed('write', error)
+        await removePartial()
+        throw fileError('write', error)
       }
     },
     async close() {
+      requireNotDone()
       try {
         const file = await openPartial()
         await file.sync()
         await file.close()
-        partial = undefined
+        opening = undefined
         await rename(partialPath, path)
-        finished = true
+        isDone = true
       } catch (error) {
-        if (error instanceof PackmeinError) throw error
-        return failed('finish', error)
+        await removePartial()
+        throw fileError('finish', error)
       }
     },
     discard: removePartial,
-  }
-}
-
-/**
- * Writes the packed file to a stream such as standard output. Each write finishes only when the
- * stream has taken the bytes, so a slow reader slows the run and memory stays flat. The stream is
- * not ended: it may be standard output. A stream that fails, as a closed pipe does, rejects the
- * write, and so does every later one.
- */
-export function streamSink(writable: Writable): Sink {
-  let failure: Error | undefined
-  // The listener stays for the sink's life, so an error between writes never goes unhandled.
-  writable.on('error', (error) => {
-    failure ??= error
-  })
-
-  return {
-    write(bytes) {
-      return new Promise<void>((resolve, reject) => {
-        if (failure !== undefined || writable.destroyed) {
-          reject(streamFailure(failure))
-          return
-        }
-        const stop = () => reject(streamFailure(failure))
-        const settle = (error?: Error | null) => {
-          writable.off('error', stop)
-          writable.off('close', stop)
-          if (error) failure ??= error
-          if (failure === undefined) resolve()
-          else reject(streamFailure(failure))
-        }
-        writable.once('error', stop)
-        writable.once('close', stop)
-        writable.write(bytes, settle)
-      })
-    },
   }
 }
 
@@ -138,4 +124,46 @@ function streamFailure(error: Error | undefined): PackmeinError {
   return new PackmeinError('INVALID_INPUT', `could not write the output stream: ${reason}`, {
     cause: error,
   })
+}
+
+/**
+ * Writes the packed file to a stream such as standard output. Each write finishes only when the
+ * stream has taken the bytes, so a slow reader slows the run and memory stays flat. The stream is
+ * not ended: it may be standard output. A stream that fails, as a closed pipe does, rejects the
+ * write, and so does every later one.
+ *
+ * The sink keeps one error listener, so an error between two writes is not unhandled. Call
+ * `detach()` when the run is over, or the listener hides the stream's later errors from the host.
+ */
+export function streamSink(writable: Writable): StreamSink {
+  let failure: Error | undefined
+  const recordFailure = (error: Error) => {
+    failure ??= error
+  }
+  writable.on('error', recordFailure)
+
+  return {
+    write(bytes) {
+      return new Promise<void>((resolve, reject) => {
+        if (failure !== undefined || writable.destroyed) {
+          reject(streamFailure(failure))
+          return
+        }
+        const onClose = () => finish(new Error('the stream closed'))
+        const finish = (error?: Error | null) => {
+          writable.off('error', finish)
+          writable.off('close', onClose)
+          if (error) failure ??= error
+          if (failure === undefined) resolve()
+          else reject(streamFailure(failure))
+        }
+        writable.once('error', finish)
+        writable.once('close', onClose)
+        writable.write(bytes, finish)
+      })
+    },
+    detach() {
+      writable.off('error', recordFailure)
+    },
+  }
 }

@@ -25,10 +25,31 @@ function requireMaxBytes(maxBytes: number): void {
   }
 }
 
+function sumOf(lengths: readonly number[]): number {
+  return lengths.reduce((total, length) => total + length, 0)
+}
+
+/** Reads until `chunk` is full; a single read may return less than was asked. */
+async function readFully(
+  file: Awaited<ReturnType<typeof open>>,
+  chunk: Uint8Array,
+): Promise<number> {
+  let filled = 0
+  while (filled < chunk.length) {
+    const { bytesRead } = await file.read(chunk, filled, chunk.length - filled, null)
+    if (bytesRead === 0) break
+    filled += bytesRead
+  }
+  return filled
+}
+
 /**
  * A spool that keeps each resource in a file of its own, so a large page does not live in memory.
  * It makes a folder (mode 0700) under `directory`; `release()` removes the folder and everything
  * in it. Resource handles never become file names, because a handle comes from the page's capture.
+ *
+ * A write counts its bytes before it starts, so two writes in flight cannot pass `maxBytes`
+ * together, and a `discard` or `release` that arrives meanwhile takes those bytes back.
  */
 export async function fileSpool(
   directory: string,
@@ -37,15 +58,33 @@ export async function fileSpool(
   requireMaxBytes(maxBytes)
   const folder = await mkdtemp(join(directory, 'packmein-spool-'))
   const resources = new Map<string, SpooledResource>()
+  const writesInFlight = new Set<Promise<unknown>>()
   let heldBytes = 0
-  let fileCount = 0
+  let lastFileNumber = 0
   let releasing: Promise<void> | undefined
 
-  function forget(handle: string): void {
+  /** Forgets the resource, gives its bytes back to the bound and removes its file. */
+  async function drop(handle: string): Promise<void> {
     const resource = resources.get(handle)
     if (resource === undefined) return
     resources.delete(handle)
-    for (const length of resource.chunkLengths) heldBytes -= length
+    heldBytes -= sumOf(resource.chunkLengths)
+    await rm(resource.path, { force: true })
+  }
+
+  async function appendChunk(handle: string, resource: SpooledResource, data: Uint8Array) {
+    try {
+      await appendFile(resource.path, data, { mode: 0o600 })
+    } catch (error) {
+      // A failed append can leave part of the chunk in the file, so the whole resource goes
+      // instead of being read back misaligned.
+      if (resources.get(handle) === resource) await drop(handle)
+      throw new PackmeinError('INVALID_INPUT', `could not write the spool: ${String(error)}`, {
+        cause: error,
+      })
+    }
+    // A discard or release that came while the append ran has already taken the bytes back.
+    if (resources.get(handle) !== resource) await rm(resource.path, { force: true })
   }
 
   return {
@@ -58,7 +97,7 @@ export async function fileSpool(
       if (index !== chunksSoFar) {
         throw new PackmeinError(
           'INVALID_INPUT',
-          `chunk ${index} of resource "${handle}" arrived after ${chunksSoFar} chunks`,
+          `chunk ${index} of resource "${String(handle)}" arrived after ${chunksSoFar} chunks`,
         )
       }
       if (heldBytes + data.length > maxBytes) {
@@ -68,21 +107,20 @@ export async function fileSpool(
         )
       }
       if (resource === undefined) {
-        fileCount += 1
-        resource = { path: join(folder, `resource-${fileCount}`), chunkLengths: [] }
+        lastFileNumber += 1
+        resource = { path: join(folder, `resource-${lastFileNumber}`), chunkLengths: [] }
         resources.set(handle, resource)
-      }
-      try {
-        await appendFile(resource.path, data, { mode: 0o600 })
-      } catch (error) {
-        // A failed append can leave part of the chunk in the file, so the resource is dropped
-        // whole instead of being read back misaligned.
-        forget(handle)
-        await rm(resource.path, { force: true })
-        throw error
       }
       resource.chunkLengths.push(data.length)
       heldBytes += data.length
+
+      const appended = appendChunk(handle, resource, data)
+      writesInFlight.add(appended)
+      try {
+        await appended
+      } finally {
+        writesInFlight.delete(appended)
+      }
     },
     async *read(handle) {
       const resource = resources.get(handle)
@@ -91,8 +129,7 @@ export async function fileSpool(
       try {
         for (const length of resource.chunkLengths) {
           const chunk = new Uint8Array(length)
-          const { bytesRead } = await file.read(chunk, 0, length, null)
-          if (bytesRead !== length) {
+          if ((await readFully(file, chunk)) !== length) {
             throw new PackmeinError(
               'INVALID_INPUT',
               `resource "${handle}" is shorter on disk than written`,
@@ -104,16 +141,18 @@ export async function fileSpool(
         await file.close()
       }
     },
-    async discard(handle) {
-      const resource = resources.get(handle)
-      forget(handle)
-      if (resource !== undefined) await rm(resource.path, { force: true })
-    },
+    discard: drop,
     release() {
-      releasing ??= rm(folder, { recursive: true, force: true }).then(() => {
-        resources.clear()
-        heldBytes = 0
-      })
+      if (releasing !== undefined) return releasing
+      resources.clear()
+      heldBytes = 0
+      // Removing the folder while an append runs can fail or leave the new file behind.
+      releasing = Promise.allSettled([...writesInFlight])
+        .then(() => rm(folder, { recursive: true, force: true }))
+        .catch((error: unknown) => {
+          releasing = undefined
+          throw error
+        })
       return releasing
     },
   }

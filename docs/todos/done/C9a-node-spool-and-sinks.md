@@ -117,18 +117,20 @@ make ci
 
 ### Measured
 
-On a laptop (macOS, Node 24.19 and Bun 1.4.4): the 200 MiB run took 8 s on Node with a peak resident size of 148 MiB, and 47 s on Bun with 42 MiB. E4 gives no figure that fits this run, so none is asserted. It leaves one output file and no spool folder.
+On a laptop (macOS, Node 24.19 and Bun 1.4.4): the 200 MiB run took 8 to 19 s on Node (depending on load) with a peak resident size of about 145 MiB, and 47 s on Bun with 42 MiB. E4 gives no figure that fits this run, so none is asserted. It leaves one output file and no spool folder.
 
 ### Deviations
 
 - `fileSpool` is `async` and returns a promise, because the folder is made when the spool is made. The todo does not say.
 - Failures of the file system, such as a full disk, are `INVALID_INPUT` with the path in the message. The plan has no code for them. See the question below.
-- `streamSink` waits for each write's callback, not for `drain`. This also reports an error of that write.
+- `streamSink` waits for each write's callback, not for `drain`. This also reports an error of that write. It keeps an error listener until `detach()`, which the todo does not mention.
+- `fileSpool` counts a chunk's bytes before it writes, so concurrent writes cannot pass `maxBytes`; `release()` waits for writes in flight and may be called again after it failed.
 - The planted-fault check ("write the output file before verification") was not run as a mutation. The refused-page case would fail then, because the sink opens its file at the first write and the verifier runs first.
 
 ### Open
 
-- A concurrent `write` to two handles could pass the bound together. `pack` writes in turn, so this is not reachable today.
+- `close()` syncs the file but not its folder, so a crash just after the rename can lose the new name. A name near 255 bytes can fail at the first write, not when the sink is made.
+- A short write is handled by a loop that no test reaches, because a stub file handle would test the stub.
 - The spool does not stop a page that fills a small `tmpfs`; the README says how to choose the folder.
 - A target on a network share is not measured, as the todo says.
 

@@ -142,3 +142,46 @@ test('a missing root is an error and creates nothing', async () => {
   await assert.rejects(fileSpool(join(root, 'missing', 'deeper')))
   await assert.rejects(access(join(root, 'missing')))
 })
+
+test('release while a write is pending waits for it and leaves no folder', async () => {
+  const before = await readdir(root)
+  for (let round = 0; round < 20; round += 1) {
+    const spool = await fileSpool(root)
+    const pending = spool.write('a', 0, new Uint8Array(1000))
+    await spool.release()
+    await pending.catch(() => undefined)
+  }
+  assert.deepEqual(await readdir(root), before)
+})
+
+test("a discard while a write is pending takes the write's bytes back", async () => {
+  const spool = await fileSpool(root, { maxBytes: 10 })
+  const pending = spool.write('a', 0, new Uint8Array(10))
+  await spool.discard('a')
+  await pending
+  await spool.write('b', 0, new Uint8Array(10))
+  assert.deepEqual(await readAll(spool.read('a')), [])
+  await spool.release()
+})
+
+test('two writes started together cannot pass maxBytes together', async () => {
+  const spool = await fileSpool(root, { maxBytes: 10 })
+  const results = await Promise.allSettled([
+    spool.write('a', 0, new Uint8Array(6)),
+    spool.write('b', 0, new Uint8Array(6)),
+  ])
+  assert.deepEqual(
+    results.map((result) => result.status),
+    ['fulfilled', 'rejected'],
+  )
+  await spool.release()
+})
+
+test('a handle that is a symbol is refused, not thrown as a TypeError', async () => {
+  const spool = await fileSpool(root)
+  await assert.rejects(
+    spool.write(Symbol('x') as unknown as string, 1, Uint8Array.of(1)),
+    refusesWith('INVALID_INPUT'),
+  )
+  await spool.release()
+})

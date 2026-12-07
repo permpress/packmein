@@ -8,7 +8,7 @@ import { PackmeinError } from '@packmein/cdp'
 import { fileSink, streamSink } from '../src/index.ts'
 
 let root: string
-let count = 0
+let folderNumber = 0
 before(async () => {
   root = await mkdtemp(join(tmpdir(), 'packmein-sink-test-'))
 })
@@ -18,8 +18,8 @@ after(async () => {
 
 /** A folder of its own, so a leftover file of one test cannot hide in another. */
 async function freshFolder(): Promise<string> {
-  count += 1
-  const folder = join(root, `case-${count}`)
+  folderNumber += 1
+  const folder = join(root, `case-${folderNumber}`)
   await mkdir(folder)
   return folder
 }
@@ -97,7 +97,7 @@ test('a symbolic link at the path is replaced and its target is untouched', asyn
   assert.equal(await readFile(target, 'utf8'), 'precious')
 })
 
-test('a folder that vanishes before the first write fails with the path and no leftover', async () => {
+test('a folder that vanishes before the first write fails with the path and no page text', async () => {
   const folder = await freshFolder()
   const path = join(folder, 'page.html')
   const sink = await fileSink(path)
@@ -113,8 +113,8 @@ test('a failed write removes the partial file', async () => {
   const folder = await freshFolder()
   const sink = await fileSink(join(folder, 'page.html'))
   await sink.write(Buffer.from('a'))
-  // A string is not bytes, which makes the file write fail.
-  await assert.rejects(sink.write(7 as unknown as Uint8Array), isInvalidInput)
+  // An object that is not bytes makes the file write throw.
+  await assert.rejects(sink.write({ length: 1 } as unknown as Uint8Array), isInvalidInput)
   assert.deepEqual(await readdir(folder), [])
 })
 
@@ -138,16 +138,48 @@ test('streamSink passes bytes on in order', async () => {
   assert.equal(Buffer.concat(got).toString(), 'abcd')
 })
 
-test('streamSink waits for a slow reader, so little is queued', async () => {
-  const { stream } = collectingStream({ delayMs: 5 })
-  const sink = streamSink(stream)
+test('streamSink waits for a slow reader, so one write is queued at a time', async () => {
   let deepest = 0
-  for (let index = 0; index < 20; index += 1) {
-    await sink.write(Buffer.alloc(1024))
-    deepest = Math.max(deepest, stream.writableLength)
-  }
-  assert.equal(stream.writableLength, 0)
-  assert.equal(deepest, 0)
+  const stream = new Writable({
+    highWaterMark: 4,
+    write(_chunk, _encoding, done) {
+      deepest = Math.max(deepest, stream.writableLength)
+      setTimeout(done, 2)
+    },
+  })
+  const sink = streamSink(stream)
+  for (let index = 0; index < 20; index += 1) await sink.write(Buffer.alloc(1024))
+  assert.equal(deepest, 1024)
+})
+
+test('detach gives the stream its error handling back', async () => {
+  const stream = new Writable({ write: (_chunk, _encoding, done) => done() })
+  const before = stream.listenerCount('error')
+  const sink = streamSink(stream)
+  await sink.write(Buffer.from('x'))
+  assert.equal(stream.listenerCount('error'), before + 1)
+  sink.detach()
+  assert.equal(stream.listenerCount('error'), before)
+})
+
+test('a symbolic link to a directory is replaced like any other link', async () => {
+  const folder = await freshFolder()
+  const path = join(folder, 'page.html')
+  await mkdir(join(folder, 'elsewhere'))
+  await symlink(join(folder, 'elsewhere'), path)
+  const sink = await fileSink(path)
+  await sink.write(Buffer.from('new'))
+  await sink.close()
+  assert.equal(await readFile(path, 'utf8'), 'new')
+})
+
+test('two writes started together both reach the file', async () => {
+  const folder = await freshFolder()
+  const path = join(folder, 'page.html')
+  const sink = await fileSink(path)
+  await Promise.all([sink.write(Buffer.from('ab')), sink.write(Buffer.from('cd'))])
+  await sink.close()
+  assert.equal((await readFile(path, 'utf8')).length, 4)
 })
 
 test('streamSink rejects after a closed pipe, with no unhandled error', async () => {
