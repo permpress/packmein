@@ -5,11 +5,11 @@
 | Field | Value |
 |---|---|
 | ID | `B10g` |
-| Status | `ready` |
+| Status | `ongoing` |
 | Plan | [packmein v1](../../plans/packmein-v1.md), section 9.2 (follow-up to row 10); decisions D139, D140 and D141 |
 | Depends on | B10f |
 | ADRs | None |
-| Branch | `fix/b10g-sinkhole-unreadable-request` |
+| Branch | `fix/b10g-sinkhole-followups` |
 | PR title | `fix(harness): list an unreadable request at once and check the sinkhole's wait` |
 | Size | S (under 100 changed lines in `src`, under 150 in tests) |
 | PR | — |
