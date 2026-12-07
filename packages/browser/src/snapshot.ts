@@ -226,7 +226,8 @@ export async function snapshotWith(
  * embedded; `hooks.fetchResource` replaces that. An image that the page cannot read, such as a
  * cross-origin one without CORS, is `resource-unreadable` and the report is `partial`.
  * `hooks.closedShadowRoot` supplies the closed shadow roots that a page cannot read, and then the report says
- * `shadowRoots: 'tracked'`.
+ * `shadowRoots: 'tracked'`, unless a getter failed the native-code or name test when it was saved,
+ * which makes it `open-only`.
  * A frame whose document the page can read is part of the copy. For any other frame `hooks.captureFrame`
  * supplies the records, and without it, or when it throws, the frame is written empty with
  * `frame-unreadable`.
