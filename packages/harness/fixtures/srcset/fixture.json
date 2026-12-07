@@ -1,0 +1,20 @@
+{
+  "entry": "page.html",
+  "routes": {
+    "page": {
+      "text": ["Two images that the browser chose from lists."],
+      "resources": ["{{ORIGIN_A}}/srcset/large.png", "{{ORIGIN_A}}/srcset/wide.png"],
+      "losses": []
+    },
+    "chrome": {
+      "text": ["Two images that the browser chose from lists."],
+      "resources": ["{{ORIGIN_A}}/srcset/large.png", "{{ORIGIN_A}}/srcset/wide.png"],
+      "losses": []
+    },
+    "static": {
+      "text": ["Two images that the browser chose from lists."],
+      "resources": ["{{ORIGIN_A}}/srcset/large.png", "{{ORIGIN_A}}/srcset/wide.png"],
+      "losses": []
+    }
+  }
+}
