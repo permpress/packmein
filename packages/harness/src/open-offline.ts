@@ -562,6 +562,8 @@ export interface IsolatedWatchOptions extends ReadOptions {
    * the wait. The wait counts against `timeLimitMs`.
    */
   waitsForSilentConnections?: boolean | undefined
+  /** Awaited once the page is read and before the browser stops, while the browser is still up. */
+  beforeStop?: (() => Promise<void>) | undefined
 }
 
 /**
@@ -578,6 +580,7 @@ export async function watchIsolated(
     readResources,
     readPixels,
     waitsForSilentConnections = true,
+    beforeStop,
   }: IsolatedWatchOptions = {},
 ): Promise<{ page: PageReport; notPassedOn: string[] }> {
   const sinkhole = await startSinkhole(localOrigins)
@@ -589,6 +592,9 @@ export async function watchIsolated(
         readResources,
         readPixels,
       })
+      // Whatever the caller still has to do with the browser comes first, so that nothing is left
+      // between the last check of the sinkhole and the stop.
+      await beforeStop?.()
       // Wait before stopping: the stop would cut a connection that is about to name its destination,
       // and it would be listed as naming none. A connection opened after the wait is still listed,
       // as silent, because `notPassedOn()` is read once the browser has stopped.
