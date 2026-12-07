@@ -4,18 +4,22 @@
 // `@packmein/node`.
 import {
   applyPageSettings,
+  applyViewport,
   type CaptureTab,
   CdpClient,
   type CdpConnection,
   createContext,
   openPage,
   type PageSettingsOptions,
+  packTopFrame,
   RequestTable,
   resolvePageSettings,
   TargetTree,
 } from '@packmein/cdp'
+import type { CaptureRecord, Sink } from '@packmein/core'
 import { type DevTools, type IsolatedChromeOptions, withIsolatedChrome } from '../src/chrome.ts'
 import { startSinkhole } from '../src/sinkhole.ts'
+import { withinLimit } from './step-limit.ts'
 
 /** Replies and events as the wire carries them, so that `CdpClient` reads what Chrome sent. */
 function connectionOf(devTools: DevTools): CdpConnection {
@@ -99,6 +103,7 @@ export async function openTab(
       await applyPageSettings(target, resolved)
       await table.watch(target.session, target.gone)
     },
+    onPrerenderShown: (target) => applyViewport(target, resolved),
   })
   return { client, context, page, table, tree }
 }
@@ -107,4 +112,59 @@ export async function closeTab(tab: Tab): Promise<void> {
   tab.table.stop()
   tab.tree.stop()
   await tab.context.dispose()
+}
+
+/** Below the browser's own limit for a test, so that a step that does not settle names itself. */
+const STEP_LIMIT_MS = 100_000
+
+/** A new tab, closed afterwards whatever `use` does; opening and closing each run under a step limit. */
+export async function inTab<T>(
+  client: CdpClient,
+  use: (tab: Tab) => Promise<T>,
+  settings?: Parameters<typeof openTab>[1],
+): Promise<T> {
+  const tab = await withinLimit('opening a tab', STEP_LIMIT_MS, openTab(client, settings))
+  try {
+    return await use(tab)
+  } finally {
+    await withinLimit('closing a tab', STEP_LIMIT_MS, closeTab(tab))
+  }
+}
+
+export async function collect(items: AsyncIterable<CaptureRecord>): Promise<CaptureRecord[]> {
+  const collected: CaptureRecord[] = []
+  for await (const item of items) collected.push(item)
+  return collected
+}
+
+/** A sink that keeps what it is given. */
+export function memorySink() {
+  const chunks: Uint8Array[] = []
+  const sink: Sink = {
+    write: async (bytes) => {
+      chunks.push(bytes)
+    },
+  }
+  return { sink, bytes: () => Buffer.concat(chunks), writes: () => chunks.length }
+}
+
+/** `packTopFrame` on a new tab: the report and the file's bytes. */
+export function packPage(
+  client: CdpClient,
+  url: string,
+  tabSettings?: Parameters<typeof openTab>[1],
+) {
+  return inTab(
+    client,
+    async (tab) => {
+      const out = memorySink()
+      const report = await withinLimit(
+        `packing ${url}`,
+        STEP_LIMIT_MS,
+        packTopFrame(tab, url, { sink: out.sink, version: TEST_VERSION }),
+      )
+      return { report, bytes: out.bytes() }
+    },
+    tabSettings,
+  )
 }
