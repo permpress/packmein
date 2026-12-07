@@ -422,6 +422,8 @@ interface Report {
 
 A file is `partial` when a resource is not embedded or a loss drops content (D27); losses that `LOSS_DROPS_CONTENT` marks as dropping no content, such as `style-dropped`, are listed and keep it `complete`. So do the policy codes `element-dropped-by-policy` and `attribute-dropped-by-policy` (D32), which report drops that the safety rules require; `element-dropped` and `attribute-dropped` now mean page content. `state-dropped` counts as content until state is written (D33). The table under D32 in section 4 gives the code for each drop. A timeout with a usable page gives a partial file. Errors are `INVALID_INPUT`, `UNSUPPORTED_OPTION`, `NO_BROWSER`, `NAVIGATION`, `BLOCKED_ADDRESS`, `TIMEOUT_NO_SNAPSHOT`, `UNSAFE_OUTPUT` and `ABORTED`.
 
+The report holds `url`, `finalUrl` and each resource `url` without credentials and token parameters (section 5.6). A `url` or `finalUrl` that does not parse as an address is left out.
+
 The packer, not the route, owns each resource's `bytes`, `sha256` and media type (D60). It counts and hashes the bytes while it spools them and reads the type from the first 64 bytes. A header that names another type is ignored, and a header `bytes` or `sha256` that differs from the computed value fails the resource with `resource-unreadable`.
 
 ### 5.5 The command line mirrors the options
@@ -441,7 +443,7 @@ Exit codes: 0 complete, 2 partial, 1 failed, 64 wrong usage.
 
 - **Policy in every file:** a content security policy that blocks scripts and remote loads. It cannot stop a reader following a link.
 - **Secrets, from live state and from markup:** passwords, file inputs, hidden inputs, payment fields, one-time codes and request-forgery tokens are removed. Typed text, including text-area content, is saved only with `formText`.
-- **Addresses:** credentials and known token parameters are removed from the recorded source address and retained links.
+- **Addresses:** credentials and known token parameters are removed from the recorded source address and retained links. The list, `TOKEN_PARAMETERS` in `packages/core/src/rules.ts`, holds 27 names, among them `access_token`, `client_secret`, `x-amz-signature` and `jsessionid`. A caller adds names with `PackOptions.tokenParameters` (D57), Every removal adds to one informational loss, `address-cleaned`, whose detail gives names and counts, never values (D64).
 - **Limit of the claim:** tests prove planted secrets are removed. Pages may hold other private data, so a logged-in capture is private.
 - **Server network access:** every request from Chrome or the packer, including frames and sockets, passes a policy that blocks private and local addresses, also after redirects and name re-resolution. The mechanism chosen in D35, from [C8a](../research/capture-engine/egress-policy.md), is a resolving proxy in front of Chrome that connects only to the address it checked. Known residuals: WebRTC over UDP is stopped only by a Chrome preference, the proxy cannot stop `chrome:` and `file:` navigation (the driver must), and a supplied Chrome has no mechanism without a proxy it can reach (D36). Metadata addresses stay refused whatever the option (D47), and the port policy is Chrome's own (D48).
 - **Workers:** the research found no documented way to pin a checked address there, and no documented protection by Browser Run. No service captures other people's URLs until egress tests pass.
@@ -655,7 +657,7 @@ Rows 1 to 10, E7 and the in-page rows 11 onward have todo files, and B10 is done
 | Shadow trees, follow-up | [B13a](../todos/done/B13a-closed-root-fallback-and-attack-pages.md): a host `closedShadowRoot` that returns `null` falls back to the tracker, suspect getters make `shadowRoots` `open-only`, and shadow-tree attack pages with an end-to-end hook test (D153, D154, D156) | Numeric tests in Chrome |
 | Frames, follow-up | [B14a](../todos/done/B14a-captured-frames-lose-nothing.md): a captured frame loses nothing (its `src` is no loss), a `captureFrame` request carries `parent` and `index`, and a same-origin frame over a record limit is unreadable with a loss (D160 to D162) | Numeric pack-level and Chrome tests |
 | 11 onward, forms and canvas | [B15a](../todos/ready/B15a-secret-fields-in-markup.md) secrets in markup, [B15b](../todos/ready/B15b-write-form-state.md) writes form state, [B15c](../todos/ready/B15c-walk-form-state.md) reads it, [B16](../todos/ready/B16-canvas-to-image.md) canvas | `forms` and `state` fixtures; planted secrets absent |
-| 11 onward, addresses | [B17](../todos/ready/B17-source-address-cleaning.md): credentials and token parameters | Planted tokens absent |
+| 11 onward, addresses | [B17](../todos/done/B17-source-address-cleaning.md): credentials and token parameters | Planted tokens absent |
 | 11 onward, SVG and MathML | [B18](../todos/ready/B18-svg-and-mathml.md) is decided (D65): a staged path. [B18a](../todos/ready/B18a-sanitise-svg-images.md) sanitises SVG files for `img` and CSS images; inline SVG and MathML are later todos, not yet written | SVG attacks of E2 as images make no request and run no code |
 
 [E7](../todos/done/E7-browserless-verification.md) is done and blocks only the step without a browser, which still needs real-page loss measures.
