@@ -120,9 +120,13 @@ function isSpace(code: number): boolean {
 
 /** Whether `text` holds `word` at `start`, ignoring the case of ASCII letters; read by code, as the page may have replaced the string methods. */
 function matchesLowerCase(text: string, start: number, word: string): boolean {
-  const CASE_BIT = 32
+  const FIRST_UPPER = 65
+  const LAST_UPPER = 90
+  const CASE_OFFSET = 32
   for (let at = 0; at < word.length; at++) {
-    if ((text.charCodeAt(start + at) | CASE_BIT) !== word.charCodeAt(at)) return false
+    const code = text.charCodeAt(start + at)
+    const lower = code >= FIRST_UPPER && code <= LAST_UPPER ? code + CASE_OFFSET : code
+    if (lower !== word.charCodeAt(at)) return false
   }
   return true
 }
