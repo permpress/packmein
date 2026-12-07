@@ -15,7 +15,7 @@
         "Checked inside a shadow tree"
       ],
       "resources": [],
-      "losses": []
+      "losses": ["element-dropped-by-policy"]
     },
     "chrome": {
       "text": [
@@ -31,7 +31,7 @@
         "Checked inside a shadow tree"
       ],
       "resources": [],
-      "losses": []
+      "losses": ["element-dropped-by-policy"]
     },
     "static": {
       "text": [

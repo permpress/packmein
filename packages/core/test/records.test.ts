@@ -43,6 +43,7 @@ const fullRecords: CaptureRecord[] = [
     scope: 3,
     owner: 5,
     media: 'print',
+    base: 'https://example.test/a.css',
     segments: ['a { background: url(', { resource: 'r1', context: 'image' }, ') }'],
   },
   { kind: 'state', frame: 0, node: 6, state: { type: 'canvas', image: 'r1' } },

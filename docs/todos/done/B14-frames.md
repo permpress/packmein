@@ -29,7 +29,7 @@ Make frames part of a capture. The walker reads each `iframe` whose document the
 
 **In scope:** `walkFrame` recursion in `walk.ts` through `contentDocument`; frame ids; the `captureFrame` hook plumbing in `snapshot`; a depth stop at `limits.frameDepth`; frames inside shadow roots; the not-loaded and sandboxed cases; a `frames-same-origin` fixture.
 
-**Out of scope:** the real cross-origin route through the debugging interface (Chrome step); `popups`, `object`, `embed` (dropped); `frame` and `frameset` (stay dropped); stylesheets inside frames ([B11d](../ready/B11d-walker-reads-stylesheets.md) calls the same per-document reader).
+**Out of scope:** the real cross-origin route through the debugging interface (Chrome step); `popups`, `object`, `embed` (dropped); `frame` and `frameset` (stay dropped); stylesheets inside frames ([B11d](../done/B11d-walker-reads-stylesheets.md) calls the same per-document reader).
 
 ## Target files
 

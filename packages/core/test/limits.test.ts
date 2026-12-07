@@ -151,3 +151,16 @@ test('an item of an unknown kind is reported, not passed', () => {
   const bogus = { kind: 'bogus' } as unknown as CaptureItem
   assert.equal(boundsViolation(bogus), 'unknown item kind bogus')
 })
+
+test('the base of a stylesheet is bounded like a url', () => {
+  const atLimit = 'a'.repeat(RECORD_LIMITS.attributeLength)
+  const sheetWith = (base: string): CaptureItem => ({
+    kind: 'stylesheet',
+    frame: 0,
+    scope: 0,
+    base,
+    segments: [],
+  })
+  assert.equal(boundsViolation(sheetWith(atLimit)), undefined)
+  assert.match(boundsViolation(sheetWith(`${atLimit}a`)) ?? '', /base/)
+})

@@ -17,6 +17,7 @@ import {
   type ResourceHandle,
   type ShadowOp,
   type ShadowRootsSource,
+  type StylesheetRecord,
   type TextOp,
 } from '@packmein/core'
 import type { ClosedRoots } from './closed-roots.ts'
@@ -33,6 +34,7 @@ import {
   type PageResourceRequest,
   type ResourceRequests,
 } from './resource-requests.ts'
+import { createSheetReader } from './walk-styles.ts'
 
 export interface WalkOptions {
   limits?: Pick<NonNullable<CaptureOptions['limits']>, 'nodes' | 'frameDepth'>
@@ -75,8 +77,12 @@ export interface Tree {
   frame: FrameId
   url: string
   compatMode: FrameRecord['compatMode']
+  /** The document's `baseURI` when it differs from `url`; `style` attributes resolve against it. */
+  base?: string
   /** Elements, shadow roots and text in document order; parents come first. A root comes before its host's light children. */
   ops: (ElementOp | TextOp | ShadowOp)[]
+  /** The stylesheets of the frame in cascade order, with their text as the page shows it. */
+  sheets: StylesheetRecord[]
   losses: Loss[]
 }
 
@@ -640,6 +646,18 @@ function noteOwnerPlace(reading: Reading, iframe: Element, place: IframePlace): 
   }
 }
 
+/** Counts one more node against the budget of the capture and against the walk's total work. */
+function countNodeOf(reading: Reading): void {
+  reading.nodesRead += 1
+  reading.nodesVisited += 1
+  if (reading.guardedReads === 0) checkNodeLimit(reading)
+  if (reading.nodesVisited > reading.limits.nodes * MAX_VISITS_PER_NODE_LIMIT) {
+    refuse(
+      `the frames left out over a record limit made the walk read more than ${MAX_VISITS_PER_NODE_LIMIT} times limits.nodes (${reading.limits.nodes}) nodes`,
+    )
+  }
+}
+
 /** Fails the capture past `limits.nodes`; only the nodes of frames that are kept count. */
 function checkNodeLimit(reading: Reading): void {
   if (reading.nodesRead > reading.limits.nodes) {
@@ -658,6 +676,31 @@ function withChildFrame(element: ElementOp, childFrame: FrameId): ElementOp {
     attributes: element.attributes,
     childFrame,
   }
+}
+
+/** The finished tree of one frame; hosts whose shadow roots could not be read add their loss. */
+function treeOf(
+  saved: SavedGetters,
+  document: Document,
+  frame: FrameId,
+  ops: Tree['ops'],
+  sheets: StylesheetRecord[],
+  losses: Loss[],
+  unreadable: NameCounts,
+): Tree {
+  if (!unreadable.isEmpty()) {
+    saved.append(losses, {
+      code: 'shadow-root-dropped',
+      detail: `shadow roots that could not be read, on ${unreadable.detail()}`,
+    })
+  }
+  const url = saved.call(saved.url, document)
+  const base = saved.baseURI === undefined ? url : saved.call(saved.baseURI, document)
+  const compatMode =
+    saved.call(saved.compatMode, document) === 'BackCompat' ? 'quirks' : 'standards'
+  return base === url
+    ? { frame, url, compatMode, ops, sheets, losses }
+    : { frame, url, base, compatMode, ops, sheets, losses }
 }
 
 /**
@@ -690,10 +733,13 @@ function readDocument(
     claimImage(saved, reading.resources, frame, element, use)
   const claimImageWithoutSrc: ChosenImageClaimer = (element, srcset) =>
     claimChosenImage(saved, reading.resources, frame, element, srcset)
+  const sheets: StylesheetRecord[] = []
+  const losses: Loss[] = []
   // `open[openDepth]` is the node whose children are being read (an element or a shadow root) and
   // `openIds[openDepth]` is its id; `resumes[openDepth]` is set for a shadow root. Depth -1 means that no
-  // node is open yet.
+  // node is open yet. `scopes[openDepth]` is the root those children belong to: 0, or a shadow id.
   const open = saved.plain() as Record<number, Node>
+  const scopes = saved.plain() as Record<number, number>
   const openIds = saved.plain() as Record<number, number>
   const resumes = saved.plain() as Record<number, Resume | undefined>
   let idsUsed = 0
@@ -701,20 +747,22 @@ function readDocument(
   let openDepth = -1
   let next: Node | null = root
 
+  const countNode = (): void => countNodeOf(reading)
   const claimId = (): number => {
-    reading.nodesRead += 1
-    reading.nodesVisited += 1
-    if (reading.guardedReads === 0) checkNodeLimit(reading)
-    if (reading.nodesVisited > reading.limits.nodes * MAX_VISITS_PER_NODE_LIMIT) {
-      refuse(
-        `the frames left out over a record limit made the walk read more than ${MAX_VISITS_PER_NODE_LIMIT} times limits.nodes (${reading.limits.nodes}) nodes`,
-      )
-    }
+    countNode()
     idsUsed += 1
     return idsUsed
   }
+  const sheetReader = createSheetReader(
+    { saved, frame, sheets, losses, countSheet: countNode, refuseOver: refuseOverLimit },
+    document,
+  )
+  const currentScope = (): number => (openDepth < 0 ? 0 : (scopes[openDepth] as number))
   const openChildrenOf = (node: Node, id: number, resume: Resume | undefined): void => {
+    // A shadow root is its own scope; the host's light children stay in the host's.
+    const scope = resume === undefined ? currentScope() : id
     openDepth += 1
+    scopes[openDepth] = scope
     open[openDepth] = node
     openIds[openDepth] = id
     resumes[openDepth] = resume
@@ -748,11 +796,13 @@ function readDocument(
         childFrame = claimChildFrame(reading, node as Element, element, frameLevel, place)
       }
       append(ops, childFrame === undefined ? element : withChildFrame(element, childFrame))
+      sheetReader?.readOwned(node as Element, element, currentScope())
       const keepsChildren = !(element.namespace === 'html' && element.name === 'textarea')
       const found = rootOf(saved, node as Element, element.name, closedRoots, unreadable)
       if (found !== undefined) {
         const shadowId = claimId()
         append(ops, { op: 'shadow', id: shadowId, host: element.id, mode: found.mode })
+        sheetReader?.readAdopted(found.root as ShadowRoot, shadowId)
         descendTo = call(saved.firstChild, found.root)
         if (descendTo !== null) {
           openChildrenOf(found.root, shadowId, {
@@ -797,20 +847,8 @@ function readDocument(
     }
   }
 
-  const losses: Loss[] = []
-  if (!unreadable.isEmpty()) {
-    append(losses, {
-      code: 'shadow-root-dropped',
-      detail: `shadow roots that could not be read, on ${unreadable.detail()}`,
-    })
-  }
-  reading.trees[frame] = {
-    frame,
-    url: call(saved.url, document),
-    compatMode: call(saved.compatMode, document) === 'BackCompat' ? 'quirks' : 'standards',
-    ops,
-    losses,
-  }
+  sheetReader?.readAdopted(document, 0)
+  reading.trees[frame] = treeOf(saved, document, frame, ops, sheets, losses, unreadable)
 }
 
 /** Reads `document` and every frame inside it that the page can read; see `readDocument`. */
@@ -866,12 +904,18 @@ function recordsOf(saved: SavedGetters, trees: readonly Tree[]): CaptureRecord[]
   const records: CaptureRecord[] = []
   for (let at = 0; at < trees.length; at++) {
     const tree = trees[at] as Tree
-    saved.append(records, {
-      kind: 'frame',
-      frame: tree.frame,
-      url: tree.url,
-      compatMode: tree.compatMode,
-    })
+    saved.append(
+      records,
+      tree.base === undefined
+        ? { kind: 'frame', frame: tree.frame, url: tree.url, compatMode: tree.compatMode }
+        : {
+            kind: 'frame',
+            frame: tree.frame,
+            url: tree.url,
+            base: tree.base,
+            compatMode: tree.compatMode,
+          },
+    )
     for (let start = 0; start < tree.ops.length; start += RECORD_LIMITS.opsPerBatch) {
       const batch: NodeOp[] = []
       const batchEnd = start + RECORD_LIMITS.opsPerBatch
@@ -879,6 +923,9 @@ function recordsOf(saved: SavedGetters, trees: readonly Tree[]): CaptureRecord[]
       const end = batchEnd < tree.ops.length ? batchEnd : tree.ops.length
       for (let index = start; index < end; index++) saved.append(batch, tree.ops[index])
       saved.append(records, { kind: 'nodes', frame: tree.frame, ops: batch })
+    }
+    for (let sheet = 0; sheet < tree.sheets.length; sheet++) {
+      saved.append(records, tree.sheets[sheet])
     }
   }
   return records

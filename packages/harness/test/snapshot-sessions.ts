@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { after, before } from 'node:test'
 import type { WalkResult } from '@packmein/browser'
 import { type ChromeSession, evaluateInChrome } from '../src/in-chrome.ts'
-import { loadManifest } from '../src/manifest.ts'
+import { fillOrigins, loadManifest } from '../src/manifest.ts'
 import { checkOffline } from '../src/open-offline.ts'
 import { startFixtureServer } from '../src/server.ts'
 import { BROWSER_TEST } from './offline-helpers.ts'
@@ -202,7 +202,13 @@ export async function checkSavedFixture(
       result.report.losses.map((loss) => loss.code),
       expected.losses,
     )
-    assert.deepEqual(result.report.resources, expected.resources)
+    // Each resource that the page route names is embedded, and no other is listed.
+    assert.deepEqual(
+      result.report.resources.map(({ url: address, outcome }) => [address, outcome]).sort(),
+      expected.resources
+        .map((address) => [fillOrigins(address, server.origins), 'embedded'])
+        .sort(),
+    )
     return result
   } finally {
     await server.close()

@@ -18,16 +18,19 @@ function sameValue(a: AttributeValue, b: AttributeValue): boolean {
 }
 
 function sameSegments(a: readonly CssSegment[], b: readonly CssSegment[]): boolean {
-  return (
-    a.length === b.length &&
-    a.every((left, at) => {
-      const right = b[at]
-      if (typeof left === 'string' || typeof right === 'string') return left === right
-      return (
-        right !== undefined && left.resource === right.resource && left.context === right.context
-      )
-    })
-  )
+  if (a.length !== b.length) return false
+  // An index loop: a page can replace Array.prototype.every.
+  for (let at = 0; at < a.length; at++) {
+    const left = a[at]
+    const right = b[at]
+    if (left === undefined || right === undefined) return false
+    if (typeof left === 'string' || typeof right === 'string') {
+      if (left !== right) return false
+    } else if (left.resource !== right.resource || left.context !== right.context) {
+      return false
+    }
+  }
+  return true
 }
 
 function sameAttributes(a: Tree['ops'][number], b: Tree['ops'][number]): boolean {
@@ -43,11 +46,26 @@ function sameAttributes(a: Tree['ops'][number], b: Tree['ops'][number]): boolean
   return true
 }
 
+/** Whether two reads found the same stylesheets: their place, conditions, address and text. */
+function sameSheets(a: Tree['sheets'], b: Tree['sheets']): boolean {
+  if (a.length !== b.length) return false
+  for (let at = 0; at < a.length; at++) {
+    const left = a[at]
+    const right = b[at]
+    if (left === undefined || right === undefined) return false
+    if (left.scope !== right.scope || left.owner !== right.owner) return false
+    if (left.media !== right.media || left.base !== right.base) return false
+    if (!sameSegments(left.segments, right.segments)) return false
+  }
+  return true
+}
+
 /** Whether two reads found the same tree, compared one operation at a time. */
 function sameTree(a: Tree, b: Tree): boolean {
   if (
     a.frame !== b.frame ||
     a.url !== b.url ||
+    a.base !== b.base ||
     a.compatMode !== b.compatMode ||
     a.ops.length !== b.ops.length
   )
@@ -56,6 +74,7 @@ function sameTree(a: Tree, b: Tree): boolean {
   for (let at = 0; at < a.losses.length; at++) {
     if (a.losses[at]?.detail !== b.losses[at]?.detail) return false
   }
+  if (!sameSheets(a.sheets, b.sheets)) return false
   for (let at = 0; at < a.ops.length; at++) {
     const left = a.ops[at]
     const right = b.ops[at]

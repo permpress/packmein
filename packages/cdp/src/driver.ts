@@ -1,3 +1,4 @@
+import { type ListTools, resolveStylesheets } from '@packmein/browser'
 import {
   type CaptureItem,
   type CaptureOptions,
@@ -312,6 +313,14 @@ export async function walkTopFrame(
   }
 }
 
+/** Plain lists for the stylesheet step, which runs on the host and not in the page. */
+const HOST_LIST_TOOLS: ListTools = {
+  plain: () => Object.create(null) as Record<number, unknown>,
+  append: (list, value) => {
+    list.push(value)
+  },
+}
+
 async function* itemsOf(
   records: readonly CaptureRecord[],
   resourceRequests: readonly FrameResourceRequest[],
@@ -427,17 +436,23 @@ export async function captureTopFrame(
           }
           throw namedFailure(error)
         })
-    const resourceRequests = [...walk.resourceRequests, ...children.resourceRequests]
+    // The walk read each sheet's text and base; the references become handles here, on the host.
+    const sheets = resolveStylesheets(
+      HOST_LIST_TOOLS,
+      [...walk.records, ...children.records],
+      [...walk.resourceRequests, ...children.resourceRequests],
+    )
     return {
-      items: itemsOf(
-        [...walk.records, ...children.records],
-        resourceRequests,
-        fetcher.fetchResource,
-        signal,
-      ),
+      items: itemsOf(sheets.records, sheets.resourceRequests, fetcher.fetchResource, signal),
       url,
       finalUrl: navigation.finalUrl,
-      losses: [...navigation.losses, ...walk.losses, ...children.losses, ...closedRootLoss],
+      losses: [
+        ...navigation.losses,
+        ...walk.losses,
+        ...children.losses,
+        ...closedRootLoss,
+        ...sheets.losses,
+      ],
       getters: walk.getters,
       shadowRoots,
       flags: [...walk.flags, ...children.flags.filter((flag) => !walk.flags.includes(flag))],

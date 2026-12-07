@@ -48,7 +48,36 @@ interface FetchTools {
   readonly readerCancel: SavedFunction<Promise<unknown>> | undefined
 }
 
-export interface SavedGetters extends FrameTools, FetchTools, ImageTools {
+/**
+ * What the walker reads stylesheets with. A page that lost one gets no stylesheets and a loss, not
+ * a refused capture. `layerName` and `supportsText` are newer than the rest of the import rule.
+ */
+interface StyleTools {
+  /** The sheet of a `style` or `link` element, or `null` while it has none. */
+  readonly htmlStyleSheet: SavedFunction<CSSStyleSheet | null> | undefined
+  readonly linkSheet: SavedFunction<CSSStyleSheet | null> | undefined
+  readonly svgStyleSheet: SavedFunction<CSSStyleSheet | null> | undefined
+  /** Throws `SecurityError` for a sheet that the page may not read. */
+  readonly sheetRules: SavedFunction<CSSRuleList> | undefined
+  readonly sheetHref: SavedFunction<string | null> | undefined
+  readonly sheetMedia: SavedFunction<MediaList> | undefined
+  readonly sheetDisabled: SavedFunction<boolean> | undefined
+  readonly mediaText: SavedFunction<string> | undefined
+  readonly ruleListLength: SavedFunction<number> | undefined
+  readonly ruleListItem: SavedFunction<CSSRule | null> | undefined
+  readonly ruleType: SavedFunction<number> | undefined
+  readonly ruleCssText: SavedFunction<string> | undefined
+  readonly importSheet: SavedFunction<CSSStyleSheet | null> | undefined
+  readonly importMedia: SavedFunction<MediaList> | undefined
+  readonly importLayerName: SavedFunction<string | null> | undefined
+  readonly importSupportsText: SavedFunction<string | null> | undefined
+  readonly documentAdopted: SavedFunction<readonly CSSStyleSheet[]> | undefined
+  readonly rootAdopted: SavedFunction<readonly CSSStyleSheet[]> | undefined
+  /** The address that a relative `url()` in a `style` element resolves against. */
+  readonly baseURI: SavedFunction<string> | undefined
+}
+
+export interface SavedGetters extends FrameTools, FetchTools, ImageTools, StyleTools {
   /** The global object that these functions were saved from. */
   readonly global: object
   /** `Reflect.apply(fn, self, args)`, with the saved `Reflect.apply`. Without `args`, none are passed. */
@@ -145,6 +174,29 @@ const IMAGE_SOURCES: readonly Source[] = [
   ['inputSrc', 'HTMLInputElement', 'src', 'getter'],
 ]
 
+/** Needed to read stylesheets only: a page that lacks one loses its styles with a loss. */
+const STYLE_SOURCES: readonly Source[] = [
+  ['htmlStyleSheet', 'HTMLStyleElement', 'sheet', 'getter'],
+  ['linkSheet', 'HTMLLinkElement', 'sheet', 'getter'],
+  ['svgStyleSheet', 'SVGStyleElement', 'sheet', 'getter'],
+  ['sheetRules', 'CSSStyleSheet', 'cssRules', 'getter'],
+  ['sheetHref', 'StyleSheet', 'href', 'getter'],
+  ['sheetMedia', 'StyleSheet', 'media', 'getter'],
+  ['sheetDisabled', 'StyleSheet', 'disabled', 'getter'],
+  ['mediaText', 'MediaList', 'mediaText', 'getter'],
+  ['ruleListLength', 'CSSRuleList', 'length', 'getter'],
+  ['ruleListItem', 'CSSRuleList', 'item', 'method'],
+  ['ruleType', 'CSSRule', 'type', 'getter'],
+  ['ruleCssText', 'CSSRule', 'cssText', 'getter'],
+  ['importSheet', 'CSSImportRule', 'styleSheet', 'getter'],
+  ['importMedia', 'CSSImportRule', 'media', 'getter'],
+  ['importLayerName', 'CSSImportRule', 'layerName', 'getter'],
+  ['importSupportsText', 'CSSImportRule', 'supportsText', 'getter'],
+  ['documentAdopted', 'Document', 'adoptedStyleSheets', 'getter'],
+  ['rootAdopted', 'ShadowRoot', 'adoptedStyleSheets', 'getter'],
+  ['baseURI', 'Node', 'baseURI', 'getter'],
+]
+
 /** The owner of a function that sits on the global object itself, not on a prototype. */
 const GLOBAL_OWNER = '(global)'
 
@@ -159,8 +211,8 @@ const FETCH_SOURCES: readonly Source[] = [
   ['readerCancel', 'ReadableStreamDefaultReader', 'cancel', 'method'],
 ]
 
-/** Neither set is needed to walk: a page that lacks a function gets failed images, or none fetched. */
-const OPTIONAL_SOURCES: readonly Source[] = [...IMAGE_SOURCES, ...FETCH_SOURCES]
+/** None of these sets is needed to walk: a page that lacks a function gets failed images, none fetched, or no stylesheets. */
+const OPTIONAL_SOURCES: readonly Source[] = [...IMAGE_SOURCES, ...FETCH_SOURCES, ...STYLE_SOURCES]
 
 const FRAME_SOURCES: readonly Source[] = [
   ['createElement', 'Document', 'createElement', 'method'],

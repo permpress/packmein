@@ -49,6 +49,8 @@ export interface FrameRecord {
   kind: 'frame'
   frame: FrameId
   url: string
+  /** The address that relative references in the frame's `style` attributes resolve against, when it differs from `url` (a `<base href>`). */
+  base?: string
   compatMode: 'standards' | 'quirks'
 }
 
@@ -79,6 +81,13 @@ export interface StylesheetRecord {
   /** The `style` or `link` element; absent for an adopted sheet. */
   owner?: NodeId
   media?: string
+  /**
+   * The address that a relative `url()` in the text resolves against: the sheet's own address, or
+   * the document's for a `style` element or an adopted sheet. The walk records the text as the page
+   * shows it, and a later step turns each reference into a handle; without a base every reference
+   * is neutralized.
+   */
+  base?: string
   segments: CssSegment[]
 }
 

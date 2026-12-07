@@ -47,7 +47,7 @@ Answer one question: which source gives the most faithful CSS text for a page, a
 - [x] Record, for each candidate, what is lost: cross-origin sheets without CORS, rules the engine drops at parse time, `url()` resolution (does `cssText` return absolute addresses?), and size.
 - [x] Compare each candidate's declarations with the harness's own reading (`CSS.getStyleSheetText` in `resource-reads.ts` and `declarationsOf` in `css.ts`, both in `packages/harness/src`). That reader is Chrome-only, so Firefox and WebKit runs score pixels only and say whether the styles score can reach 1 with the CSSOM text; `cssText` re-serializes values such as `rgb(31 78 160)`.
 - [x] Test the cost on a 1 MiB sheet and on 2,000 rules, in time and memory, in the saved-getters style of E10 (no `for...of`, no spread).
-- [x] State the recommendation and what [B11d](../ready/B11d-walker-reads-stylesheets.md) must change.
+- [x] State the recommendation and what [B11d](../done/B11d-walker-reads-stylesheets.md) must change.
 
 ## Edge cases (must be covered)
 

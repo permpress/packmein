@@ -90,6 +90,19 @@ The walker turns the `src` of each `img`, and of each `input` of type image, int
 
 A cross-origin image without CORS cannot be read by a page, so the file is `partial` with `resource-unreadable` (D66). A page whose Content Security Policy forbids `connect-src` for an address fails that address the same way. The report shows a `data:` address by its head only.
 
+## Stylesheets: the walker reads the rules the page applies, and a later step makes handles
+
+For each `style` and `link` element the walker reads the element's `sheet`, and for the document and each shadow root its adopted sheets, all through saved getters. A sheet becomes one `StylesheetRecord`: the `cssText` of its rules joined by newlines, the element's `owner` id (none for an adopted sheet), the `scope` (0 or a shadow root's id), the sheet's `media`, and a `base`. The text is the CSSOM's, so comments and rules the engine dropped at parse time are gone, values are re-spelled, and a rule added with `insertRule` is there (E11, D37). The harness compares declarations after passing both texts through a constructed sheet, which removes the re-spelling from the score.
+
+- **Base.** A linked or imported sheet takes its own address. A `style` element and an adopted sheet take the document's `baseURI`, so a `<base href>` counts.
+- **Skipped.** A sheet with `disabled` set, a `link` whose `rel` lists `alternate`, and a `link` that has no sheet (`preload`, a failed load) give no record. A sheet whose `media` never matches is kept with its `media`.
+- **Imports.** An `@import` with a loaded sheet becomes a record of its own, placed before the importer's, owned by the same element. Its `media` is the import's. Its text is wrapped in the import's `supports()` and `layer()` conditions, and in the `@media` of every importer above it, so a print-only sheet's import stays print-only. An import that has no sheet loads nothing and is left out. Imports nest 16 levels deep; deeper ones are `style-dropped`.
+- **Unreadable sheets.** A cross-origin sheet without CORS throws on `cssRules`. The record is left out and the report says `resource-unreadable` for its address, so the file is `partial`. Chrome throws the same error for a `link` whose own request failed; the two cannot be told apart in the synchronous copy, so such a sheet is reported too, with the same words. Nothing is refetched in the copy (D37).
+- **Limits.** The text of one sheet may not pass `RECORD_LIMITS.textLength`: the walk throws `INVALID_INPUT` naming it, or, inside a frame, loses that frame. Each record counts as one node against `limits.nodes`.
+- **Missing getters.** A page that lacks a sheet getter gets no stylesheets and one `style-dropped` loss. A late install reports a replaced one like any other getter, and the frame comparison compares the sheets too.
+
+The walker puts the text in one string segment. `resolveStylesheets` (`stylesheet-items.ts`) runs after the copy, in `snapshot` and in the Chrome driver: it calls core's `rewriteCss` with the record's `base`, turns each `http`, `https` and `data` address into a handle named from the absolute address, and adds a request for it beside the images, so the same `fetchResource` hook supplies the bytes. Any other reference, and every `@import`, is neutralized and reported (`reference-dropped`, or `style-dropped` for an at-rule). A sheet that grows past the text limit once escaped is written empty with `style-dropped`, and the pack goes on. A record with no `base` is left alone, and the serializer neutralizes its references. The fonts option is B12d's: every `@font-face` address is fetched for now.
+
 ## Two scripts let a host read the page before page code runs
 
 `INSTALL_SCRIPT` and `INJECTED_SCRIPT` are strings built by `scripts/bundle.mjs` with esbuild and committed in `src/generated/injected.ts`. Run `pnpm --filter @packmein/browser bundle` after a source change; a test fails when the file is stale.

@@ -29,7 +29,7 @@ Stop dropping the `style` attribute. An element's inline declarations pass throu
 
 **In scope:** a third `AttributeValue` form, `{ css: CssSegment[] }`, accepted only for the `style` attribute; the serializer's escaping of it; the verifier check of the written attribute; the B9e attribute rows.
 
-**Out of scope:** the walker's read of `style` attributes ([B11d](../ready/B11d-walker-reads-stylesheets.md)); `style` on foreign elements ([B18](../ready/B18-svg-and-mathml.md)); the serializer's own generated styles (B16 uses this mechanism).
+**Out of scope:** the walker's read of `style` attributes ([B11d](../done/B11d-walker-reads-stylesheets.md)); `style` on foreign elements ([B18](../ready/B18-svg-and-mathml.md)); the serializer's own generated styles (B16 uses this mechanism).
 
 ## Target files
 

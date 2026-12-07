@@ -7,7 +7,7 @@
         "Ten tiles sit below the fold and load only when they come near the screen."
       ],
       "resources": [],
-      "losses": []
+      "losses": ["resource-unreadable", "element-dropped-by-policy"]
     },
     "chrome": {
       "text": [
@@ -15,7 +15,7 @@
         "Ten tiles sit below the fold and load only when they come near the screen."
       ],
       "resources": [],
-      "losses": []
+      "losses": ["element-dropped-by-policy"]
     },
     "static": {
       "text": [
