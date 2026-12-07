@@ -603,11 +603,14 @@ export async function watchIsolated(
         readResources,
         readPixels,
       })
-      // Wait before stopping: the stop would cut a connection that is about to name its destination,
-      // and it would be listed as naming none. A connection opened after the wait is still listed,
-      // as silent, because `notPassedOn()` is read once the browser has stopped.
-      if (waitsForSilentConnections) await sinkhole.settled()
+      // Whatever the caller still has to do with the browser comes first, so that nothing is left
+      // between the last check of the sinkhole and the stop.
       await beforeStop?.()
+      // Wait before stopping: the stop would cut a connection that is about to name its destination,
+      // and it would be listed as naming none.
+      if (waitsForSilentConnections) await sinkhole.settled()
+      // The stop opens and closes connections of its own, which are not the page's.
+      sinkhole.pageEnded()
       return report
     })
     return { page, notPassedOn: sinkhole.notPassedOn() }

@@ -29,6 +29,14 @@ export interface Sinkhole {
    * bytes cannot become a request is not silent: it is listed as "an unreadable request" at once.
    */
   settled(): Promise<void>
+  /**
+   * Says that the page is done and the browser is about to stop. A connection that arrives after
+   * this and has named no destination by the time the list is read belongs to the browser's
+   * shutdown, which opens and closes connections of its own, and is left out of `notPassedOn()`. A
+   * connection that arrived before stays listed, silent or not, and so does one that names a
+   * destination it was refused.
+   */
+  pageEnded(): void
   close(): Promise<void>
 }
 
@@ -42,6 +50,7 @@ export interface SinkholeOptions {
 }
 
 const DEFAULT_SETTLE_MS = 5000
+const SILENT_CONNECTION = 'a connection that named no destination'
 const UNREADABLE_REQUEST = 'an unreadable request'
 // The largest delay that Node's timers honour.
 const MAX_SETTLE_MS = 2 ** 31 - 1
@@ -174,6 +183,8 @@ export async function startSinkhole(
   // The connections not passed on, by the order of their arrival.
   const notPassedOn = new Map<number, string>()
   let arrived = 0
+  // How many connections had arrived when the page ended; none yet if it has not.
+  let arrivedBeforePageEnded = Number.POSITIVE_INFINITY
   const openSockets = new Set<Socket>()
   // The open connections that have not named a destination yet.
   const silent = new Set<number>()
@@ -187,7 +198,7 @@ export async function startSinkhole(
     arrived += 1
     const connection = arrived
     // Counted on arrival, so a connection that never names a destination is not lost.
-    notPassedOn.set(connection, 'a connection that named no destination')
+    notPassedOn.set(connection, SILENT_CONNECTION)
     silent.add(connection)
     openSockets.add(socket)
     socket.on('close', () => {
@@ -228,7 +239,16 @@ export async function startSinkhole(
   })
   return {
     port: (server.address() as AddressInfo).port,
-    notPassedOn: () => [...notPassedOn.values()],
+    notPassedOn: () =>
+      [...notPassedOn]
+        .filter(
+          ([connection, entry]) =>
+            connection <= arrivedBeforePageEnded || entry !== SILENT_CONNECTION,
+        )
+        .map(([, entry]) => entry),
+    pageEnded: () => {
+      arrivedBeforePageEnded = arrived
+    },
     arrivals: () => arrived,
     settled: () =>
       new Promise((resolve) => {
