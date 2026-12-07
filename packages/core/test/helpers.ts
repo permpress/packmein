@@ -129,10 +129,11 @@ export function contextFor(...resources: ResourceRecord[]): SerializeContext {
 export function serializeRoot(
   root: PieceElement,
   context: SerializeContext = contextFor(),
-  ignored: (StylesheetRecord | StateRecord)[] = [],
+  ignored: StateRecord[] = [],
   compatMode: 'standards' | 'quirks' = 'standards',
+  stylesheets: StylesheetRecord[] = [],
 ): SerializedFrame {
-  return serializeFrame(frameRecord(compatMode), build(root), context, ignored)
+  return serializeFrame(frameRecord(compatMode), build(root), context, ignored, stylesheets)
 }
 
 /** Serializes `<html><head>headChildren</head><body>bodyChildren</body></html>`. */
@@ -141,11 +142,12 @@ export function serializePage(
   options: {
     head?: Piece[]
     context?: SerializeContext
-    ignored?: (StylesheetRecord | StateRecord)[]
+    ignored?: StateRecord[]
+    stylesheets?: StylesheetRecord[]
   } = {},
 ): SerializedFrame {
   const page = h('html', {}, h('head', {}, ...(options.head ?? [])), h('body', {}, ...bodyChildren))
-  return serializeRoot(page, options.context, options.ignored)
+  return serializeRoot(page, options.context, options.ignored, 'standards', options.stylesheets)
 }
 
 /** The written body, for tests that care about nothing else. */

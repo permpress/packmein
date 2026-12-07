@@ -84,8 +84,8 @@ function assertReleased(hostile: HostileCase, outcome: Outcome): string {
     html.indexOf(CHARSET_TAG) + CHARSET_TAG.length <= CHARSET_SNIFF_BYTES,
     `${name}: the charset tag is not within the first ${CHARSET_SNIFF_BYTES} bytes`,
   )
-  if (hostile.by === 'serializer') {
-    assert.ok(hostile.losses?.length, `${name}: a serializer case names the loss it expects`)
+  if (hostile.by === 'serializer' || hostile.by === 'rewriter') {
+    assert.ok(hostile.losses?.length, `${name}: a ${hostile.by} case names the loss it expects`)
   } else {
     assert.deepEqual(
       [...codes].sort(),

@@ -3,7 +3,7 @@ import { PackmeinError } from './errors.ts'
 import { DEFAULT_FRAME_DEPTH } from './limits.ts'
 import { dropsContent } from './losses.ts'
 import type { AbortSignalLike, CaptureOptions } from './options.ts'
-import type { CaptureItem, ResourceHandle, ResourceRecord } from './records.ts'
+import type { CaptureItem, ResourceHandle, ResourceRecord, StylesheetRecord } from './records.ts'
 import { repairLosses, settleNesting } from './repair.ts'
 import type {
   GettersSource,
@@ -62,10 +62,18 @@ function signalOf(options: CaptureOptions | undefined): AbortSignalLike | undefi
   }
 }
 
+function* stylesheetStrings({ segments, media }: StylesheetRecord): Iterable<string> {
+  if (media !== undefined) yield media
+  for (const segment of segments) {
+    if (typeof segment === 'string') yield segment
+  }
+}
+
 /** Every string that can reach the skeleton, for the token prefix to avoid. */
 function* capturedStrings(capture: Capture): Iterable<string> {
-  for (const { frame, ops } of capture.frames.values()) {
+  for (const { frame, ops, stylesheets } of capture.frames.values()) {
     yield frame.url
+    for (const sheet of stylesheets) yield* stylesheetStrings(sheet)
     for (const op of ops) {
       if (op.op === 'text') yield op.text
       if (op.op !== 'element') continue
@@ -125,6 +133,7 @@ function serializeTop(
       frameDepth: limits.frameDepth ?? DEFAULT_FRAME_DEPTH,
     },
     top.ignored,
+    top.stylesheets,
   )
   return { serialized, tokenPrefix, usedHandles: resources.usedHandles }
 }
@@ -254,7 +263,7 @@ async function packThroughSpool(
   const sites = checkTokens(settled.html, tokenPrefix, uses)
   const bytesOf = (handle: ResourceHandle) => capture.resources.get(handle)?.bytes ?? 0
   await writeSkeleton({ sink: setup.sink, spool, bytesOf, abort }, settled.html, sites)
-  return buildReport(setup, capture, skeleton, repairLosses(settled.steps))
+  return buildReport(setup, capture, skeleton, repairLosses(settled.steps, settled.tree))
 }
 
 /**
