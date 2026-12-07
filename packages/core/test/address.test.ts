@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { cleanAddress, tokenNames } from '../src/address.ts'
+import { cleanAddress, cleanReference, tokenNames } from '../src/address.ts'
 import { PackmeinError } from '../src/index.ts'
 import { TOKEN_PARAMETERS } from '../src/rules.ts'
 
@@ -163,7 +163,6 @@ test('other schemes are left alone', () => {
     'mailto:a@example.com?token=x',
     'tel:+123',
     'data:image/png;base64,AAAA?token=x',
-    'ftp://user:pw@example.com/',
   ]) {
     assert.equal(cleaned(address), address)
   }
@@ -201,7 +200,7 @@ test('extra names: a non-list, a non-string, an empty string and 1,000 names are
     [''],
     Array.from({ length: 1000 }, (_, index) => `n${index}`),
     [{}],
-    ['x'.repeat(101)],
+    ['x'.repeat(41)],
   ]
   for (const names of bad) {
     assert.throws(
@@ -236,4 +235,51 @@ test('extra names: a getter that throws and a Proxy are refused, not leaked', ()
 test('extra names: none given means the built-in list', () => {
   assert.equal(tokenNames(undefined).size, TOKEN_PARAMETERS.length)
   assert.equal(tokenNames([]).size, TOKEN_PARAMETERS.length)
+})
+
+test('ws, wss and ftp addresses lose their credentials and tokens too', () => {
+  assert.equal(cleaned('wss://u:pw@h.test/s?token=x'), 'wss://h.test/s')
+  assert.equal(cleaned('ftp://user:pw@example.com/'), 'ftp://example.com/')
+})
+
+test('a fragment that holds a route with a listed parameter is removed', () => {
+  for (const fragment of [
+    '#/callback?access_token=x&a=1',
+    '#?access_token=x',
+    '#!/cb?token=x',
+    '#/cb#access_token=x',
+  ]) {
+    assert.equal(cleaned(`https://host.test/${fragment}`), 'https://host.test/', fragment)
+  }
+})
+
+test('PHP and Rails spellings of a listed name match', () => {
+  for (const spelling of [
+    'access.token',
+    'access%20token',
+    'token[]',
+    'auth[token]',
+    'ACCESS.TOKEN',
+  ]) {
+    const found = removedFrom(`https://h.test/?${spelling}=x&a=1`)
+    assert.equal(found?.length, 1, spelling)
+  }
+})
+
+test('a doubled or trailing separator left by a removal is trimmed', () => {
+  assert.equal(cleaned('https://h.test/?b=1&token=x&'), 'https://h.test/?b=1')
+})
+
+test('a backslash ends a path segment, so its parameters are cleaned in place', () => {
+  assert.equal(cleaned('https://h.test/a;jsessionid=X\\b?y=1'), 'https://h.test/a\\b?y=1')
+})
+
+test('a reference with no scheme is cleaned like an address', () => {
+  assert.equal(cleanReference('/i.png?token=x&a=1').address, '/i.png?a=1')
+  assert.equal(cleanReference('//user:pw@h.test/i.png?token=x').address, '//h.test/i.png')
+  assert.equal(cleanReference('#access_token=x').address, '')
+  assert.equal(cleanReference('#section').address, '#section')
+  assert.equal(cleanReference('a/b;jsessionid=1').address, 'a/b')
+  assert.equal(cleanReference('mailto:a@b.test?token=x').address, 'mailto:a@b.test?token=x')
+  assert.deepEqual(cleanReference('/plain?x=1').removed, [])
 })

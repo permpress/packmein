@@ -2,9 +2,10 @@ import { PackmeinError } from './errors.ts'
 import { linkScheme, TOKEN_PARAMETERS } from './rules.ts'
 
 const MAX_EXTRA_NAMES = 100
-const MAX_NAME_LENGTH = 100
-/** Only these carry a user, a password and a query that a reader's browser would send on. */
-const WEB_SCHEMES: ReadonlySet<string> = new Set(['http', 'https'])
+/** The loss list shortens a name past 40 characters, so a longer name could not be told apart there. */
+const MAX_NAME_LENGTH = 40
+/** The schemes whose addresses carry a user, a password and a query (the other schemes a link may use do not). */
+const WEB_SCHEMES: ReadonlySet<string> = new Set(['http', 'https', 'ws', 'wss', 'ftp'])
 const LAST_BLANK_CODE_UNIT = 0x20
 const USERINFO = 'userinfo'
 
@@ -60,12 +61,17 @@ function decoded(name: string): string {
   }
 }
 
-/** The listed name that `piece` (`name=value`) sets, or `undefined`. A name with no `=` carries no value. */
+/**
+ * The listed name that `piece` (`name=value`) sets, or `undefined`. A name with no `=` carries no
+ * value. PHP and Rails read `access.token`, `access token` and `token[]` as `access_token` and
+ * `token`, so those spellings match too.
+ */
 function listedName(piece: string, names: TokenNames): string | undefined {
   const equals = piece.indexOf('=')
   if (equals < 0) return undefined
-  const name = decoded(piece.slice(0, equals)).toLowerCase()
-  return names.has(name) ? name : undefined
+  const name = decoded(piece.slice(0, equals)).toLowerCase().replace(/\[.*$/s, '')
+  const folded = name.replace(/[ .]/g, '_')
+  return [name, folded].find((candidate) => names.has(candidate))
 }
 
 /** `a=1&token=x;b=2` without its listed pieces, keeping the separators of the pieces that stay. */
@@ -79,27 +85,33 @@ function withoutListedPieces(text: string, names: TokenNames, removed: string[])
     if (name === undefined) kept += piece + (parts[index + 1] ?? '')
     else removed.push(name)
   }
-  return kept.replace(/[&;]$/, '')
+  return kept.replace(/[&;]+$/, '')
+}
+
+function withoutSegmentParameters(segment: string, names: TokenNames, removed: string[]): string {
+  const [name = '', ...parameters] = segment.split(';')
+  const kept = parameters.filter((parameter) => {
+    const listed = listedName(parameter, names)
+    if (listed !== undefined) removed.push(listed)
+    return listed === undefined
+  })
+  return [name, ...kept].join(';')
 }
 
 function withoutPathParameters(path: string, names: TokenNames, removed: string[]): string {
+  // The capture group keeps each slash: even positions are segments. A browser reads `\\` as `/`.
   return path
-    .split('/')
-    .map((segment) => {
-      const [name = '', ...parameters] = segment.split(';')
-      const kept = parameters.filter((parameter) => {
-        const listed = listedName(parameter, names)
-        if (listed !== undefined) removed.push(listed)
-        return listed === undefined
-      })
-      return [name, ...kept].join(';')
-    })
-    .join('/')
+    .split(/([/\\])/)
+    .map((segment, index) =>
+      index % 2 === 1 ? segment : withoutSegmentParameters(segment, names, removed),
+    )
+    .join('')
 }
 
+/** A fragment may hold a parameter list, or a route with one (`#/callback?access_token=x`). */
 function holdsListedName(fragment: string, names: TokenNames, removed: string[]): boolean {
   const found = fragment
-    .split(/[&;]/)
+    .split(/[&;?#/!]/)
     .map((piece) => listedName(piece, names))
     .filter((name) => name !== undefined)
   removed.push(...found)
@@ -116,20 +128,15 @@ function withoutBlanks(address: string): string {
 }
 
 /**
- * Removes what an address carries that should not be saved: the user and password of an `http` or
- * `https` address, query and path parameters whose name is in `names`, and a fragment that is a
- * parameter list holding such a name. A browser reads `\` like `/` in these addresses and ignores
- * tabs and line breaks, so this does too. It works on the text because core has no `URL`.
- * Returns `undefined` for text with no scheme; the address is returned as it came when nothing
- * was removed.
+ * Removes what an address carries that should not be saved: the user and password of a web
+ * address, query and path parameters whose name is in `names`, and a fragment that is a parameter
+ * list holding such a name. A browser reads `\` like `/` in these addresses and ignores tabs and
+ * line breaks, so this does too. It works on the text because core has no `URL`. `scheme` is
+ * undefined for a relative reference, which has an authority only when it starts with `//`.
+ * The address is returned as it came when nothing was removed.
  */
-export function cleanAddress(
-  address: string,
-  names: TokenNames = BUILT_IN_TOKEN_NAMES,
-): CleanedAddress | undefined {
-  const scheme = linkScheme(address)
-  if (scheme === undefined) return undefined
-  if (!WEB_SCHEMES.has(scheme)) return { address, removed: [] }
+function cleanText(address: string, scheme: string | undefined, names: TokenNames): CleanedAddress {
+  if (scheme !== undefined && !WEB_SCHEMES.has(scheme)) return { address, removed: [] }
 
   const text = withoutBlanks(address)
   const removed: string[] = []
@@ -140,10 +147,13 @@ export function cleanAddress(
   const beforeQuery = queryAt < 0 ? beforeFragment : beforeFragment.slice(0, queryAt)
   const query = queryAt < 0 ? undefined : beforeFragment.slice(queryAt + 1)
 
-  const [, opening = '', rest = ''] = /^[^:]*:([/\\]*)(.*)$/s.exec(beforeQuery) ?? []
-  const authorityEnd = rest.search(/[/\\]/)
-  const authority = authorityEnd < 0 ? rest : rest.slice(0, authorityEnd)
-  const path = authorityEnd < 0 ? '' : rest.slice(authorityEnd)
+  const schemePart = scheme === undefined ? '' : text.slice(0, text.indexOf(':') + 1)
+  const [, opening = '', rest = ''] =
+    /^([/\\]*)(.*)$/s.exec(beforeQuery.slice(schemePart.length)) ?? []
+  const hasAuthority = scheme !== undefined || opening.length >= 2
+  const authorityEnd = hasAuthority ? rest.search(/[/\\]/) : 0
+  const authority = !hasAuthority ? '' : authorityEnd < 0 ? rest : rest.slice(0, authorityEnd)
+  const path = !hasAuthority ? rest : authorityEnd < 0 ? '' : rest.slice(authorityEnd)
   const userinfoEnd = authority.lastIndexOf('@')
   if (userinfoEnd >= 0) removed.push(USERINFO)
 
@@ -156,7 +166,27 @@ export function cleanAddress(
   const queryText = cleanedQuery ? `?${cleanedQuery}` : ''
   const fragmentText = fragment === undefined || dropsFragment ? '' : `#${fragment}`
   return {
-    address: `${text.slice(0, text.indexOf(':') + 1)}${opening}${host}${cleanedPath}${queryText}${fragmentText}`,
+    address: `${schemePart}${opening}${host}${cleanedPath}${queryText}${fragmentText}`,
     removed,
   }
+}
+
+/** `undefined` for text with no scheme, which is not an address. */
+export function cleanAddress(
+  address: string,
+  names: TokenNames = BUILT_IN_TOKEN_NAMES,
+): CleanedAddress | undefined {
+  const scheme = linkScheme(address)
+  return scheme === undefined ? undefined : cleanText(address, scheme, names)
+}
+
+/**
+ * Like `cleanAddress`, for text that may be relative (`/a?token=x`, `//user:pw@host/a`): a host's
+ * name for a resource, or a link's fragment. An address with a scheme is cleaned as before.
+ */
+export function cleanReference(
+  text: string,
+  names: TokenNames = BUILT_IN_TOKEN_NAMES,
+): CleanedAddress {
+  return cleanText(text, linkScheme(text), names)
 }

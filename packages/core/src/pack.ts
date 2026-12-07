@@ -1,5 +1,5 @@
 import { type AbortGuard, createAbortGuard } from './abort.ts'
-import { cleanAddress, type TokenNames, tokenNames } from './address.ts'
+import { cleanAddress, cleanReference, type TokenNames, tokenNames } from './address.ts'
 import { PackmeinError } from './errors.ts'
 import { DEFAULT_FRAME_DEPTH } from './limits.ts'
 import { createLossLog, dropsContent, type LossLog } from './losses.ts'
@@ -170,6 +170,26 @@ function reportedAddress(
   return cleaned.address
 }
 
+/** A host's name for a resource, which may be relative, as the report shows it. */
+function cleanedForReport(text: string, cleaning: AddressCleaning): string {
+  const cleaned = cleanReference(text, cleaning.names)
+  for (const name of cleaned.removed) cleaning.log.note('address-cleaned', name)
+  return cleaned.address
+}
+
+interface ReportAddresses {
+  url: string | undefined
+  finalUrl: string | undefined
+}
+
+/** Read before the stream, so a bad `url` is refused before anything is written. */
+function reportAddresses(setup: PackOptions, cleaning: AddressCleaning): ReportAddresses {
+  return {
+    url: reportedAddress(setup.url, 'url', cleaning),
+    finalUrl: reportedAddress(setup.finalUrl, 'finalUrl', cleaning),
+  }
+}
+
 function reportedResources(
   capture: Capture,
   skeleton: Skeleton,
@@ -188,7 +208,7 @@ function reportedResources(
         : record.status
     if (outcome === undefined) continue
     // A host's name for a resource that is no address (a relative one) is shown as it came.
-    const url = reportedAddress(record.url, 'a resource url', cleaning) ?? record.url
+    const url = cleanedForReport(record.url, cleaning)
     const resource: ReportResource = { url, outcome }
     if (record.bytes !== undefined) resource.bytes = record.bytes
     if (record.sha256 !== undefined) resource.sha256 = record.sha256
@@ -225,9 +245,8 @@ function buildReport(
   skeleton: Skeleton,
   repairs: readonly Loss[],
   cleaning: AddressCleaning,
+  { url, finalUrl }: ReportAddresses,
 ): Report {
-  const url = reportedAddress(setup.url, 'url', cleaning)
-  const finalUrl = reportedAddress(setup.finalUrl, 'finalUrl', cleaning)
   const resources = reportedResources(capture, skeleton, cleaning)
   // The log holds the serializer's losses and the removals above; `serialized.losses` was read
   // before the report's addresses were cleaned.
@@ -280,6 +299,7 @@ async function packThroughSpool(
     names: tokenNames(setup.tokenParameters),
     log: createLossLog(),
   }
+  const addresses = reportAddresses(setup, cleaning)
   abort.check()
   const capture = await readCapture(items, { spool, limits, abort })
   const skeleton = serializeTop(capture, limits, cleaning, setup.randomHex)
@@ -305,7 +325,7 @@ async function packThroughSpool(
   const sites = checkTokens(settled.html, tokenPrefix, uses)
   const bytesOf = (handle: ResourceHandle) => capture.resources.get(handle)?.bytes ?? 0
   await writeSkeleton({ sink: setup.sink, spool, bytesOf, abort }, settled.html, sites)
-  return buildReport(setup, capture, skeleton, repairLosses(settled.steps), cleaning)
+  return buildReport(setup, capture, skeleton, repairLosses(settled.steps), cleaning, addresses)
 }
 
 /**

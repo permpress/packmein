@@ -1,4 +1,4 @@
-import { cleanAddress, type TokenNames } from './address.ts'
+import { cleanReference, type TokenNames } from './address.ts'
 import { PackmeinError } from './errors.ts'
 import { MAX_FRAME_DEPTH, MAX_SKELETON_LENGTH, RECORD_LIMITS } from './limits.ts'
 import { createLossLog, type LossCode, type LossLog } from './losses.ts'
@@ -266,7 +266,7 @@ function claimResourceAddress(
   if (record?.status !== 'loaded') {
     writer.log.note(
       'resource-unreadable',
-      cleanAddress(handle, writer.context.tokenNames)?.address ?? handle,
+      cleanReference(handle, writer.context.tokenNames).address,
     )
     return undefined
   }
@@ -363,10 +363,10 @@ function keptAttributeValue(
 
 /** A link without credentials and token parameters; each removal is noted by name only. */
 function cleanedLink(writer: Writer, link: string): string {
-  const cleaned = cleanAddress(link, writer.context.tokenNames)
-  if (cleaned === undefined) return link
+  const cleaned = cleanReference(link, writer.context.tokenNames)
   for (const name of cleaned.removed) writer.log.note('address-cleaned', name)
-  return cleaned.address
+  // A bare fragment link that lost its whole fragment still points at the page itself.
+  return cleaned.address === '' ? '#' : cleaned.address
 }
 
 /**

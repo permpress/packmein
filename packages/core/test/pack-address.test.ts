@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { PackmeinError, pack, type Report } from '../src/index.ts'
-import { h } from './helpers.ts'
+import { build, h, iframeOf } from './helpers.ts'
 import {
   collectingSink,
+  nodesItems,
   pageItems,
   pageOf,
   resourceItems,
@@ -116,7 +117,7 @@ test('tokenParameters adds names for links and for the report, by name only', as
   )
   assert.ok(html.includes('href="https://h.test/?state=keep"'))
   assert.equal(report.url, 'https://h.test/')
-  assert.deepEqual(report.losses, [{ code: 'address-cleaned', detail: 'code (1), key (2)' }])
+  assert.deepEqual(report.losses, [{ code: 'address-cleaned', detail: 'key (2), code (1)' }])
 })
 
 test('without tokenParameters, code, key and state stay', async () => {
@@ -160,4 +161,51 @@ test('a resource that failed does not repeat its token in the loss detail', asyn
   )
   assertNoSecret(JSON.stringify(report))
   assert.equal(report.resources[0]?.url, 'https://h.test/i.png')
+})
+
+test('a bare fragment link that is a token is kept as a plain hash, and a route fragment goes whole', async () => {
+  const { html, report } = await packText(
+    pageOf(
+      h('a', { href: '#access_token=tok-secret' }, 'a'),
+      h('a', { href: 'https://h.test/#/cb?access_token=frag-secret' }, 'b'),
+      h('a', { href: '#section' }, 'c'),
+    ),
+  )
+  assert.ok(html.includes('href="#"'))
+  assert.ok(html.includes('href="https://h.test/"'))
+  assert.ok(html.includes('href="#section"'))
+  assertNoSecret(html, JSON.stringify(report))
+})
+
+test('relative and protocol-relative resource addresses and handles are cleaned in the report', async () => {
+  for (const address of ['/x?token=tok-secret', '//user:pw-secret@h.test/x?token=tok-secret']) {
+    const { report } = await packText(pageOf(h('img', { src: { resource: address } })), {}, [
+      { kind: 'resource', handle: address, url: address, status: 'failed' },
+    ])
+    assertNoSecret(JSON.stringify(report))
+    assert.equal(report.resources.length, 1)
+  }
+})
+
+test('a url that is no string is refused before anything is written', async () => {
+  const out = collectingSink()
+  await assert.rejects(
+    pack(pageItems(pageOf('x')), setupFor(out.sink, { finalUrl: 7 as unknown as string })),
+    (error: unknown) => error instanceof PackmeinError && error.code === 'INVALID_INPUT',
+  )
+  assert.equal(out.writes.length, 0)
+})
+
+test('a link in a child frame is cleaned too', async () => {
+  const { html } = await packText(pageOf(iframeOf(1)), {}, [
+    {
+      kind: 'frame',
+      frame: 1,
+      url: 'https://user:pw-secret@h.test/f?token=tok-secret',
+      compatMode: 'standards',
+    },
+    ...nodesItems(build(pageOf(h('a', { href: 'https://h.test/?token=tok-secret' }, 'x'))), 1),
+  ])
+  assertNoSecret(html)
+  assert.ok(html.includes('https://h.test/'))
 })
