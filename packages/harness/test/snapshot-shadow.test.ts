@@ -51,7 +51,10 @@ let pages: ServedPages
 let pageWorld: ChromeSession
 let isolated: ChromeSession
 let late: ChromeSession
+// Bun runs a hook even when every test is skipped, and three sessions outlast its 5 s hook limit.
+const runsBrowsers = !BROWSER_TEST.skip
 before(async () => {
+  if (!runsBrowsers) return
   pages = await servePages({ 'plain.html': PLAIN, 'built.html': BUILT })
   const common = { timeLimitMs: FILE_SESSION_LIMIT_MS, localOrigins: pages.server.origins }
   pageWorld = await openLimitedSession({
@@ -68,6 +71,7 @@ before(async () => {
   late = await openLimitedSession({ ...common, url: pages.url('plain.html') })
 }, BROWSER_TEST)
 after(async () => {
+  if (!runsBrowsers) return
   try {
     await Promise.all([pageWorld?.close(), isolated?.close(), late?.close()])
   } finally {
@@ -608,8 +612,8 @@ const FIXTURE_CASES = [
 let folder = ''
 before(async () => {
   folder = await mkdtemp(join(tmpdir(), 'pm-shadow-'))
-})
-after(() => rm(folder, { recursive: true, force: true }))
+}, BROWSER_TEST)
+after(() => rm(folder, { recursive: true, force: true }), BROWSER_TEST)
 
 for (const { fixture, mode } of FIXTURE_CASES) {
   test(
