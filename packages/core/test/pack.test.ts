@@ -321,7 +321,9 @@ test('losses given by the caller join the serializer losses and make the report 
   )
 })
 
-test('a resource of 200 MiB in 800 chunks, with limits.resourceBytes raised, is spooled and written in bounded pieces', async () => {
+test('a resource of 200 MiB in 800 chunks, with limits.resourceBytes raised, is spooled and written in bounded pieces', {
+  timeout: 30_000,
+}, async () => {
   const chunkCount = 800
   const chunk = new Uint8Array(RECORD_LIMITS.chunkBytes)
   let spooledBytes = 0

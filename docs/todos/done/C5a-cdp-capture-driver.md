@@ -153,4 +153,4 @@ make ci
 - D132: 'Yes, tolerated (Recommended)'. A `pushState` that completes the same document is not seen.
 - D133: 'Fold into C9b/C2c review (Recommended)'. The registration timeout that leaves an early script is reviewed in C9b and [C2c](../ready/C2c-node-launcher-follow-ups.md).
 - D134: 'Add to C9b's tests (Recommended)'. The abort test inside the verifier belongs to C9b.
-- D135: 'Yes, small todo (Recommended)'. [B8b](../ready/B8b-longer-timeout-for-slow-core-spool-tests.md) lengthens the timeout of the slow core spool tests; the 3 Bun timeouts above are these tests.
+- D135: 'Yes, small todo (Recommended)'. [B8b](B8b-longer-timeout-for-slow-core-spool-tests.md) lengthens the timeout of the slow core spool tests; the 3 Bun timeouts above are these tests.

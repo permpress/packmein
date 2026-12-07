@@ -71,6 +71,9 @@ export async function readSavedBoxes(
 ): Promise<PageBox[]> {
   const file = resolve(path)
   if (!(await stat(file)).isFile()) throw new Error(`${path} is not a regular file`)
-  const { page } = await watchIsolated(pathToFileURL(file).href, { tempRoot })
+  const { page } = await watchIsolated(pathToFileURL(file).href, {
+    tempRoot,
+    waitsForSilentConnections: false,
+  })
   return boxesOf(page.tree)
 }

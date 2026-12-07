@@ -11,6 +11,7 @@ import {
   pageItems,
   pageOf,
   recordingVerifier,
+  resourceHeader,
   resourceItems,
   sampleBytes,
   setupFor,
@@ -246,4 +247,84 @@ test('a signature of 12 bytes is found from chunks of 5', async () => {
   const webp = fileOf(Uint8Array.of(...ascii('RIFF'), 36, 0, 0, 0, ...ascii('WEBPVP8 ')))
   const record = await readRecord([...pageItems(IMAGE_PAGE), ...resourceItems('a', webp, 5)])
   assert.equal(record?.mediaType, 'image/webp')
+})
+
+/** An ISO media file: a box that states its own size, then the brands, then padding. */
+function isoFile(major: string, compatible: string[], length = 100): Uint8Array {
+  const boxSize = 16 + 4 * compatible.length
+  const bytes = new Uint8Array(length)
+  bytes.set([0, 0, 0, boxSize, ...ascii('ftyp'), ...ascii(major), 0, 0, 0, 0])
+  bytes.set(ascii(compatible.join('')), 16)
+  return bytes
+}
+
+const MIF1_AVIF = isoFile('mif1', ['miaf', 'mif1', 'avif'])
+const MIF1_HEIC = isoFile('mif1', ['mif1', 'heic'])
+const MP4 = isoFile('isom', ['isom', 'mp42'])
+
+test('the type of an ISO media file is the same for every chunk size, brands split or not', async () => {
+  const cases: [Uint8Array, string][] = [
+    [MIF1_AVIF, 'image/avif'],
+    [MIF1_HEIC, 'image/heic'],
+    [MP4, 'video/mp4'],
+  ]
+  for (const [bytes, mediaType] of cases) {
+    for (const chunkSize of [1, 3, 5, 7, 12, 16, 20, 23, 24, 63, 64, 65, 1000]) {
+      const record = await readRecord([
+        ...pageItems(IMAGE_PAGE),
+        ...resourceItems('a', bytes, chunkSize),
+      ])
+      assert.equal(record?.mediaType, mediaType, `${mediaType} in chunks of ${chunkSize}`)
+      assert.equal(record?.sha256, sha256Of(bytes))
+    }
+  }
+})
+
+test('a brand listed only after the head is not seen', async () => {
+  const brands = Array.from({ length: 14 }, () => 'miaf').concat('avif')
+  const file = isoFile('mif1', brands, 200)
+  const record = await readRecord([...pageItems(IMAGE_PAGE), ...resourceItems('a', file, 9)])
+  assert.equal(record?.mediaType, 'video/mp4')
+  assert.equal(record?.bytes, 200)
+})
+
+test('chunks that are views into larger buffers, or Buffers, give the same type', async () => {
+  const wide = new Uint8Array(MIF1_AVIF.length + 10)
+  wide.set(MIF1_AVIF, 5)
+  const view = wide.subarray(5, 5 + MIF1_AVIF.length)
+  for (const data of [view, Buffer.from(MIF1_AVIF)]) {
+    const record = await readRecord([
+      ...pageItems(IMAGE_PAGE),
+      resourceHeader('a'),
+      { kind: 'chunk', handle: 'a', index: 0, data, last: true },
+    ])
+    assert.equal(record?.mediaType, 'image/avif')
+  }
+})
+
+test('an AVIF file with a major brand of mif1 is embedded on img src as image/avif', async () => {
+  const { report, written } = await packResource(IMAGE_PAGE, MIF1_AVIF, {
+    mediaType: 'video/mp4',
+  })
+  assert.ok(written.includes('data:image/avif;base64,'))
+  assert.deepEqual(
+    report.resources.map(({ outcome }) => outcome),
+    ['embedded'],
+  )
+})
+
+test('a HEIC file is refused on img src, and the loss names its type', async () => {
+  const { report, written } = await packResource(IMAGE_PAGE, MIF1_HEIC, {
+    mediaType: 'image/avif',
+  })
+  assert.ok(!written.includes('base64,'))
+  assert.deepEqual(report.losses, [{ code: 'media-type-refused', detail: 'image/heic (1)' }])
+})
+
+test('an MP4 file is refused on img src as video/mp4 and plays on video src', async () => {
+  const refused = await packResource(IMAGE_PAGE, MP4, { mediaType: 'image/png' })
+  assert.deepEqual(refused.report.losses, [{ code: 'media-type-refused', detail: 'video/mp4 (1)' }])
+  const videoPage = pageOf(h('video', { src: { resource: 'a' } }))
+  const played = await packResource(videoPage, MP4, { mediaType: 'image/png' })
+  assert.ok(played.written.includes('data:video/mp4;base64,'))
 })
