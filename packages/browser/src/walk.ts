@@ -240,8 +240,8 @@ function readAttributes(
   id: number,
   namespace: ElementOp['namespace'],
   name: string,
-  claimFor: ImageClaimer,
-  claimChosen: ChosenImageClaimer,
+  claimSrcImage: ImageClaimer,
+  claimImageWithoutSrc: ChosenImageClaimer,
 ): Attribute[] {
   const { call } = saved
   const map = call(saved.attributes, element)
@@ -255,12 +255,12 @@ function readAttributes(
   const isLink = namespace === 'html' && (name === 'a' || name === 'area')
   const isInput = namespace === 'html' && name === 'input'
   const isImage = namespace === 'html' && name === 'img'
-  const isCandidateList = isImage || (namespace === 'html' && name === 'source')
+  const takesSrcset = isImage || (namespace === 'html' && name === 'source')
   const hasImageSrc = isImage || (isInput && hasImageType(saved, map, length))
   const attributes: Attribute[] = []
   // The browser chose the image of an `img` from its `srcset`, so the walk writes that image as `src`.
   const listed = isImage ? plainAttributeValue(saved, map, length, 'srcset') : undefined
-  // A `srcset` that lists no address is none.
+  // A `srcset` that lists no address, or whose first one is too long to record, is none.
   const srcset = listed === undefined || firstCandidate(listed) === '' ? undefined : listed
   let hasSrc = false
   for (let at = 0; at < length; at++) {
@@ -272,7 +272,7 @@ function readAttributes(
     // Typed and default text of a field is a secret until form text is read reads it by its rules.
     if (isInput && isPlain && attributeName === 'value') continue
     // The other candidates and their layout hint are no content: the chosen image is `src`.
-    if (isCandidateList && isPlain && (attributeName === 'srcset' || attributeName === 'sizes'))
+    if (takesSrcset && isPlain && (attributeName === 'srcset' || attributeName === 'sizes'))
       continue
     // The address is not copied: the handle stands for it, and the host fetches it.
     if (hasImageSrc && isPlain && attributeName === 'src') {
@@ -280,7 +280,7 @@ function readAttributes(
       const hasEmptySrc = call(saved.attrValue, attr).length === 0
       saved.append(attributes, {
         name: attributeName,
-        value: { resource: claimFor(element, { isInput, hasEmptySrc, srcset }) },
+        value: { resource: claimSrcImage(element, { isInput, hasEmptySrc, srcset }) },
       })
       continue
     }
@@ -302,13 +302,13 @@ function readAttributes(
     )
   }
   if (isImage && !hasSrc) {
-    const handle = claimChosen(element, srcset)
+    const handle = claimImageWithoutSrc(element, srcset)
     if (handle !== undefined) {
       // The `src` written here is one attribute more than the element had.
       if (attributes.length >= RECORD_LIMITS.attributesPerElement) {
         refuseOverLimit(
           `element ${id} would hold over attributesPerElement (${RECORD_LIMITS.attributesPerElement}) attributes with the chosen image`,
-          `an element with ${length} attributes, over attributesPerElement (${RECORD_LIMITS.attributesPerElement}) once its image is named`,
+          `an element with ${length} attributes, which one more (its image) takes over attributesPerElement (${RECORD_LIMITS.attributesPerElement})`,
         )
       }
       saved.append(attributes, { name: 'src', value: { resource: handle } })
@@ -322,8 +322,8 @@ function readElement(
   element: Element,
   id: number,
   parent: number,
-  claimFor: ImageClaimer,
-  claimChosen: ChosenImageClaimer,
+  claimSrcImage: ImageClaimer,
+  claimImageWithoutSrc: ChosenImageClaimer,
 ): ElementOp {
   const { call } = saved
   const namespace = namespaceOf(call(saved.namespaceURI, element))
@@ -334,7 +334,15 @@ function readElement(
     )
   }
   const name = call(saved.localName, element)
-  const attributes = readAttributes(saved, element, id, namespace, name, claimFor, claimChosen)
+  const attributes = readAttributes(
+    saved,
+    element,
+    id,
+    namespace,
+    name,
+    claimSrcImage,
+    claimImageWithoutSrc,
+  )
   return { op: 'element', id, parent, namespace, name, attributes }
 }
 
@@ -650,9 +658,9 @@ function readDocument(
 
   const ops: (ElementOp | TextOp | ShadowOp)[] = []
   const unreadable = createNameCounts(saved)
-  const claimFor: ImageClaimer = (element, use) =>
+  const claimSrcImage: ImageClaimer = (element, use) =>
     claimImage(saved, reading.resources, frame, element, use)
-  const claimChosen: ChosenImageClaimer = (element, srcset) =>
+  const claimImageWithoutSrc: ChosenImageClaimer = (element, srcset) =>
     claimChosenImage(saved, reading.resources, frame, element, srcset)
   // `open[openDepth]` is the node whose children are being read (an element or a shadow root) and
   // `openIds[openDepth]` is its id; `resumes[openDepth]` is set for a shadow root. Depth -1 means that no
@@ -693,7 +701,14 @@ function readDocument(
     if (type === TEXT_NODE) {
       append(ops, readText(saved, node, claimId(), parent))
     } else if (type === ELEMENT_NODE) {
-      const element = readElement(saved, node as Element, claimId(), parent, claimFor, claimChosen)
+      const element = readElement(
+        saved,
+        node as Element,
+        claimId(),
+        parent,
+        claimSrcImage,
+        claimImageWithoutSrc,
+      )
       if (openDepth < 0 && (element.namespace !== 'html' || element.name !== 'html')) {
         refuse('the root element is not html')
       }

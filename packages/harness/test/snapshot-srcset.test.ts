@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 import type { WalkResult } from '@packmein/browser'
-import type { Attribute, ElementOp } from '@packmein/core'
+import { type Attribute, type ElementOp, RECORD_LIMITS } from '@packmein/core'
 import { readLiveBoxes, readSavedBoxes } from '../src/boxes.ts'
 import { compare, compareBoxes, comparePixels, compareResources } from '../src/compare.ts'
 import { evaluateInChrome } from '../src/in-chrome.ts'
@@ -237,9 +237,12 @@ test(
   'an img with the most attributes and no src is refused, not written over the limit',
   BROWSER_TEST,
   async () => {
-    const names = Array.from({ length: 1000 }, (_, at) => `data-a${at}=""`).join(' ')
+    const names = Array.from(
+      { length: RECORD_LIMITS.attributesPerElement },
+      (_, at) => `data-a${at}=""`,
+    ).join(' ')
     const attempt = await sessions.pageWorld.evaluate(
-      `(async () => { document.body.innerHTML = ${JSON.stringify(`<img srcset="large.png 1x" ${names}>`)}; await ${'new Promise((done) => setTimeout(done, 300))'}; try { await ${hookWalkExpression(HOOK)}; return 'walked' } catch (error) { return error.code ?? String(error) } })()`,
+      `(async () => { document.body.innerHTML = ${JSON.stringify(`<img srcset="large.png 1x" ${names}>`)}; await settle(); try { await ${hookWalkExpression(HOOK)}; return 'walked' } catch (error) { return error.code ?? String(error) } })()`,
     )
     assert.equal(attempt, 'INVALID_INPUT')
   },
@@ -326,7 +329,8 @@ test(
         ]),
       )
       const file = await readFile(path, 'utf8')
-      assert.equal(/srcset|sizes|<source|<picture/.test(file.replace(/<picture>/, '')), false)
+      assert.doesNotMatch(file, /srcset|sizes|<source/)
+      assert.equal(file.match(/<picture/g)?.length, 1)
       assert.equal(file.match(/<img /g)?.length, 2)
 
       const live = await readLiveMeasures(url, server.origins)
