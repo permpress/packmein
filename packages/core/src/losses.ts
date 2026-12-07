@@ -57,6 +57,9 @@ export const LOSS_DROPS_CONTENT: Readonly<Record<LossCode, boolean>> = {
   // The capture stopped waiting for the page to load or settle, so late content may be missing.
   // `navigate` in `@packmein/cdp` adds it when a wait ends at its limit with a usable page.
   'wait-timed-out': true,
+  // A credential or token parameter was removed from an address, so a saved link may no longer
+  // work. The page's text is all there, so the file stays complete (D64).
+  'address-cleaned': false,
 }
 
 function isKnownCode(code: string): code is LossCode {

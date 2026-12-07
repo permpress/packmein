@@ -1,7 +1,8 @@
 import { type AbortGuard, createAbortGuard } from './abort.ts'
+import { cleanAddress, type TokenNames, tokenNames } from './address.ts'
 import { PackmeinError } from './errors.ts'
 import { DEFAULT_FRAME_DEPTH } from './limits.ts'
-import { dropsContent } from './losses.ts'
+import { createLossLog, dropsContent, type LossLog } from './losses.ts'
 import type { AbortSignalLike, CaptureOptions } from './options.ts'
 import type { CaptureItem, ResourceHandle, ResourceRecord } from './records.ts'
 import { repairLosses, settleNesting } from './repair.ts'
@@ -44,8 +45,16 @@ export interface PackOptions {
   shadowRoots?: ShadowRootsSource
   /** Copied into `Report.flags`. */
   flags?: readonly ReportFlag[]
+  /** The page's address; the report holds it without credentials and token parameters. */
   url?: string
+  /** Where the page ended up; cleaned like `url`. */
   finalUrl?: string
+  /**
+   * More parameter names to remove from the report's addresses and from kept links, such as
+   * `code`, `key` or `state`, which the built-in list leaves out (D57). Compared in lower case,
+   * after percent-decoding.
+   */
+  tokenParameters?: readonly string[]
   /** Only `limits` and `signal` are read. */
   options?: CaptureOptions
   /** For tests. */
@@ -97,6 +106,12 @@ class UsageTrackingResources extends Map<ResourceHandle, ResourceRecord> {
   }
 }
 
+/** How addresses are cleaned in one run, and where each removal is noted (names only). */
+interface AddressCleaning {
+  names: TokenNames
+  log: LossLog
+}
+
 interface Skeleton {
   serialized: SerializedFrame
   tokenPrefix: string
@@ -107,6 +122,7 @@ interface Skeleton {
 function serializeTop(
   capture: Capture,
   limits: PackLimits,
+  cleaning: AddressCleaning,
   randomHex?: PackOptions['randomHex'],
 ): Skeleton {
   const tokenPrefix = chooseTokenPrefix(capturedStrings(capture), randomHex)
@@ -123,6 +139,8 @@ function serializeTop(
       nextToken: createTokenCounter(),
       frames: capture.frames,
       frameDepth: limits.frameDepth ?? DEFAULT_FRAME_DEPTH,
+      tokenNames: cleaning.names,
+      log: cleaning.log,
     },
     top.ignored,
   )
@@ -134,7 +152,29 @@ function refusalMessage(failure: Extract<VerifyResult, { ok: false }>): string {
   return `output refused: ${shown(failure.reason)} at ${shown(failure.path)}: ${shown(failure.detail)}`
 }
 
-function reportedResources(capture: Capture, skeleton: Skeleton): ReportResource[] {
+/**
+ * An address as the report shows it, or `undefined` for text that is not an address. A caller's
+ * `url` that is no string is refused, because the report would hold it as it came.
+ */
+function reportedAddress(
+  value: unknown,
+  field: string,
+  cleaning: AddressCleaning,
+): string | undefined {
+  if (value === undefined) return undefined
+  if (typeof value !== 'string')
+    throw new PackmeinError('INVALID_INPUT', `${field} is not a string`)
+  const cleaned = cleanAddress(value, cleaning.names)
+  if (cleaned === undefined) return undefined
+  for (const name of cleaned.removed) cleaning.log.note('address-cleaned', name)
+  return cleaned.address
+}
+
+function reportedResources(
+  capture: Capture,
+  skeleton: Skeleton,
+  cleaning: AddressCleaning,
+): ReportResource[] {
   const embedded = new Set(skeleton.serialized.uses.map((use) => use.handle))
   const listed: ReportResource[] = []
   for (const handle of skeleton.usedHandles) {
@@ -147,7 +187,9 @@ function reportedResources(capture: Capture, skeleton: Skeleton): ReportResource
         ? undefined
         : record.status
     if (outcome === undefined) continue
-    const resource: ReportResource = { url: record.url, outcome }
+    // A host's name for a resource that is no address (a relative one) is shown as it came.
+    const url = reportedAddress(record.url, 'a resource url', cleaning) ?? record.url
+    const resource: ReportResource = { url, outcome }
     if (record.bytes !== undefined) resource.bytes = record.bytes
     if (record.sha256 !== undefined) resource.sha256 = record.sha256
     if (record.via !== undefined) resource.via = record.via
@@ -182,9 +224,14 @@ function buildReport(
   capture: Capture,
   skeleton: Skeleton,
   repairs: readonly Loss[],
+  cleaning: AddressCleaning,
 ): Report {
-  const resources = reportedResources(capture, skeleton)
-  const losses = [...copiedLosses(setup.losses), ...skeleton.serialized.losses, ...repairs]
+  const url = reportedAddress(setup.url, 'url', cleaning)
+  const finalUrl = reportedAddress(setup.finalUrl, 'finalUrl', cleaning)
+  const resources = reportedResources(capture, skeleton, cleaning)
+  // The log holds the serializer's losses and the removals above; `serialized.losses` was read
+  // before the report's addresses were cleaned.
+  const losses = [...copiedLosses(setup.losses), ...cleaning.log.losses(), ...repairs]
   const hasMissingContent =
     losses.some(dropsContent) || resources.some((resource) => resource.outcome !== 'embedded')
   const report: Report = {
@@ -196,8 +243,8 @@ function buildReport(
     resources,
     losses,
   }
-  if (setup.url !== undefined) report.url = setup.url
-  if (setup.finalUrl !== undefined) report.finalUrl = setup.finalUrl
+  if (url !== undefined) report.url = url
+  if (finalUrl !== undefined) report.finalUrl = finalUrl
   if (setup.getters !== undefined) report.getters = setup.getters
   if (setup.shadowRoots !== undefined) report.shadowRoots = setup.shadowRoots
   if (setup.flags !== undefined) report.flags = [...setup.flags]
@@ -229,9 +276,13 @@ async function packThroughSpool(
   abort: AbortGuard,
 ): Promise<Report> {
   const limits = readLimits(setup.options)
+  const cleaning: AddressCleaning = {
+    names: tokenNames(setup.tokenParameters),
+    log: createLossLog(),
+  }
   abort.check()
   const capture = await readCapture(items, { spool, limits, abort })
-  const skeleton = serializeTop(capture, limits, setup.randomHex)
+  const skeleton = serializeTop(capture, limits, cleaning, setup.randomHex)
   checkEmbeddedBytes(capture, skeleton, limits)
   const { uses } = skeleton.serialized
   const tokenPrefix = skeleton.tokenPrefix
@@ -254,7 +305,7 @@ async function packThroughSpool(
   const sites = checkTokens(settled.html, tokenPrefix, uses)
   const bytesOf = (handle: ResourceHandle) => capture.resources.get(handle)?.bytes ?? 0
   await writeSkeleton({ sink: setup.sink, spool, bytesOf, abort }, settled.html, sites)
-  return buildReport(setup, capture, skeleton, repairLosses(settled.steps))
+  return buildReport(setup, capture, skeleton, repairLosses(settled.steps), cleaning)
 }
 
 /**

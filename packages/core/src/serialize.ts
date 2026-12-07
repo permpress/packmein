@@ -1,3 +1,4 @@
+import { cleanAddress, type TokenNames } from './address.ts'
 import { PackmeinError } from './errors.ts'
 import { MAX_FRAME_DEPTH, MAX_SKELETON_LENGTH, RECORD_LIMITS } from './limits.ts'
 import { createLossLog, type LossCode, type LossLog } from './losses.ts'
@@ -89,6 +90,13 @@ export interface SerializeContext {
   frameDepth: number
   /** The most UTF-16 code units all frames of one call may write, nested copies included; `DEFAULT_SKELETON_LENGTH` if absent. */
   maxSkeletonLength?: number
+  /** The names of parameters to remove from kept links; `BUILT_IN_TOKEN_NAMES` if absent. */
+  tokenNames?: TokenNames
+  /**
+   * Where losses are noted; a new log if absent. A caller that notes losses of its own in the
+   * same log gets one entry per code, and reads them with `log.losses()`.
+   */
+  log?: LossLog
 }
 
 /** What a frame is written from. `ignored` holds its stylesheet and state records, which are not written. */
@@ -256,7 +264,10 @@ function claimResourceAddress(
   }
   const record = writer.context.resources.get(handle)
   if (record?.status !== 'loaded') {
-    writer.log.note('resource-unreadable', handle)
+    writer.log.note(
+      'resource-unreadable',
+      cleanAddress(handle, writer.context.tokenNames)?.address ?? handle,
+    )
     return undefined
   }
   const declaredType = typeof record.mediaType === 'string' ? record.mediaType : undefined
@@ -347,7 +358,15 @@ function keptAttributeValue(
     return undefined
   }
   if (hadControlCharacter) writer.log.note('control-character-replaced', name)
-  return isKeptLink ? linkAddress(writer, text) : text
+  return isKeptLink ? linkAddress(writer, cleanedLink(writer, text)) : text
+}
+
+/** A link without credentials and token parameters; each removal is noted by name only. */
+function cleanedLink(writer: Writer, link: string): string {
+  const cleaned = cleanAddress(link, writer.context.tokenNames)
+  if (cleaned === undefined) return link
+  for (const name of cleaned.removed) writer.log.note('address-cleaned', name)
+  return cleaned.address
 }
 
 /**
@@ -792,7 +811,7 @@ export function serializeFrame(
   if (source?.op.namespace !== 'html' || source.op.name !== 'html') {
     throw invalidInput(frameId, 'the root element is not an html element')
   }
-  const log = createLossLog()
+  const log = context.log ?? createLossLog()
   const shared: Shared = {
     maxLength,
     used: { codeUnits: 0, nodes: 0 },

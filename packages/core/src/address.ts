@@ -1,0 +1,162 @@
+import { PackmeinError } from './errors.ts'
+import { linkScheme, TOKEN_PARAMETERS } from './rules.ts'
+
+const MAX_EXTRA_NAMES = 100
+const MAX_NAME_LENGTH = 100
+/** Only these carry a user, a password and a query that a reader's browser would send on. */
+const WEB_SCHEMES: ReadonlySet<string> = new Set(['http', 'https'])
+const LAST_BLANK_CODE_UNIT = 0x20
+const USERINFO = 'userinfo'
+
+export interface CleanedAddress {
+  address: string
+  /** One entry per removal: a parameter's listed name (never its value) or `userinfo`. Empty when the address is unchanged. */
+  removed: string[]
+}
+
+export type TokenNames = ReadonlySet<string>
+
+const BUILT_IN_TOKEN_NAMES: TokenNames = new Set(TOKEN_PARAMETERS)
+
+/**
+ * The built-in names plus the caller's. The caller's list comes from `PackOptions`, so it may be
+ * a page's object: a getter that throws, a non-array and a bad name are all `INVALID_INPUT`.
+ */
+export function tokenNames(extra: unknown): TokenNames {
+  if (extra === undefined) return BUILT_IN_TOKEN_NAMES
+  const names = new Set(TOKEN_PARAMETERS)
+  try {
+    if (!Array.isArray(extra))
+      throw new PackmeinError('INVALID_INPUT', 'tokenParameters is not a list')
+    const length: number = extra.length
+    if (length > MAX_EXTRA_NAMES) {
+      throw new PackmeinError(
+        'INVALID_INPUT',
+        `tokenParameters holds more than ${MAX_EXTRA_NAMES} names`,
+      )
+    }
+    for (let index = 0; index < length; index += 1) {
+      const name: unknown = extra[index]
+      if (typeof name !== 'string' || name.length === 0 || name.length > MAX_NAME_LENGTH) {
+        throw new PackmeinError(
+          'INVALID_INPUT',
+          `tokenParameters needs names of 1 to ${MAX_NAME_LENGTH} characters`,
+        )
+      }
+      names.add(name.toLowerCase())
+    }
+  } catch (cause) {
+    if (cause instanceof PackmeinError) throw cause
+    throw new PackmeinError('INVALID_INPUT', 'tokenParameters cannot be read', { cause })
+  }
+  return names
+}
+
+function decoded(name: string): string {
+  try {
+    return decodeURIComponent(name)
+  } catch {
+    return name
+  }
+}
+
+/** The listed name that `piece` (`name=value`) sets, or `undefined`. A name with no `=` carries no value. */
+function listedName(piece: string, names: TokenNames): string | undefined {
+  const equals = piece.indexOf('=')
+  if (equals < 0) return undefined
+  const name = decoded(piece.slice(0, equals)).toLowerCase()
+  return names.has(name) ? name : undefined
+}
+
+/** `a=1&token=x;b=2` without its listed pieces, keeping the separators of the pieces that stay. */
+function withoutListedPieces(text: string, names: TokenNames, removed: string[]): string {
+  // The capture group keeps each separator: even positions are pieces, odd ones separators.
+  const parts = text.split(/([&;])/)
+  let kept = ''
+  for (let index = 0; index < parts.length; index += 2) {
+    const piece = parts[index] ?? ''
+    const name = listedName(piece, names)
+    if (name === undefined) kept += piece + (parts[index + 1] ?? '')
+    else removed.push(name)
+  }
+  return kept.replace(/[&;]$/, '')
+}
+
+function withoutPathParameters(path: string, names: TokenNames, removed: string[]): string {
+  return path
+    .split('/')
+    .map((segment) => {
+      const [name = '', ...parameters] = segment.split(';')
+      const kept = parameters.filter((parameter) => {
+        const listed = listedName(parameter, names)
+        if (listed !== undefined) removed.push(listed)
+        return listed === undefined
+      })
+      return [name, ...kept].join(';')
+    })
+    .join('/')
+}
+
+function holdsListedName(fragment: string, names: TokenNames, removed: string[]): boolean {
+  const found = fragment
+    .split(/[&;]/)
+    .map((piece) => listedName(piece, names))
+    .filter((name) => name !== undefined)
+  removed.push(...found)
+  return found.length > 0
+}
+
+function withoutBlanks(address: string): string {
+  const text = address.replace(/[\t\n\r]/g, '')
+  let start = 0
+  let end = text.length
+  while (start < end && text.charCodeAt(start) <= LAST_BLANK_CODE_UNIT) start += 1
+  while (end > start && text.charCodeAt(end - 1) <= LAST_BLANK_CODE_UNIT) end -= 1
+  return text.slice(start, end)
+}
+
+/**
+ * Removes what an address carries that should not be saved: the user and password of an `http` or
+ * `https` address, query and path parameters whose name is in `names`, and a fragment that is a
+ * parameter list holding such a name. A browser reads `\` like `/` in these addresses and ignores
+ * tabs and line breaks, so this does too. It works on the text because core has no `URL`.
+ * Returns `undefined` for text with no scheme; the address is returned as it came when nothing
+ * was removed.
+ */
+export function cleanAddress(
+  address: string,
+  names: TokenNames = BUILT_IN_TOKEN_NAMES,
+): CleanedAddress | undefined {
+  const scheme = linkScheme(address)
+  if (scheme === undefined) return undefined
+  if (!WEB_SCHEMES.has(scheme)) return { address, removed: [] }
+
+  const text = withoutBlanks(address)
+  const removed: string[] = []
+  const fragmentAt = text.indexOf('#')
+  const beforeFragment = fragmentAt < 0 ? text : text.slice(0, fragmentAt)
+  const fragment = fragmentAt < 0 ? undefined : text.slice(fragmentAt + 1)
+  const queryAt = beforeFragment.indexOf('?')
+  const beforeQuery = queryAt < 0 ? beforeFragment : beforeFragment.slice(0, queryAt)
+  const query = queryAt < 0 ? undefined : beforeFragment.slice(queryAt + 1)
+
+  const [, opening = '', rest = ''] = /^[^:]*:([/\\]*)(.*)$/s.exec(beforeQuery) ?? []
+  const authorityEnd = rest.search(/[/\\]/)
+  const authority = authorityEnd < 0 ? rest : rest.slice(0, authorityEnd)
+  const path = authorityEnd < 0 ? '' : rest.slice(authorityEnd)
+  const userinfoEnd = authority.lastIndexOf('@')
+  if (userinfoEnd >= 0) removed.push(USERINFO)
+
+  const cleanedPath = withoutPathParameters(path, names, removed)
+  const cleanedQuery = query === undefined ? undefined : withoutListedPieces(query, names, removed)
+  const dropsFragment = fragment !== undefined && holdsListedName(fragment, names, removed)
+
+  if (removed.length === 0) return { address, removed }
+  const host = authority.slice(userinfoEnd + 1)
+  const queryText = cleanedQuery ? `?${cleanedQuery}` : ''
+  const fragmentText = fragment === undefined || dropsFragment ? '' : `#${fragment}`
+  return {
+    address: `${text.slice(0, text.indexOf(':') + 1)}${opening}${host}${cleanedPath}${queryText}${fragmentText}`,
+    removed,
+  }
+}
