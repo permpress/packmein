@@ -10,6 +10,8 @@ export type LossCode = (typeof LOSS_CODES)[number]
 export const LOSS_DROPS_CONTENT: Readonly<Record<LossCode, boolean>> = {
   // The frame's document is replaced by an empty one.
   'frame-unreadable': true,
+  // A same-origin frame broke a record limit, so it is written empty and the rest of the page stays.
+  'frame-over-limit': true,
   // A resource that failed, was blocked or was oversized is missing.
   'resource-unreadable': true,
   // An element the page showed, and what it holds, is gone: an unknown name, an embedding element, an

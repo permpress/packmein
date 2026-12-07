@@ -11,10 +11,11 @@ import {
   type Sink,
   type Verifier,
 } from '../src/index.ts'
-import { h } from './helpers.ts'
+import { build, h, iframeOf, type Piece } from './helpers.ts'
 import {
   collectingSink,
   countingSpool,
+  nodesItems,
   pageItems,
   pageOf,
   platformBase64,
@@ -519,4 +520,87 @@ test('a page with a control character in a value and in text is released complet
     { code: 'control-character-replaced', detail: 'title (1), #text (1)' },
   ])
   assert.doesNotMatch(text(out.bytes()), /(?![\t\n\r])\p{Cc}/u)
+})
+
+/** The `frame` record and nodes of a child frame whose body holds `body`. */
+function framePage(frame: number, ...body: Piece[]): CaptureItem[] {
+  return [
+    { kind: 'frame', frame, url: 'about:srcdoc', compatMode: 'standards' },
+    ...nodesItems(build(pageOf(...body)), frame),
+  ]
+}
+
+async function packFrames(items: CaptureItem[]) {
+  const { sink, bytes } = collectingSink()
+  const report = await pack(items, setupFor(sink))
+  return { report, html: text(bytes()) }
+}
+
+const codesOf = (report: { losses: { code: string }[] }) => report.losses.map((loss) => loss.code)
+
+test('a page whose frame is captured is complete, and the frame address is not in the file', async () => {
+  const src = 'https://example.test/inner'
+  const { report, html } = await packFrames([
+    ...pageItems(pageOf(iframeOf(1, { src }))),
+    ...framePage(1, 'inner'),
+  ])
+  assert.equal(report.status, 'complete')
+  assert.equal(report.losses.length, 0)
+  assert.ok(html.includes('srcdoc='))
+  assert.equal(html.includes('example.test'), false)
+})
+
+test('a frame with no records is partial: reference-dropped, then frame-unreadable', async () => {
+  const { report } = await packFrames(
+    pageItems(pageOf(iframeOf(1, { src: 'https://example.test/inner' }))),
+  )
+  assert.equal(report.status, 'partial')
+  assert.deepEqual(codesOf(report), ['reference-dropped', 'frame-unreadable'])
+})
+
+test('with one captured and one missing frame, each loss names the missing one only', async () => {
+  const { report } = await packFrames([
+    ...pageItems(
+      pageOf(
+        iframeOf(1, { src: 'https://example.test/a' }),
+        iframeOf(2, { src: 'https://example.test/b' }),
+      ),
+    ),
+    ...framePage(1, 'a'),
+  ])
+  assert.equal(report.status, 'partial')
+  assert.deepEqual(
+    report.losses.map(({ code, detail }) => [code, detail]),
+    [
+      ['reference-dropped', 'src (1)'],
+      ['frame-unreadable', 'no records for the frame (1)'],
+    ],
+  )
+})
+
+test('a captured frame inside a captured frame is complete', async () => {
+  const { report } = await packFrames([
+    ...pageItems(pageOf(iframeOf(1, { src: 'https://example.test/a' }))),
+    ...framePage(1, iframeOf(2, { src: 'https://example.test/b' })),
+    ...framePage(2, 'deep'),
+  ])
+  assert.equal(report.status, 'complete')
+  assert.equal(report.losses.length, 0)
+})
+
+test('a frame past the default depth is unreadable, with its depth in the detail', async () => {
+  const chain: CaptureItem[] = [...pageItems(pageOf(iframeOf(1, { src: 'https://example.test/' })))]
+  for (let frame = 1; frame <= 8; frame++) {
+    chain.push(...framePage(frame, iframeOf(frame + 1, { src: 'https://example.test/' })))
+  }
+  chain.push(...framePage(9, 'too deep'))
+  const { report } = await packFrames(chain)
+  assert.equal(report.status, 'partial')
+  assert.deepEqual(
+    report.losses.map(({ code, detail }) => [code, detail]),
+    [
+      ['reference-dropped', 'src (1)'],
+      ['frame-unreadable', 'depth 9 over the limit 8 (1)'],
+    ],
+  )
 })
