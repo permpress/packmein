@@ -79,13 +79,18 @@ jobs:
       - name: Verify the lockfile (read-only, frozen)
         run: gh actions-lock --verify
 
-  code:
+  # The code checks and tests run as three kinds of job, on separate machines, so that a pull
+  # request waits for the slowest instead of the sum. `gate` needs all of them. They share these
+  # steps by copy: a tool added to one is added to the others by hand.
+  static:
+    # The build, lint and other checks, the script tests and the committed-scripts test: no browser.
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     # Not ubuntu-latest: the browsers that playwright-core installs need system packages that its
-    # installer knows for 24.04, and its package download hung on the newer image.
-    timeout-minutes: 30
+    # installer knows for 24.04, and its package download hung on the newer image. The static
+    # job installs none, but runs on the same image so that its build matches the shards'.
+    timeout-minutes: 15
     steps:
       - name: Check out the code
         uses: actions/checkout@v7.0.1
@@ -96,36 +101,108 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@v7.1.0
         with: { node-version-file: .nvmrc, cache: pnpm }
-      - name: Set up Bun
-        uses: oven-sh/setup-bun@v2.2.0
-        with: { bun-version-file: .bun-version }
       - name: Install the pinned dependencies
         run: make install
       - name: Typecheck, build and lint (make check-code)
         run: make check-code
+      - name: Script tests, shard coverage and committed scripts (make test-static)
+        run: make test-static
+
+  node:
+    # The package tests on Node, split by file into as many shards as `shard` lists. The number
+    # must equal NODE_SHARDS in the Makefile (scripts/test/test-shard.test.mjs checks that), and
+    # `make test-static` fails when a test file is in no shard. A failed or cancelled shard makes
+    # the job fail, and with it `gate`.
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      # Let every shard finish, so that one run shows all the failures.
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v7.0.1
+        with: { persist-credentials: false }
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6.1.1
+      - name: Set up Node
+        uses: actions/setup-node@v7.1.0
+        with: { node-version-file: .nvmrc, cache: pnpm }
+      - name: Install the pinned dependencies
+        run: make install
+      # `node --test` resolves @packmein/* to dist/, which a clean clone lacks.
+      - name: Build the packages
+        run: pnpm -r run build
       # The offline tests use the runner's own Chrome, whose version changes with the image. The
       # printed version shows whether a changed result came with a new Chrome.
       - name: Print the Chrome version
         run: google-chrome --version
       # Firefox and WebKit are the builds that the pinned playwright-core installs, so their versions
-      # change only with that dependency. Chrome comes with the runner.
+      # change only with that dependency. Chrome comes with the runner. Every shard installs them,
+      # because more than one test file opens them, and which shard holds those files can change.
       - name: Install the Firefox and WebKit builds
         run: pnpm --filter @packmein/harness exec playwright-core install --with-deps firefox webkit
         timeout-minutes: 10
-      - name: Run the tests (make test)
-        run: make test
+      - name: Run this shard's tests (make test-node)
+        run: make test-node SHARD=${{ matrix.shard }}/${{ strategy.job-total }}
 
-  # The only required status check in branch protection. Passes when every needed job passed or was skipped.
+  bun:
+    # The package tests on Bun, which skips most of the tests that start a browser.
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v7.0.1
+        with: { persist-credentials: false }
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6.1.1
+      - name: Set up Node
+        uses: actions/setup-node@v7.1.0
+        with: { node-version-file: .nvmrc, cache: pnpm }
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2.2.0
+        with: { bun-version-file: .bun-version }
+      - name: Install the pinned dependencies
+        run: make install
+      - name: Build the packages
+        run: pnpm -r run build
+      - name: Print the Chrome version
+        run: google-chrome --version
+      - name: Run the tests (make test-bun)
+        run: make test-bun
+
+  # The only required status check in branch protection. Each job must have succeeded, except the
+  # three code jobs on a pull request that changes no code: `changes` then reports false and they
+  # are skipped on purpose. A skipped code job after `changes` reported true, a failed or
+  # cancelled job, or a failed `changes` fails the gate.
   gate:
     if: always()
-    needs: [changes, docs, actions-lock, code]
+    needs: [changes, docs, actions-lock, static, node, bun]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      - env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+      # scripts/test/ci-gate.test.mjs extracts this step's script and runs it: keep the step id,
+      # and no blank line inside the script.
+      - id: verdict
+        env:
+          CODE_CHANGED: ${{ needs.changes.outputs.code }}
+          ALWAYS_RUN: ${{ needs.changes.result }} ${{ needs.docs.result }} ${{ needs.actions-lock.result }}
+          CODE_JOBS: ${{ needs.static.result }} ${{ needs.node.result }} ${{ needs.bun.result }}
         run: |
-          echo "results: $RESULTS"
-          for r in $RESULTS; do
-            case "$r" in success|skipped) ;; *) echo "gate failed"; exit 1 ;; esac
+          echo "code changed: $CODE_CHANGED; always run: $ALWAYS_RUN; code jobs: $CODE_JOBS"
+          expected_for_code_jobs=skipped
+          if [ "$CODE_CHANGED" = "true" ]; then expected_for_code_jobs=success; fi
+          for result in $ALWAYS_RUN; do
+            if [ "$result" != "success" ]; then echo "gate failed: a job ended as $result"; exit 1; fi
+          done
+          for result in $CODE_JOBS; do
+            if [ "$result" != "$expected_for_code_jobs" ]; then
+              echo "gate failed: a code job ended as $result, expected $expected_for_code_jobs"
+              exit 1
+            fi
           done

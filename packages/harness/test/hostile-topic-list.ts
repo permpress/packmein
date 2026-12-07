@@ -4,7 +4,7 @@ import { CASES, type HostileCase } from './hostile-cases.ts'
 import { BYPASSES, FORGERIES, PAGE_HEADS, RESOURCES } from './hostile-cases-resources.ts'
 import { OTHERS, STYLES } from './hostile-cases-style.ts'
 
-export const ALL_CASES: HostileCase[] = [
+const ALL_CASES: HostileCase[] = [
   ...CASES,
   ...STYLES,
   ...OTHERS,

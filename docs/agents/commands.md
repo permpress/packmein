@@ -1,6 +1,6 @@
 # Commands
 
-`make help` is the source of truth. CI runs `make check-docs`, `make check-code` and `make test`, so a green `make ci` means the same checks passed locally.
+`make help` is the source of truth. CI runs `make check-docs`, `make check-code`, `make test-static`, `make test-node` (in three shards) and `make test-bun`. Together they run the same checks as `make check` and `make test`, so a green `make ci` means the same checks passed locally.
 
 | Command | What it runs |
 |---|---|
@@ -8,7 +8,10 @@
 | `make check` | `check-docs` + `check-code` |
 | `make check-docs` | `scripts/check-todos.mjs` (board consistency), `scripts/check-doc-indexes.mjs` (every doc is indexed), `scripts/check-fact-log.mjs` (fact-check logs are well formed) |
 | `make check-code` | Builds every package, then typechecks and imports them (build first: a package that imports another resolves it to `dist/`, which a clean clone lacks); then Biome lint, format and size limits, warnings included; then unused files, exports and dependencies (knip) and duplication (jscpd). Last, it rejects reference directives in `core`, package dependencies outside the plan, a publishable package whose tarball holds the wrong files, any other package that is not private, and licenses not on the allow list |
-| `make test` | The script tests in `scripts/test/`, then package tests on Node and on Bun. Some package tests need Google Chrome |
+| `make test` | The script tests in `scripts/test/`, then package tests on Node and on Bun, all in one process each. Some package tests need Google Chrome |
+| `make test-static` | The script tests, `node scripts/test-shard.mjs --check 3` (every package test file is in a Node shard or is one of the static tests) and `packages/browser/test/bundle.test.ts`. Build first |
+| `make test-node SHARD=2/3` | The package tests of one Node shard, as CI runs it. The file list comes from `scripts/test-shard.mjs`, and the recipe stops if the script fails, because `node --test` with no file runs every test |
+| `make test-bun` | The package tests on Bun. Build first |
 | `make fmt` | Biome formatting and safe lint fixes |
 | `make todos` | Prints the derived todo board |
 | `make doctor` | Verifies Node, pnpm and Bun against the pinned versions, and that `git` and `gh` exist |
@@ -34,9 +37,9 @@ Node runs the test files in parallel, so several browsers run at once. Bun skips
 
 `packages/harness/test/snapshot-hostile.test.ts` opens about 30 attack pages in Chrome, several times each, four browsers at a time, and `snapshot-walk.test.ts` and `snapshot-text.test.ts` add a few minutes more. Run one alone with `node --test packages/harness/test/snapshot-walk.test.ts` after `pnpm -r run build`, and rebuild `@packmein/browser` first when you changed the scripts, because the harness reads them from `dist/`.
 
-## The hostile cases are the slowest test file
+## The hostile cases run in four files
 
-`packages/harness/test/hostile.test.ts` runs about 120 hand-written hostile pages through `pack` in one sealed Chrome, then opens each released file offline twice (with and without its policy), four files at a time. It takes about four minutes on a laptop, more under load. Run it alone with `node --test packages/harness/test/hostile.test.ts` from the repository root after `pnpm -r run build`. It prints the Chrome version it used.
+About 120 hand-written hostile pages go through `pack` in one sealed Chrome per file, then each released file is opened offline twice (with and without its policy), two files at a time. They are in `packages/harness/test/hostile-topics-1.test.ts`, `-2` and `-3`, about 150 seconds each alone on a CI runner; the bad-file and tampering tests are in `hostile.test.ts`, about 40 seconds. One file held them all and took 8 minutes alone on a runner, which no split by file could hide: `hostile-topic-list.ts` says which topic runs in which file, and `hostile.test.ts` fails if a topic is in none or in two. Run one alone with `node --test packages/harness/test/hostile-topics-1.test.ts` from the repository root after `pnpm -r run build`. Each prints the Chrome version it used.
 
 ## The generated hostile pages run on every `make test`, and on a larger scale by hand
 
@@ -45,6 +48,12 @@ Node runs the test files in parallel, so several browsers run at once. Bun skips
 ```sh
 HOSTILE_SEEDS=10000 node --test packages/harness/test/hostile-fuzz.test.ts
 ```
+
+## Node tests run in shards in CI
+
+`scripts/test-shard.mjs 2/3` prints the test files of shard 2 of 3, one per line, from the same pattern as `make test`. It places the files named in `SLOW_TESTS` first, each into the shard with the least time so far, then every other file the same way, so a new test file lands in exactly one shard with no edit. `bundle.test.ts` is not in a shard: `make test-static` runs it. A shard with no file is an error, because `node --test` with no file would run every test. `make test-static` runs `--check`, so a build fails when a file is in no shard or two, or when `SLOW_TESTS` names a file that no longer exists. A new test file that takes more than about two minutes alone belongs in `SLOW_TESTS` with its time, or the shards drift out of balance; the check does not see balance. The number of shards is `NODE_SHARDS` in the `Makefile`, and the `shard` list of the `node` job in `.github/workflows/ci.yml` must have as many entries.
+
+Tests in a shard must not rely on another test file having run: the shards run on separate machines.
 
 ## Draw fixture images and fonts with code
 

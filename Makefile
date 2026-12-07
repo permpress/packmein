@@ -1,6 +1,6 @@
 # One task entry point. CI runs these targets; `make ci` runs all of them locally.
 
-.PHONY: help install check check-docs check-code fmt test todos doctor ci
+.PHONY: help install check check-docs check-code fmt test test-static test-node test-bun todos doctor ci
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-12s %s\n", $$1, $$2}'
@@ -29,6 +29,30 @@ test: ## Script tests, then package tests on Node and on Bun
 	node --test scripts/test/*.test.mjs
 	@echo "==> Package tests on Node"
 	node --test "packages/*/test/**/*.test.ts"
+	@echo "==> Package tests on Bun"
+	bun test ./packages
+
+# The number of Node test shards: the `shard` list of the `node` job in ci.yml must have as many
+# entries (scripts/test/test-shard.test.mjs checks that).
+NODE_SHARDS := 3
+
+# The next three targets are the pieces of `test` that CI runs as separate jobs.
+test-static: ## Script tests, the shard coverage check and the committed-scripts test (after a build)
+	@echo "==> Script tests"
+	node --test scripts/test/*.test.mjs
+	@echo "==> Every package test file is in a shard or in this target"
+	node scripts/test-shard.mjs --check $(NODE_SHARDS)
+	@echo "==> Committed-scripts test"
+	node --test packages/browser/test/bundle.test.ts
+
+# `node --test` with no file runs every test, so the list is made first: when the script fails,
+# the `&&` stops the recipe before node starts.
+test-node: ## Package tests on Node, one shard: make test-node SHARD=2/3
+	@test -n "$(SHARD)" || (echo "usage: make test-node SHARD=<number>/<count>" && exit 1)
+	@echo "==> Package tests on Node, shard $(SHARD)"
+	files=$$(node scripts/test-shard.mjs $(SHARD)) && node --test $$files
+
+test-bun: ## Package tests on Bun
 	@echo "==> Package tests on Bun"
 	bun test ./packages
 
