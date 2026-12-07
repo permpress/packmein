@@ -118,3 +118,5 @@ The B12a record's open note (point to this todo), plan section 5.4 if it lists t
 - `pnpm run check-code` passes locally. Core tests: 721 pass on Node. The sniff and pack-resources tests pass on Bun.
 - Two reviews by Opus and one readability review ran; their fixes are in separate commits.
 - GitHub's `code` job ran `make ci` on the PR.
+
+- **Decided 2026-12-07 (D147):** the owner chose 'No, no, enough (Recommended)'. `image/heic` stays not embeddable, only the major brand counts (an `avif` listed in an `isom` or `mp42` box stays MP4), and a 64-byte head is enough.

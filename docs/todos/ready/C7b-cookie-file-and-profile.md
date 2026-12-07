@@ -2,6 +2,8 @@
 
 > **Decided 2026-12-05 (D75).** The owner chose 'No, dedicated profiles only (Recommended)': `profile` always means a dedicated profile. No test, no manual check and no option points packmein at a copy of a person's own profile. The cookie file format stays open.
 
+> **Added 2026-12-07 (D144).** The owner chose 'Leave until C7b (Recommended)' on C7a's open point: `connectEndpoint` does not return the cookie policy yet, because an endpoint takes neither `off` nor a file or profile. If this todo gives an endpoint a cookie option that needs the policy, `connectEndpoint` returns it then, as `launchChrome` does in `launched.cookies`.
+
 | Field | Value |
 |---|---|
 | ID | `C7b` |

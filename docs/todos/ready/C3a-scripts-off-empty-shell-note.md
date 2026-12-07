@@ -1,6 +1,8 @@
 # C3a: Report a scripts-off page that shows an empty shell
 
-> **Decided 2026-12-06 (D111).** The owner chose 'Yes, add a note (Recommended)'. The exact form below is our proposal, and the owner should confirm it before this is claimed.
+> **Decided 2026-12-06 (D111).** The owner chose 'Yes, add a note (Recommended)'. The exact form below is our proposal.
+
+> **Decided 2026-12-07 (D137).** The owner chose 'Approve, counts stay proposals (Recommended)': the informational loss `scripts-off-empty-shell` is approved as proposed. The counts (no body text and 5 or fewer elements) stay proposals, and C13 checks them against real pages.
 
 | Field | Value |
 |---|---|
@@ -47,7 +49,6 @@ Tell the caller when `javascript: false` produced a page with nothing to read. A
 
 ## Steps
 
-- [ ] Confirm the form with the owner (code or field; the counts).
 - [ ] Add the code to the loss table as informational and to the plan's list of codes.
 - [ ] Write the check as a pure function over counts, with tests.
 - [ ] Add the fixture and a Chrome test: scripts off gives the note, scripts on does not.
@@ -84,7 +85,7 @@ Plan sections 5.4 and 5.5 (the code), `packages/cdp/README.md`, the C3 record's 
 
 ## Risks and open questions
 
-- **The form and the counts** are proposals until the owner confirms them.
+- **The counts** are proposals. The owner approved the code and the form (D137); C13 checks the counts.
 - **False notes** on a page that is small by design. The note is informational, so the cost is a line in the report.
 
 ## Definition of done
