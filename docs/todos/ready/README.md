@@ -21,7 +21,6 @@ Todos that can be claimed once everything in their `Depends on` is in `done/`. C
 | [B11g](B11g-oversized-sheet-is-dropped-alone.md) | A stylesheet that grows past the limit after escaping is dropped alone with `style-dropped` (D164) |
 | [B11h](B11h-fragment-url-in-svg-reference-properties-only.md) | A fragment-only `url()` is kept only in SVG reference properties (D165) |
 | [B11i](B11i-e8-css-spike-cases-as-test-rows.md) | The 14 CSS cases of the E8 spike as test rows |
-| [B12c](B12c-srcset-and-picture.md) | `srcset` and `picture` |
 | [B12h](B12h-page-fetch-follow-ups.md) | Page fetch: a 30 s deadline per resource, prefixed handles, a hardened fetch stage (D166, D170) |
 | [B12d](B12d-fonts.md) | Fonts: embed, local, omit; hoist out of shadow trees |
 | [B12e](B12e-media-option.md) | Video and audio by the `media` option; a video's current frame as its poster |
@@ -50,3 +49,7 @@ Todos that can be claimed once everything in their `Depends on` is in `done/`. C
 | [C14](C14-chrome-step-gate.md) | Chrome step gate: dated evidence, real pages (needs the owner's yes) |
 | [C2d](C2d-endpoint-requires-browser-path.md) | Chrome step: a supplied endpoint must use a `/devtools/browser/` path (D99) |
 | [C2c](C2c-node-launcher-follow-ups.md) | Launcher follow-ups: write backpressure and a piece cap, the next Chrome candidate, a deliberate close (D92). Sequenced after C14; ready to claim |
+| [C6c](C6c-wire-byte-fetcher-into-chrome-capture.md) | The Chrome capture uses the byte fetcher, so images and `srcset` are embedded (D173) |
+| [C5e](C5e-report-partial-for-unreadable-closed-roots.md) | A Chrome-route page with unreadable closed shadow roots reports `partial` with `shadow-root-dropped` (D174) |
+| [H3](H3-scorecard-and-hand-written-fixtures.md) | Score all hand-written fixtures on every measure, scroll the `lazy` reference, add `srcset/saved.html` and a manual scorecard script (D175) |
+| [B17a](B17a-address-cleaning-follow-ups.md) | Adds four token names, cleans nested addresses and stream-fault handles, and tests a base URL with credentials in Chrome (D176) |
