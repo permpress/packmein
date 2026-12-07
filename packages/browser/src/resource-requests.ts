@@ -56,14 +56,22 @@ function imageAddressOf(
 ): { url: string; loaded: boolean } {
   const { call } = saved
   // An `input` has no load state to ask, so the fetch settles whether it can be read.
-  if (isInput)
-    return { url: textOf(call(saved.inputSrc, element as HTMLInputElement)), loaded: true }
+  if (isInput) {
+    const { inputSrc } = saved
+    const url = inputSrc === undefined ? '' : textOf(call(inputSrc, element as HTMLInputElement))
+    return { url, loaded: true }
+  }
   const image = element as HTMLImageElement
+  const { imageComplete, imageNaturalWidth, imageCurrentSrc, imageSrc } = saved
   const hasLoaded =
-    call(saved.imageComplete, image) === true && call(saved.imageNaturalWidth, image) > 0
-  const shown = hasLoaded ? textOf(call(saved.imageCurrentSrc, image)) : ''
+    imageComplete !== undefined &&
+    imageNaturalWidth !== undefined &&
+    call(imageComplete, image) === true &&
+    call(imageNaturalWidth, image) > 0
+  const shown =
+    hasLoaded && imageCurrentSrc !== undefined ? textOf(call(imageCurrentSrc, image)) : ''
   if (shown !== '') return { url: shown, loaded: true }
-  return { url: textOf(call(saved.imageSrc, image)), loaded: false }
+  return { url: imageSrc === undefined ? '' : textOf(call(imageSrc, image)), loaded: false }
 }
 
 /**

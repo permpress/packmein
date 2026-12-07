@@ -2,6 +2,7 @@ import {
   type CaptureFrame,
   type CaptureOptions,
   DEFAULT_RESOURCE_BYTES,
+  DEFAULT_TOTAL_BYTES,
   type FetchResource,
   PackmeinError,
   pack,
@@ -37,6 +38,7 @@ interface PageOptions {
   frameDepth?: unknown
   /** Unchecked here: `createPageFetcher` refuses a value that is not a count. */
   resourceBytes?: unknown
+  totalBytes?: unknown
 }
 
 /** Reads each option once: a page or a JSON string hands them over, and a getter that throws is a refusal. */
@@ -52,6 +54,7 @@ function readPageOptions(options: CaptureOptions): PageOptions {
     const nodes = hasLimits ? limits.nodes : undefined
     const frameDepth = hasLimits ? limits.frameDepth : undefined
     const resourceBytes = hasLimits ? limits.resourceBytes : undefined
+    const totalBytes = hasLimits ? limits.totalBytes : undefined
     return {
       javascript,
       cookies,
@@ -64,6 +67,7 @@ function readPageOptions(options: CaptureOptions): PageOptions {
       nodes,
       frameDepth,
       resourceBytes,
+      totalBytes,
     }
   } catch (cause) {
     throw new PackmeinError('INVALID_INPUT', 'the options cannot be read', { cause })
@@ -186,7 +190,16 @@ export async function snapshotWith(
     typeof captureFrame === 'function'
       ? itemsWithHostFrames(installed.saved, walked, captureFrame as CaptureFrame, read.signal)
       : undefined
-  const items = itemsWithResources(walked, fetchResource, read.signal, hostFrames)
+  const items = itemsWithResources(
+    installed.saved,
+    walked,
+    fetchResource,
+    {
+      signal: read.signal,
+      totalBytes: typeof read.totalBytes === 'number' ? read.totalBytes : DEFAULT_TOTAL_BYTES,
+    },
+    hostFrames,
+  )
   const report = await pack(items, {
     verify: verifyBytes,
     sink: output.sink,

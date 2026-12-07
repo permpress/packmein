@@ -23,6 +23,18 @@ interface FrameTools {
  * capture then cannot fetch. Unlike the walk's own getters they are not required: Node has them
  * and no `Node`.
  */
+interface ImageTools {
+  /** The address that an `img` shows: its `src` after the browser chose among the candidates. Empty until one loads. */
+  readonly imageCurrentSrc: SavedFunction<string> | undefined
+  /** True once the image has loaded or failed; read with `imageNaturalWidth` to tell which. */
+  readonly imageComplete: SavedFunction<boolean> | undefined
+  readonly imageNaturalWidth: SavedFunction<number> | undefined
+  /** The resolved `src` of an `img`. */
+  readonly imageSrc: SavedFunction<string> | undefined
+  /** The resolved `src` of an `input`. */
+  readonly inputSrc: SavedFunction<string> | undefined
+}
+
 interface FetchTools {
   /** `scope.fetch`; call it with `global` as `this`. */
   readonly fetch: SavedFunction<Promise<unknown>> | undefined
@@ -35,7 +47,7 @@ interface FetchTools {
   readonly readerCancel: SavedFunction<Promise<unknown>> | undefined
 }
 
-export interface SavedGetters extends FrameTools, FetchTools {
+export interface SavedGetters extends FrameTools, FetchTools, ImageTools {
   /** The global object that these functions were saved from. */
   readonly global: object
   /** `Reflect.apply(fn, self, args)`, with the saved `Reflect.apply`. Without `args`, none are passed. */
@@ -80,15 +92,6 @@ export interface SavedGetters extends FrameTools, FetchTools {
   readonly iframeSrc: SavedFunction<string>
   /** The `srcdoc` of an `iframe`: empty when the attribute is missing or empty. */
   readonly iframeSrcdoc: SavedFunction<string>
-  /** The address that an `img` shows: its `src` after the browser chose among the candidates. Empty until one loads. */
-  readonly imageCurrentSrc: SavedFunction<string>
-  /** True once the image has loaded or failed; read with `imageNaturalWidth` to tell which. */
-  readonly imageComplete: SavedFunction<boolean>
-  readonly imageNaturalWidth: SavedFunction<number>
-  /** The resolved `src` of an `img`. */
-  readonly imageSrc: SavedFunction<string>
-  /** The resolved `src` of an `input`. */
-  readonly inputSrc: SavedFunction<string>
 }
 
 export interface ReadGetters {
@@ -128,6 +131,10 @@ const WALK_SOURCES: readonly Source[] = [
   ['contentDocument', 'HTMLIFrameElement', 'contentDocument', 'getter'],
   ['iframeSrc', 'HTMLIFrameElement', 'src', 'getter'],
   ['iframeSrcdoc', 'HTMLIFrameElement', 'srcdoc', 'getter'],
+]
+
+/** Needed for an image's address only: a page that lost one gets failed images, not a refused capture. */
+const IMAGE_SOURCES: readonly Source[] = [
   ['imageCurrentSrc', 'HTMLImageElement', 'currentSrc', 'getter'],
   ['imageComplete', 'HTMLImageElement', 'complete', 'getter'],
   ['imageNaturalWidth', 'HTMLImageElement', 'naturalWidth', 'getter'],
@@ -148,6 +155,9 @@ const FETCH_SOURCES: readonly Source[] = [
   ['readerRead', 'ReadableStreamDefaultReader', 'read', 'method'],
   ['readerCancel', 'ReadableStreamDefaultReader', 'cancel', 'method'],
 ]
+
+/** Neither set is needed to walk: a page that lacks a function gets failed images, or none fetched. */
+const OPTIONAL_SOURCES: readonly Source[] = [...IMAGE_SOURCES, ...FETCH_SOURCES]
 
 const FRAME_SOURCES: readonly Source[] = [
   ['createElement', 'Document', 'createElement', 'method'],
@@ -292,7 +302,7 @@ export function readGetters(scope: typeof globalThis): ReadGetters {
   // A page may lack these (a script-less embed) or wrap `fetch` (a harmless library does). A wrapper
   // is kept and flagged, as for the walk's getters: the bytes it returns are judged by the packer.
   readSources(
-    FETCH_SOURCES,
+    OPTIONAL_SOURCES,
     (source, why) => {
       if (why !== 'missing') suspect(why, source[2])
     },

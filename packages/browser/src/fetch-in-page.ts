@@ -19,21 +19,59 @@ type Outcome = { status: 'loaded'; bytes: Uint8Array } | { status: 'failed' | 'o
 
 const ABORTED_MESSAGE = 'the capture was aborted'
 const NO_BYTES = new Uint8Array(0)
-/** The longest address that the report shows of a `data:` address: its type and encoding, not its payload. */
-const DATA_ADDRESS_HEAD = /^data:[^,]{0,100},?/i
+const DATA_SCHEME = 'data:'
+/** The most of a `data:` address that the report shows: its type and encoding, not its payload. */
+const DATA_HEAD_UNITS = 100
+
+/** Whether `text` starts with `start`, ignoring ASCII case; by index, as the page may have replaced the string methods. */
+function startsWithIgnoringCase(text: string, start: string): boolean {
+  if (text.length < start.length) return false
+  for (let at = 0; at < start.length; at++) {
+    const letter = text[at] as string
+    if (letter !== start[at] && letter.toLowerCase() !== start[at]) return false
+  }
+  return true
+}
+
+/** The part of an address that holds credentials, between `//` and `@` before the first `/`, `?` or `#`: its end, or -1. */
+function credentialsEnd(url: string): number {
+  const schemeEnd = url.indexOf('://')
+  if (schemeEnd < 0) return -1
+  let at = -1
+  for (let index = schemeEnd + 3; index < url.length; index++) {
+    const letter = url[index]
+    if (letter === '@') at = index
+    else if (letter === '/' || letter === '?' || letter === '#') break
+  }
+  return at
+}
 
 /**
  * The address as the report shows it. A `data:` address holds the whole file, which the report must
- * not repeat, so only its head is kept.
+ * not repeat, so only its head is kept. Credentials in an address are left out.
  */
 export function shownAddress(url: string): string {
-  const head = DATA_ADDRESS_HEAD.exec(url)
-  return head === null || head[0].length === url.length ? url : `${head[0]}...`
+  if (startsWithIgnoringCase(url, DATA_SCHEME)) {
+    const comma = url.indexOf(',')
+    const headEnd = comma < 0 || comma > DATA_HEAD_UNITS ? DATA_HEAD_UNITS : comma + 1
+    return headEnd >= url.length ? url : `${url.slice(0, headEnd)}...`
+  }
+  const end = credentialsEnd(url)
+  if (end < 0) return url
+  const schemeEnd = url.indexOf('://') + 3
+  return `${url.slice(0, schemeEnd)}${url.slice(end + 1)}`
 }
 
+/** A `Content-Length` value as a count, or `undefined` for anything but 1 to 15 digits. */
 function parseLength(text: string | null): number | undefined {
-  if (text === null || !/^[0-9]{1,15}$/.test(text)) return undefined
-  return +text
+  if (text === null || text.length === 0 || text.length > 15) return undefined
+  let value = 0
+  for (let at = 0; at < text.length; at++) {
+    const digit = (text[at] as string).charCodeAt(0) - 48
+    if (digit < 0 || digit > 9) return undefined
+    value = value * 10 + digit
+  }
+  return value
 }
 
 function joined(pieces: readonly Uint8Array[], total: number): Uint8Array {
@@ -99,16 +137,16 @@ function createReader(saved: SavedGetters, resourceBytes: number) {
     }
     const reader = call(getReader, body)
     if (typeof reader !== 'object' || reader === null) return { status: 'failed' }
-    if (call(responseOk, response) !== true) {
-      await drop(reader)
-      return { status: 'failed' }
-    }
-    const declared = await declaredLength(response)
-    if (declared !== undefined && declared > resourceBytes) {
-      await drop(reader)
-      return { status: 'oversized' }
-    }
     try {
+      if (call(responseOk, response) !== true) {
+        await drop(reader)
+        return { status: 'failed' }
+      }
+      const declared = await declaredLength(response)
+      if (declared !== undefined && declared > resourceBytes) {
+        await drop(reader)
+        return { status: 'oversized' }
+      }
       return await readBody(reader)
     } catch (cause) {
       await drop(reader)
@@ -118,9 +156,22 @@ function createReader(saved: SavedGetters, resourceBytes: number) {
 
   return async function read(url: string, signal: AbortSignalLike | undefined): Promise<Outcome> {
     if (saved.fetch === undefined) return { status: 'failed' }
+    // `fetch` takes only a real `AbortSignal`, and the host's may be any `AbortSignalLike`.
+    const controller = new AbortController()
+    const stop = () => controller.abort()
+    if (signal?.aborted === true) stop()
+    signal?.addEventListener('abort', stop)
     try {
-      // Cookies only for the page's own origin; the HTTP cache supplies what the page already drew.
-      const init = { credentials: 'same-origin', cache: 'force-cache', signal }
+      // Every member is set: `fetch` reads its options as a dictionary, so one that is left out
+      // would be taken from `Object.prototype`. Cookies go only to the page's own origin, and the
+      // HTTP cache supplies what the page already drew.
+      const init = saved.plain() as Record<string, unknown>
+      init.method = 'GET'
+      init.mode = 'cors'
+      init.redirect = 'follow'
+      init.credentials = 'same-origin'
+      init.cache = 'force-cache'
+      init.signal = controller.signal
       const response = await call(saved.fetch, saved.global, [url, init])
       if (typeof response !== 'object' || response === null) return { status: 'failed' }
       return await readResponse(response)
@@ -128,6 +179,8 @@ function createReader(saved: SavedGetters, resourceBytes: number) {
       if (signal?.aborted === true) throw new PackmeinError('ABORTED', ABORTED_MESSAGE, { cause })
       // A network error, or a cross-origin answer that the page may not read.
       return { status: 'failed' }
+    } finally {
+      signal?.removeEventListener('abort', stop)
     }
   }
 }

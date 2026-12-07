@@ -175,18 +175,69 @@ test('an abort during the body rejects with ABORTED', async () => {
   })
 })
 
-test('the request carries no cookies across origins, and reads the cache first', async () => {
-  const seen: unknown[] = []
+test('the request sets every member, so Object.prototype cannot change it, and reads the cache first', async () => {
+  const seen: Record<string, unknown>[] = []
   const saved = {
     ...nativeTools,
-    fetch: function (this: unknown, _url: string, init: unknown) {
+    fetch: function (this: unknown, _url: string, init: Record<string, unknown>) {
       seen.push(init)
       return Promise.reject(new TypeError('stop'))
     },
   } as unknown as SavedGetters
-  const signal = new AbortController().signal
-  await fetched('/ok.png', 1_000, signal, saved)
-  assert.deepEqual(seen, [{ credentials: 'same-origin', cache: 'force-cache', signal }])
+  await fetched('/ok.png', 1_000, undefined, saved)
+  const [init] = seen
+  assert.deepEqual(
+    { ...init, signal: undefined },
+    {
+      method: 'GET',
+      mode: 'cors',
+      redirect: 'follow',
+      credentials: 'same-origin',
+      cache: 'force-cache',
+      signal: undefined,
+    },
+  )
+  assert.ok(init?.signal instanceof AbortSignal)
+})
+
+test('inherited fetch options do not turn the request into another', async () => {
+  const seen: string[] = []
+  const probe = createServer((request, response) => {
+    seen.push(request.method ?? '')
+    response.writeHead(200).end(PNG)
+  })
+  await new Promise<void>((resolve) => probe.listen(0, '127.0.0.1', resolve))
+  const address = `http://127.0.0.1:${(probe.address() as AddressInfo).port}/x`
+  Object.assign(Object.prototype, { method: 'POST' })
+  try {
+    const fetchResource = createPageFetcher({ resourceBytes: 1_000, saved: nativeTools })
+    await collect(fetchResource({ url: address, frame: 0, kind: 'image' }))
+  } finally {
+    Reflect.deleteProperty(Object.prototype, 'method')
+    probe.closeAllConnections()
+    await new Promise((resolve) => probe.close(resolve))
+  }
+  assert.deepEqual(seen, ['GET'])
+})
+
+test('a host signal that is only AbortSignalLike still works, and its abort stops the read', async () => {
+  const listeners: (() => void)[] = []
+  const signal = {
+    aborted: false,
+    addEventListener: (_type: string, listener: () => void) => listeners.push(listener),
+    removeEventListener: () => {},
+  }
+  const ok = await fetched('/ok.png', 1_000_000, signal as unknown as AbortSignal)
+  assert.equal(ok.header.status, 'loaded')
+  const pending = fetched('/stalled', 1_000_000, signal as unknown as AbortSignal)
+  setTimeout(() => {
+    signal.aborted = true
+    for (const listener of listeners) listener()
+  }, 100)
+  await assert.rejects(
+    pending,
+    (error: unknown) => error instanceof PackmeinError && error.code === 'ABORTED',
+  )
 })
 
 test('the saved fetch is called on the global it came from', async () => {
@@ -237,5 +288,9 @@ test('a data address is shown by its head only, and other addresses as they are'
   assert.equal(shownAddress('data:image/png;base64,'), 'data:image/png;base64,')
   assert.equal(shownAddress('http://example.test/a.png'), 'http://example.test/a.png')
   assert.equal(shownAddress('blob:http://example.test/1'), 'blob:http://example.test/1')
+  assert.equal(
+    shownAddress('https://user:secret@cdn.test/a.png?x=a@b'),
+    'https://cdn.test/a.png?x=a@b',
+  )
   assert.equal(shownAddress(`DATA:${'x'.repeat(500)}`).length < 120, true)
 })
