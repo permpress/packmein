@@ -15,10 +15,10 @@ export const TEST_GLOB = 'packages/*/test/**/*.test.ts'
 // Run by `make test-static` in the static job, after the build, so shards must not run them too.
 export const STATIC_TESTS = ['packages/browser/test/bundle.test.ts']
 
-// Seconds of each file that took 30 or more alone on a CI runner (ubuntu-24.04, measured on
+// Seconds of each file that took 30 or more, one after another on a CI runner (ubuntu-24.04, measured on
 // 2026-12-07; see the Implementation Record of docs/todos/done/R3-shard-the-code-job.md). 30 is
 // the cutoff for an entry. They place the slow files first, so that no shard collects
-// several of them while another has few. Other files count as DEFAULT_SECONDS. A stale entry makes
+// several of them while another has few. Other files count as DEFAULT_SECONDS. The hostile files are estimates after the split. A stale entry makes
 // --check fail, but a wrong number only unbalances the shards.
 export const SLOW_TESTS = new Map([
   ['packages/harness/test/boxes.test.ts', 167],
@@ -46,8 +46,8 @@ export const SLOW_TESTS = new Map([
   ['packages/harness/test/repair-browser.test.ts', 35],
   ['packages/harness/test/cdp-bytes.test.ts', 30],
 ])
-// The mean of the 71 files below the cutoff: 306 seconds in all, about 4 each.
-const DEFAULT_SECONDS = 4
+// The mean of the 68 files below the cutoff: 203 seconds in all, about 3 each.
+const DEFAULT_SECONDS = 3
 
 export function listTestFiles(root) {
   return globSync(TEST_GLOB, { cwd: root }).sort()

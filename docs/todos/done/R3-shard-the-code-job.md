@@ -5,14 +5,14 @@
 | Field | Value |
 |---|---|
 | ID | `R3` |
-| Status | `ongoing` |
+| Status | `done` |
 | Plan | [packmein v1](../../plans/packmein-v1.md), section 9.2 (CI follow-up) |
 | Depends on | None |
 | ADRs | None |
 | Branch | `ci/r3-shard-code-job` |
 | PR title | `ci: split the code job into static, sharded Node and Bun jobs` |
 | Size | M (about 120 lines of workflow, 80 of script, 80 of tests, and the docs) |
-| PR | — |
+| PR | [#96](https://github.com/permpress/packmein/pull/96) |
 
 ## Goal
 
@@ -80,7 +80,7 @@ Each shard has its own machine, so at most about a third of today's Chrome proce
 
 **In scope:** the workflow, `scripts/test-shard.mjs` and its test, the new Make targets, and the docs below.
 
-**Out of scope:** splitting `hostile.test.ts` (a separate todo if step 1 shows it is needed); any macOS or Windows runner; changing a test's content; `release.yml`, whose `test` job keeps running `make ci` whole.
+**Out of scope:** splitting `hostile.test.ts` (step 1 showed it was needed, and owner answer 4 asked for it first, so this pull request does it in a separate commit); any macOS or Windows runner; changing a test's content; `release.yml`, whose `test` job keeps running `make ci` whole.
 
 ## Target files
 
@@ -162,9 +162,72 @@ gh pr checks <number> --watch
 ## Definition of done
 
 - [x] Claimed: first commit moved this file `ready/` -> `ongoing/`, after the owner's yes (2026-12-07)
-- [ ] Follows the applicable guidelines
-- [ ] Both `/code-review` rounds run per `AGENTS.md`; findings and fixes in commit messages
-- [ ] `/write-readable-code` run on the script; findings fixed or explained
-- [ ] Prose drafted with `/writing` and reviewed with `/writing-review`
-- [ ] `make ci` green; `gate` green on the pull request
-- [ ] Moved `ongoing/` -> `done/` in the last work commit; plan updated; Implementation Record added
+- [x] Follows the applicable guidelines
+- [x] Both `/code-review` rounds run per `AGENTS.md`; findings and fixes in commit messages
+- [x] `/write-readable-code` run on the script; findings fixed or explained
+- [x] Prose drafted with `/writing` and reviewed with `/writing-review`
+- [x] `make ci` green; `gate` green on the pull request
+- [x] Moved `ongoing/` -> `done/` in the last work commit; plan updated; Implementation Record added
+
+## Implementation Record (2026-12-07)
+
+### Result
+
+Built as planned: `static`, a three-shard `node` matrix and `bun`, with `gate` needing all of them. On the pull request, the first green run took 7.4 minutes from start to a green `gate`, against 15 before. The acceptance target (a median of 8 minutes or less over five pull requests) is open until five later pull requests have run; see "What is open".
+
+### Step 1: the measurement
+
+It ran on `spike/r3-ci-timings`, which is pushed and never merged: one push, so one workflow run (47731805577) on `ubuntu-24.04` with Chrome 158.0.8127.88. Five jobs ran one heavy file each, and one job ran every test file alone, one after another.
+
+| File alone on a runner | Seconds |
+|---|---|
+| `hostile.test.ts` | 478 (495 in the serial job) |
+| `boxes.test.ts` | 156 (167) |
+| `deletions.test.ts` | 145 (164) |
+| `cdp-capture-text.test.ts` | 137 (134) |
+| `hostile-fuzz.test.ts` | 121 (122) |
+
+The serial job took 2,523 seconds for 89 files, and 68 of them took under 30 seconds (203 seconds in all). `hostile.test.ts` alone exceeded 5 minutes (8 minutes), so it was split first, as the owner asked. Its 16 topic tests (about 440 of the 478 seconds) now live in `hostile-topics-1.test.ts` to `-3`, about 150 seconds each; the rest stays in `hostile.test.ts`. The 34 tests and their names are unchanged.
+
+### What was built
+
+- `scripts/test-shard.mjs` and `scripts/test/test-shard.test.mjs`: shard `i/N` of the sorted list from the glob of `make test`. Files in `SLOW_TESTS` (the 24 that took 30 seconds or more in the serial job, with those seconds; the four hostile files are estimates after the split) go first, each into the shard with the least time so far; every other file counts as 3 seconds. `--check N` fails on an empty shard and on a stale name; `--static` prints the files that `make test-static` runs. The three shards come out within a few seconds of each other in serial test time.
+- `Makefile`: `test-static`, `test-node SHARD=n` (the count is `NODE_SHARDS`) and `test-bun`. `test-node` builds the file list first and stops if the script fails or prints nothing, so `node --test` never runs with no file. `make test` and `make ci` are unchanged.
+- `.github/workflows/ci.yml`: the jobs above. No action was added or changed, so `actions.lock` needed no change, and `gh actions-lock --verify` passes.
+- `gate` reads every needed job from `toJSON(needs)`. `changes`, `docs` and `actions-lock` must succeed. The three code jobs must succeed when `changes` reports `true` and must be skipped when it reports `false`; any other value fails. A failed, cancelled, missing or empty result fails. This is stricter than the old gate, which accepted `skipped` for every job. `scripts/test/ci-gate.test.mjs` runs the real step on each case.
+- `docs/agents/commands.md` and `ci-and-release.md`: the targets, the job layout, the shard rule and the gate rule.
+
+### Numbers
+
+| | Before (`code` job) | After (first green run, #96) |
+|---|---|---|
+| Wall time, start to green `gate` | 14.8 to 15.3 minutes (17.6 for a failed run) | 7.4 minutes |
+| Slowest job | `code`, about 15 minutes | `node (2)`, 7.2 minutes |
+| Billed minutes per run | about 19 | about 29 (`static` 1, shards 7, 7 and 8, `bun` 2, four small jobs 4) |
+| Node tests | 1,771 in 89 files, 3 skipped (serial job on the base tree) | 521 + 419 + 826 = 1,766 in the shards, plus 5 in `static` (`bundle.test.ts`): 1,771, 3 skipped |
+| Bun tests | 1,246 pass, 525 skip, 0 fail in 89 files (run on the base tree) | 1,246 pass, 525 skip, 0 fail in 92 files |
+| Script tests | 57 | 84 (27 new, in `static`) |
+
+The todo's 1,661 Node tests were counted on an older tree; the tree this branch started from already ran 1,771.
+
+### Step 2: what could not be read
+
+- `gh api repos/permpress/packmein/rulesets` returned an empty list on 2026-12-07: no rulesets, so no other required check.
+- The organisation's concurrent-job limit needs `admin:org`, which the agent's token lacks (HTTP 403). It is still unread.
+
+### Step 9: planted failures
+
+The throwaway pull request #97 (branch `spike/r3-planted-failures`, closed unmerged) planted one failing test in each job: a script test (`static`), one in a file of each Node shard, and a test that fails only under Bun. Its run is in the pull request body of #96. The gate's script is also tested for every job in every failing state, in `ci-gate.test.mjs`.
+
+### Deviations
+
+- Firefox and WebKit are installed in every shard, not only where `offline-engines.test.ts` lands: `snapshot-shadow.test.ts` also opens them, and a file moved later would otherwise fail in the wrong shard. It costs about a minute in each.
+- `bundle.test.ts` is in no shard: `make test-static` runs it once.
+- `gate` is stricter than before, as above.
+- No changeset (D23).
+
+### What is open
+
+- The median over five pull requests (target 8 minutes or less, longest under 10) and the month-long count of reruns that pass. The second needs a month.
+- Two flakes showed in the first runs and passed on the next run: Bun's `chrome.test.ts` started Chrome and it exited early (0), and `cost.test.ts` in shard 1 read no memory. Neither is new code; both are load- or timing-sensitive Chrome tests. If either recurs more than before, it needs its own todo.
+- Balance: the shards finished within 0.7 minutes of each other. `SLOW_TESTS` goes stale as files change; `--check` does not see that.
