@@ -12,7 +12,7 @@
 | Branch | `test/b8b-longer-timeout-for-slow-core-spool-tests` |
 | PR title | `test(core): give the slow spool tests a 30 s timeout` |
 | Size | S (under 30 changed lines, tests only) |
-| PR | — |
+| PR | [#88](https://github.com/permpress/packmein/pull/88) |
 
 ## Goal
 
@@ -114,3 +114,4 @@ None.
 ### Open
 
 - The grep for other slow core tests found 25 MiB cases in `pack-limits.test.ts` (around 1 to 2 s unloaded). They were left alone. If GitHub's Bun run times out on them, they need the same option.
+- **Decided 2026-12-07 (D143):** the owner chose 'Only if GitHub's Bun run fails on them (Recommended)'. The 25 MiB tests keep the default until then.
