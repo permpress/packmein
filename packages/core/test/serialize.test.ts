@@ -734,3 +734,42 @@ for (const { name, page, code } of DROP_SITES) {
     assert.deepEqual(codes, [code])
   })
 }
+
+test('a source inside a picture is left out with no loss, and the img keeps its own attributes', () => {
+  const result = serializePage([
+    h(
+      'picture',
+      {},
+      h('source', { media: '(min-width: 1px)', srcset: 'a.png 1x' }),
+      h('source', { type: 'image/avif', srcset: { resource: 'r1' } }),
+      h('img', { alt: 'x' }),
+    ),
+  ])
+  assert.equal(bodyHtml(result), '<picture><img alt="x"></picture>')
+  assert.deepEqual(result.losses, [])
+})
+
+test('a source inside a video stays, since only a picture is chosen by the walk', () => {
+  const result = serializePage([h('video', {}, h('source', { type: 'video/mp4' }))])
+  assert.equal(bodyHtml(result), '<video><source type="video/mp4"></video>')
+})
+
+test('sizes with no srcset beside it is left out quietly, on an img and on a source', () => {
+  const result = serializePage([
+    h('img', { sizes: '100vw', alt: 'x' }),
+    h('video', {}, h('source', { sizes: '50vw', type: 'video/mp4' })),
+  ])
+  assert.equal(bodyHtml(result), '<img alt="x"><video><source type="video/mp4"></video>')
+  assert.deepEqual(result.losses, [])
+})
+
+test('a srcset that reaches the serializer is still a reference-dropped loss, and sizes stays', () => {
+  const result = serializePage([h('img', { srcset: 'a.png 1x', sizes: '100vw' })])
+  assert.equal(bodyHtml(result), '<img sizes="100vw">')
+  assert.deepEqual(result.losses, [{ code: 'reference-dropped', detail: 'srcset (1)' }])
+})
+
+test('sizes on another element is kept as any attribute', () => {
+  const result = serializePage([h('div', { sizes: '1' }, 'x')])
+  assert.equal(bodyHtml(result), '<div sizes="1">x</div>')
+})

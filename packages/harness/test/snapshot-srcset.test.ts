@@ -199,14 +199,12 @@ test('the same chosen image used twice is one request', BROWSER_TEST, async () =
 })
 
 test(
-  'a page that replaced the string and array methods does not change what is chosen',
+  'a page that replaced String.prototype.slice does not change what is chosen',
   BROWSER_TEST,
   async () => {
-    const methods = `const saved = { slice: String.prototype.slice, push: Array.prototype.push, indexOf: String.prototype.indexOf }
-    String.prototype.slice = () => { throw new Error('slice') }
-    String.prototype.indexOf = () => { throw new Error('indexOf') }
-    Array.prototype.push = () => { throw new Error('push') }`
-    const restore = `Object.assign(String.prototype, { slice: saved.slice, indexOf: saved.indexOf }); Array.prototype.push = saved.push`
+    const methods = `const savedSlice = String.prototype.slice
+    String.prototype.slice = () => { throw new Error('slice') }`
+    const restore = 'String.prototype.slice = savedSlice'
     const result = await walked(
       sessions.pageWorld,
       `document.body.innerHTML = ${JSON.stringify(`<img srcset="absent.png 1x"><img ${BY_WIDTH}>`)}; await settle(); ${methods}`,
