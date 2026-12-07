@@ -495,11 +495,11 @@ test('style elements with no sheet, style attributes and state records give one 
   )
   assert.equal(bodyHtml(result), '<p>x</p><div></div>')
   assert.deepEqual(result.losses, [
+    { code: 'state-dropped', detail: 'state record (2)' },
     {
       code: 'style-dropped',
       detail: 'style element (1), style attribute (2)',
     },
-    { code: 'state-dropped', detail: 'state record (2)' },
   ])
 })
 

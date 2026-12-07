@@ -351,7 +351,7 @@ test('a child frame reports its own dropped style element, state records and qui
   }
   child.frame = { ...child.frame, compatMode: 'quirks' }
   const result = serializeWithFrames([iframeOf(1)], [child])
-  assert.deepEqual(lossCodes(result), ['quirks-mode-changed', 'style-dropped', 'state-dropped'])
+  assert.deepEqual(lossCodes(result), ['quirks-mode-changed', 'state-dropped', 'style-dropped'])
 })
 
 test('a prefix chosen over the strings of every frame avoids one that a child frame holds', () => {
