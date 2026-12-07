@@ -637,7 +637,7 @@ function appendAll<Item>(saved: SavedGetters, target: Item[], items: readonly It
 }
 
 /**
- * The host's hook if the options carry one, else the early hook's. The hook is read as an own data
+ * The host's hook combined with the early hook, or either alone. The host's hook is read as an own data
  * property, so that a function a page put on `Object.prototype` is never taken for the host's.
  * With both, the host's hook answers first. The early hook is asked only for an element that the
  * host's hook answered `null` or `undefined` for: a throw or a refused answer is the host's and
@@ -669,8 +669,8 @@ function closedRootsFor(
 /**
  * One synchronous copy of the page, read only through the functions that `installed` saved. It
  * never awaits and changes nothing, except that a late install adds a frame to compare with. Open
- * shadow roots are read; closed ones come from the early hook or the host's hook, and `shadowRoots`
- * says which of the two was there.
+ * shadow roots are read; closed ones come from the host's hook, then the early hook, and
+ * `shadowRoots` is `tracked` only when that lookup was intact and no getter was suspect.
  */
 export function walkInstalled(
   document: Document,

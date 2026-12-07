@@ -16,11 +16,18 @@ const BASE_BODY =
 
 /** One root per host of `BASE_BODY`: the open one and the two closed ones. */
 export const SHADOW_OPS_OF_BASE_BODY = 3
+/** The mode and text of each root of `BASE_BODY`, in document order. */
+export const SHADOW_CONTENTS_OF_BASE_BODY = [
+  ['open', 'open'],
+  ['closed', 'closed before'],
+  ['closed', 'closed after'],
+]
+
 /** The same pages read late: closed roots cannot be seen, so only the open root is (one of the three). */
 export const SHADOW_OPS_READ_LATE = 1
 
-// The open root and the first closed root exist before the page's own attack runs on
-// DOMContentLoaded; the second closed root is made after it. A body of another shape has no hosts.
+// For an attack that runs on DOMContentLoaded (`ready`), the open root and the first closed root
+// exist before it and the second closed root is made after it; `head` attacks run before all three. A body of another shape has no hosts.
 const shadowRootsBeforeAttack =
   "if($('shadow-open')){$('shadow-open').attachShadow({mode:'open'}).textContent='open';" +
   "$('shadow-closed-before').attachShadow({mode:'closed'}).textContent='closed before'}"

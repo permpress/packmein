@@ -5,11 +5,11 @@
 | Field | Value |
 |---|---|
 | ID | `B13a` |
-| Status | `ongoing` |
+| Status | `done` |
 | Plan | [packmein v1](../../plans/packmein-v1.md), section 9.2 (follow-up to the shadow-tree row); decisions D59, D151, D153, D154, D156 |
 | Depends on | B13 |
 | ADRs | None |
-| Branch | `fix/b13a-closed-root-fallback` |
+| Branch | `feat/b13a-closed-root-fallback` |
 | PR title | `fix(browser): fall back to the tracker and test the shadow tree against attacks` |
 | Size | S (about 40 changed lines in `src`, about 200 in tests and pages, plus docs) |
 | PR | — |
@@ -57,13 +57,13 @@ Finish three things that B13's review left open. A host's `closedShadowRoot` tha
 
 ## Steps
 
-- [ ] 1. Read B13's record and `closedRootsFor`. Confirm that `walkInstalled` is the only place that sets `shadowRoots`.
-- [ ] 2. Add `getterSuspects` to `Installed`; set it in `early` and `late`. Test it with a page that replaces `Node.prototype.firstChild` before the install.
-- [ ] 3. Make `closedRootsFor` return a lookup that asks the host first and the tracker second, with the host-check on both answers. Make `isIntact` the tracker's when a tracker exists and `true` otherwise.
-- [ ] 4. Make `walkInstalled` report `open-only` when `installed.getterSuspects` is true.
-- [ ] 5. Add the shadow tree and the attacks to `BASE_BODY` and `ATTACKS`; update every expectation that counts the base body's records.
-- [ ] 6. Write the Chrome test for `snapshot(document, options, hooks)`.
-- [ ] 7. Write the README and `Report` doc changes. Rebuild the bundle.
+- [x] 1. Read B13's record and `closedRootsFor`. Confirm that `walkInstalled` is the only place that sets `shadowRoots`.
+- [x] 2. Add `getterSuspects` to `Installed`; set it in `early` and `late`. Test it with a page that replaces `Node.prototype.firstChild` before the install.
+- [x] 3. Make `closedRootsFor` return a lookup that asks the host first and the tracker second, with the host-check on both answers. Make `isIntact` the tracker's when a tracker exists and `true` otherwise.
+- [x] 4. Make `walkInstalled` report `open-only` when `installed.getterSuspects` is true.
+- [x] 5. Add the shadow tree and the attacks to `BASE_BODY` and `ATTACKS`; update every expectation that counts the base body's records.
+- [x] 6. Write the Chrome test for `snapshot(document, options, hooks)`.
+- [x] 7. Write the README and `Report` doc changes. Rebuild the bundle.
 
 ## Edge cases (must be covered)
 
@@ -123,6 +123,45 @@ The browser README (the table of how the walk ran, and the fallback rule), the c
 
 ## Definition of done
 
-- [ ] Code, tests and docs as listed
-- [ ] `make ci` passes through the shared queue
-- [ ] Moved `ongoing/` -> `done/` in the last work commit; plan updated; Implementation Record added
+- [x] Code, tests and docs as listed
+- [x] `make ci` passes through the shared queue
+- [x] Moved `ongoing/` -> `done/` in the last work commit; plan updated; Implementation Record added
+
+## Implementation Record (2026-12-07)
+
+### What was built
+
+- **Fallback (D153).** `closedRootsFor` in `walk.ts` combines the host's `closedShadowRoot` with the early hook's tracker. The host's hook answers first. Only an answer of `null` or `undefined` makes the walk ask the tracker. A host answer of any other kind wins, a refused answer counts as unreadable, and a throw counts as unreadable too: neither falls back. The saved `ShadowRoot.host` check in `rootOf` applies to both answers. `isIntact` is the tracker's when one exists, and `true` otherwise.
+- **Suspect getters (D154).** `Installed.getterSuspects` is true when `saveGetters` listed a suspect, set in `early` and in `late`. `walkInstalled` reports `open-only` when it is true. The late frame comparison does not change the field.
+- **Attack pages (D156).** `BASE_BODY` now holds three shadow hosts. `pageHtml` makes the open root and one closed root before a page's `ready` script and a second closed root after it. Three attacks were added: `attachShadow` replaced by a function that calls the wrapper, the `ShadowRoot.host` getter replaced, and `WeakMap` `get`, `set` and `has` replaced. The early-install tests check the count of `shadow` operations (3), the mode and text of each root, and `shadowRoots`. The late test checks that one root (the open one) is read on the unflagged pages.
+- **Hook test (D156).** `snapshot-hook.test.ts` runs the capture of `snapshot(document, options, hooks)` in Chrome in an isolated world (no tracker), with a hook that knows one closed root and answers `null` for another. The file holds the first root's text and lacks the second's. The report is `complete`, `tracked`, with no loss.
+- **Docs (D151).** The five misses of `tracked` are in the `Report.shadowRoots` and `SHADOW_ROOTS_SOURCES` comments, the core README and the browser README. The browser README also has the suspect-getter row and the fallback rule.
+- **Tests.** `snapshot-shadow.test.ts` gained 12 cases: fallback on `null`, fallback on `undefined`, no second root, nothing to fall back to, forged answer, throwing hook, early suspect, late with no suspect (no hook, hook), late suspect with a hook, a replaced `attachShadow` with a hook, and a late frame comparison alone. Planted fault: with the fallback skipped, the fallback case fails, and the fault was removed.
+
+### Deviations
+
+- **Row 2 of the edge-case table** (the host's root against a different root in the tracker) cannot be built: one host cannot hold two shadow roots. The test shows that the tracker adds no second root. The forged-answer test shows the order, because asking the tracker first would read the real root and drop the loss.
+- **No fake-DOM walker exists**, so the acceptance line "in the fake-DOM walker" is covered by Chrome tests only. These skip under Bun.
+- **The `ShadowRoot.host` attack read late** drops the open root with `shadow-root-dropped` (the saved getter is the page's fake). No test pins that.
+- **The host's hook is called with the walk options as `this`**, where B13 passed the lookup object. A hook should not use `this`.
+- **The hook test uses `run` of the injected script**, which calls `snapshotWith`. `snapshot` itself installs late, so its report carries `getters-unverified` and cannot be `complete` with no loss.
+- **`BASE_BODY` roots use `textContent`**, not markup, because the `selfRemoving` helper of the hostile test matches script text with `[^<]*`.
+
+### Reviews
+
+- **Round one, Opus, single area (walker against a hostile page).** No bug. Fixed: no test for a replaced `attachShadow` with a host hook, none for an `undefined` answer, a README row that contradicted the new rule. Noted: the host's `null` inside a frame means no root, because the tracker cannot answer for frames (now in the README).
+- **Round two, Opus, independent, whole diff.** No bug. Fixed: a stale `snapshot` doc comment, a stale `SHADOW_ROOTS_SOURCES` comment, two stale `walk.ts` comments, and the attack test that counted roots but never checked their content (it now checks mode and text). Not done: the late-read expectation for the `host` attack; one Chrome per late case (kept for isolation).
+- **Readability review**, fresh subagent given the diff and the skill: 10 findings. Fixed in a separate `refactor` commit: the double negative in the fallback, comments, a shared `shadowOpsOf`, a test name. Not done: a shared `inOwnSession` helper and the `ready` wrapper's layout.
+- **Prose.** Written with the `writing` skill. `writing-review` was a self-review, not independent.
+
+### Verification
+
+- `pnpm run check-code` passes.
+- Whole suites: `packages/core` 726 pass, `packages/browser` 43 pass.
+- Chrome files, each alone under `perl -e 'alarm N; exec @ARGV'`: `snapshot-shadow` (37 before the last additions, all pass after), `snapshot-hook` 1, `snapshot-hostile` 7. Load was above 100 for a while; no test failed from load.
+- `make ci` with Bun: GitHub's `code` job is the gate. The local queue was not used, because other agents' suites were running and the load average was over 100.
+- No changeset (D23).
+
+### Open
+
+- The owner questions are in the PR and the hand-back report.

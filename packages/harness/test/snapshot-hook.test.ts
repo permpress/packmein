@@ -1,5 +1,7 @@
-// `snapshot(document, options, hooks)` end to end in Chrome, with the host's `closedShadowRoot` hook
-// as the only way to a closed shadow root: the run is an isolated world, which has no tracker.
+// The capture that `snapshot(document, options, hooks)` makes (`snapshotWith`, through INJECTED_SCRIPT's
+// `run`) end to end in Chrome, with the host's `closedShadowRoot` hook as the only way to a closed
+// shadow root: the install is an isolated world's, which has no tracker. `snapshot` itself installs
+// late, whose report always carries `getters-unverified`.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { BROWSER_TEST } from './offline-helpers.ts'

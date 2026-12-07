@@ -15,6 +15,7 @@ import {
   runExpression,
   type ServedPages,
   servePages,
+  shadowContentsOf,
   shadowOpsOf,
   treeOfRecords,
   walkExpression,
@@ -22,6 +23,7 @@ import {
 import {
   ATTACKS,
   pageHtml,
+  SHADOW_CONTENTS_OF_BASE_BODY,
   SHADOW_OPS_OF_BASE_BODY,
   SHADOW_OPS_READ_LATE,
 } from './snapshot-pages.ts'
@@ -102,6 +104,11 @@ for (const via of ['hook', 'injected'] as const) {
           if (walked.flags.length > 0) problems.push('flags is not empty')
           const roots = shadowOpsOf(walked)
           if (roots !== SHADOW_OPS_OF_BASE_BODY) problems.push(`${roots} shadow roots were read`)
+          if (
+            JSON.stringify(shadowContentsOf(walked)) !==
+            JSON.stringify(SHADOW_CONTENTS_OF_BASE_BODY)
+          )
+            problems.push(`the roots hold ${JSON.stringify(shadowContentsOf(walked))}`)
           const expectedRoots = ATTACKS[index]?.shadowRoots ?? 'tracked'
           if (walked.shadowRoots !== expectedRoots)
             problems.push(`shadowRoots is ${walked.shadowRoots}`)

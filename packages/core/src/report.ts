@@ -26,8 +26,10 @@ export type GettersSource = (typeof GETTERS_SOURCES)[number]
  * own world (or a host's `closedShadowRoot` hook) was there, `open-only` when only open roots
  * could be read (an isolated world, a late install, or a page that replaced `attachShadow`).
  * `tracked` is no proof that every closed root was found: the early hook sees only roots made by
- * the page's own `attachShadow` after document start, not parser-made declarative roots, clones
- * or roots made through another realm.
+ * the page's own `attachShadow` after document start. It misses roots that the HTML parser makes
+ * from `<template shadowrootmode="closed">`, roots made by `setHTMLUnsafe`, roots made by cloning
+ * a host with a clonable root, roots made through an `iframe`'s realm, and roots made before a late
+ * injection. Suspect getters make it `open-only`, even with a host's hook.
  */
 export const SHADOW_ROOTS_SOURCES = ['tracked', 'open-only'] as const
 export type ShadowRootsSource = (typeof SHADOW_ROOTS_SOURCES)[number]
