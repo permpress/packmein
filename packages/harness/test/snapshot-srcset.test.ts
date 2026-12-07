@@ -11,7 +11,7 @@ import { type Attribute, type ElementOp, RECORD_LIMITS } from '@packmein/core'
 import { readLiveBoxes, readSavedBoxes } from '../src/boxes.ts'
 import { compare, compareBoxes, comparePixels, compareResources } from '../src/compare.ts'
 import { evaluateInChrome } from '../src/in-chrome.ts'
-import { FIXTURES_ROOT, loadManifest } from '../src/manifest.ts'
+import { FIXTURES_ROOT, loadManifest, type Origins } from '../src/manifest.ts'
 import { checkOffline } from '../src/open-offline.ts'
 import { readLivePixels, readSavedPixels } from '../src/pixels.ts'
 import { readSavedText } from '../src/reference.ts'
@@ -311,6 +311,22 @@ async function saveFixture(hooks?: string) {
   }
 }
 
+/** The saved file's boxes and pixels match the live page's, as a fixture's thresholds ask. */
+async function assertSameLayout(url: string, origins: Origins, path: string) {
+  const boxScores = compareBoxes(
+    await readLiveBoxes(url, origins),
+    await readSavedBoxes(path),
+    FIXTURE_BOX_LIMIT_PX,
+  )
+  const pixelScores = comparePixels(
+    await readLivePixels(url, origins),
+    await readSavedPixels(path),
+    FIXTURE_PIXEL_TOLERANCE,
+  )
+  assert.deepEqual(failedScores(boxScores, FIXTURE_BOX_THRESHOLDS), [])
+  assert.deepEqual(failedScores(pixelScores, fixturePixelThresholds(FIXTURE)), [])
+}
+
 test(
   'the srcset fixture, saved through the bundle, keeps the chosen images and no candidate list',
   SLOW_BROWSER_TEST,
@@ -345,18 +361,7 @@ test(
         ),
         [],
       )
-      const boxes = compareBoxes(
-        await readLiveBoxes(url, server.origins),
-        await readSavedBoxes(path),
-        FIXTURE_BOX_LIMIT_PX,
-      )
-      assert.deepEqual(failedScores(boxes, FIXTURE_BOX_THRESHOLDS), [])
-      const pixels = comparePixels(
-        await readLivePixels(url, server.origins),
-        await readSavedPixels(path),
-        FIXTURE_PIXEL_TOLERANCE,
-      )
-      assert.deepEqual(failedScores(pixels, fixturePixelThresholds(FIXTURE)), [])
+      await assertSameLayout(url, server.origins, path)
     } finally {
       await server.close()
     }
