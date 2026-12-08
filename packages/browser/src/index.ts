@@ -4,6 +4,11 @@ export type { ClosedShadowRootOf, ElementToImage, SnapshotHooks } from './hooks.
 export { type Installed, type InstallMode, install } from './install.ts'
 export { parseTree } from './parse-tree.ts'
 export { type SnapshotResult, snapshot, unsupportedInPage } from './snapshot.ts'
-export { type ListTools, type ResolvedStylesheets, resolveStylesheets } from './stylesheet-items.ts'
+export {
+  type ListTools,
+  type ResolvedStylesheets,
+  resolveStylesheets,
+  type StylesheetOptions,
+} from './stylesheet-items.ts'
 export { decodeUtf8Strict, verifyBytes, verifyWith } from './verify.ts'
 export { type WalkOptions, type WalkResult, walk } from './walk.ts'

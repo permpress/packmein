@@ -10,7 +10,7 @@ export class CssTooLongError extends PackmeinError {
 }
 
 export interface NeutralizedPart {
-  what: 'reference' | 'import' | 'removed' | 'misplaced'
+  what: 'reference' | 'import' | 'removed' | 'misplaced' | 'font-source'
   name: string
 }
 

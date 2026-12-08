@@ -3,7 +3,7 @@ import { cleanAddress, cleanReference, type TokenNames, tokenNames } from './add
 import { PackmeinError } from './errors.ts'
 import { DEFAULT_FRAME_DEPTH } from './limits.ts'
 import { createLossLog, dropsContent, type LossLog } from './losses.ts'
-import type { AbortSignalLike, CaptureOptions } from './options.ts'
+import type { AbortSignalLike, CaptureOptions, FontsOption } from './options.ts'
 import type {
   CaptureItem,
   CssSegment,
@@ -29,7 +29,7 @@ import {
 } from './serialize.ts'
 import { checkTokens, writeSkeleton } from './skeleton.ts'
 import { memorySpool, type Sink, type Spool } from './spool.ts'
-import { type Capture, type PackLimits, readCapture, readLimits } from './stream.ts'
+import { type Capture, type PackLimits, readCapture, readFonts, readLimits } from './stream.ts'
 import { shown } from './text.ts'
 import type { Verifier, VerifyResult } from './tree.ts'
 
@@ -61,7 +61,7 @@ export interface PackOptions {
    * after percent-decoding.
    */
   tokenParameters?: readonly string[]
-  /** Only `limits` and `signal` are read. */
+  /** Only `limits`, `signal` and `fonts` are read. */
   options?: CaptureOptions
   /** For tests. */
   now?: () => Date
@@ -142,6 +142,7 @@ interface Skeleton {
 function serializeTop(
   capture: Capture,
   limits: PackLimits,
+  fonts: FontsOption,
   cleaning: AddressCleaning,
   randomHex?: PackOptions['randomHex'],
 ): Skeleton {
@@ -159,6 +160,7 @@ function serializeTop(
       nextToken: createTokenCounter(),
       frames: capture.frames,
       frameDepth: limits.frameDepth ?? DEFAULT_FRAME_DEPTH,
+      fonts,
       tokenNames: cleaning.names,
       log: cleaning.log,
     },
@@ -322,6 +324,7 @@ async function packThroughSpool(
   abort: AbortGuard,
 ): Promise<Report> {
   const limits = readLimits(setup.options)
+  const fonts = readFonts(setup.options)
   const cleaning: AddressCleaning = {
     names: tokenNames(setup.tokenParameters),
     log: createLossLog(),
@@ -329,7 +332,7 @@ async function packThroughSpool(
   const addresses = reportAddresses(setup, cleaning)
   abort.check()
   const capture = await readCapture(items, { spool, limits, abort })
-  const skeleton = serializeTop(capture, limits, cleaning, setup.randomHex)
+  const skeleton = serializeTop(capture, limits, fonts, cleaning, setup.randomHex)
   checkEmbeddedBytes(capture, skeleton, limits)
   const { uses } = skeleton.serialized
   const tokenPrefix = skeleton.tokenPrefix

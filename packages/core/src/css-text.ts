@@ -1,6 +1,7 @@
 import { rewriteSegments } from './css.ts'
 import { cssViolation } from './css-check.ts'
 import { CssTooLongError } from './css-output.ts'
+import { PackmeinError } from './errors.ts'
 import { RECORD_LIMITS } from './limits.ts'
 import type { LossLog } from './losses.ts'
 import type { AttributeValue, CssResourceSegment, CssSegment } from './records.ts'
@@ -45,17 +46,18 @@ function isTooLongOnceWritten(segments: readonly CssSegment[]): boolean {
 }
 
 /**
- * The text of a sheet or a `style` attribute after the rewriter has neutralized what the file may
- * not load, noting each loss, or `''` when it is too long once written. Text is cleaned before it
- * is read, so that the rewriter reads exactly what is written: a control character is a delimiter
- * in CSS, and the replacement that follows it is part of a name.
+ * The segments of a sheet or a `style` attribute after the rewriter has neutralized what the file
+ * may not load, noting each loss, or `undefined` when it is too long once written. Text is cleaned
+ * before it is read, so that the rewriter reads exactly what is written: a control character is a
+ * delimiter in CSS, and the replacement that follows it is part of a name. `omitFontSources`
+ * removes the font handles, each noted as `font-omitted`.
  */
-export function rewrittenCss(
+export function rewrittenSegments(
   log: LossLog,
   segments: readonly CssSegment[],
   site: RewriteSite,
-  urlFor: UrlFor,
-): string {
+  omitFontSources = false,
+): CssSegment[] | undefined {
   let hadControlCharacter = false
   const cleaned = segments.map((segment) => {
     if (typeof segment !== 'string') return segment
@@ -64,19 +66,47 @@ export function rewrittenCss(
     return clean.text
   })
   if (hadControlCharacter) log.note('control-character-replaced', site.place)
-  const rewritten = rewriteSegments(cleaned, { isDeclarationList: site.isDeclarationList })
+  const rewritten = rewriteSegments(cleaned, {
+    isDeclarationList: site.isDeclarationList,
+    omitFontSources,
+  })
   for (const part of rewritten.neutralized) {
     if (part.what === 'reference') log.note('reference-dropped', site.reference)
+    else if (part.what === 'font-source') log.note('font-omitted', 'local')
     else log.note('style-dropped', part.name)
   }
   if (isTooLongOnceWritten(rewritten.segments)) {
     // Escapes and neutral values make text longer, so a value within the limit can pass it here.
     log.note('style-dropped', site.tooLong)
-    return ''
+    return undefined
   }
   return rewritten.segments
+}
+
+/** Written text holds no `<`: the rewriter writes every one as an escape and a data address holds none. Raw text ends at `</style`. */
+export function checkedSheetText(text: string): string {
+  if (text.includes('<')) {
+    throw new PackmeinError('UNSAFE_OUTPUT', 'the rewritten stylesheet holds a "<"')
+  }
+  return text
+}
+
+/** The segments as text, each handle written as `urlFor` says. */
+export function cssText(segments: readonly CssSegment[], urlFor: UrlFor): string {
+  return segments
     .map((segment) => (typeof segment === 'string' ? segment : urlFor(segment)))
     .join('')
+}
+
+/** `rewrittenSegments` as text, or `''` when the value is too long once written. */
+export function rewrittenCss(
+  log: LossLog,
+  segments: readonly CssSegment[],
+  site: RewriteSite,
+  urlFor: UrlFor,
+): string {
+  const rewritten = rewrittenSegments(log, segments, site)
+  return rewritten === undefined ? '' : cssText(rewritten, urlFor)
 }
 
 /**

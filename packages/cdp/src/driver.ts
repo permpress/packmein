@@ -59,6 +59,8 @@ export interface TopFrameOptions {
   frameReadMs?: number | undefined
   /** Where the bytes that Chrome gave wait until the packer takes them. In memory if left out; a spool passed in is the caller's. */
   spool?: Spool | undefined
+  /** `embed` (the default) fetches the fonts that the page loaded; `local` and `omit` fetch none. */
+  fonts?: CaptureOptions['fonts'] | undefined
   signal?: AbortSignal | undefined
 }
 
@@ -444,6 +446,7 @@ export async function captureTopFrame(
       [...walk.resourceRequests, ...children.resourceRequests],
       // An address the page never asked for (a hover sprite, an unused font format) has no bytes.
       (address) => fetcher?.wasRequested(address) === true,
+      { fonts: options.fonts },
     )
     return {
       items: itemsOf(sheets.records, sheets.resourceRequests, fetcher.fetchResource, signal),
@@ -541,6 +544,7 @@ export async function packTopFrame(
       options: {
         ...(limits === undefined ? {} : { limits }),
         ...(signal === undefined ? {} : { signal }),
+        ...(options.fonts === undefined ? {} : { fonts: options.fonts }),
       },
     })
   } catch (error) {

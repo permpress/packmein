@@ -1,0 +1,214 @@
+import { tokenTypes as T } from 'css-tree/tokenizer'
+import { decodeEscapes, HANDLE_MARK, Tokens } from './css-tokens.ts'
+import { PackmeinError } from './errors.ts'
+import type { CssResourceSegment, CssSegment } from './records.ts'
+import type { TreeElement } from './tree.ts'
+
+/** At-rules whose block may hold an `@font-face` rule, and which then travel with it. */
+const WRAPPING_RULES: ReadonlySet<string> = new Set(['media', 'supports', 'layer', 'container'])
+
+/** A piece of the sheet text: from `start` up to but not including `end`. */
+type Range = readonly [start: number, end: number]
+
+/** The at-rule that is open between its keyword and its `{`, and the rules that wrap it. */
+interface Level {
+  /** Where the wrapping at-rule starts and where its `{` ends; unused at the top. */
+  header: Range
+  /** The parts of this level's text that stay, and the parts that leave with the font rules. */
+  kept: Range[]
+  taken: Range[]
+  /** Where the text that has not been put in `kept` or `taken` begins. */
+  from: number
+}
+
+export interface FontFaceSplit {
+  /** The sheet without its `@font-face` rules. */
+  rest: CssSegment[]
+  /** The `@font-face` rules, each with the at-rules that wrapped it. */
+  fontFaces: CssSegment[]
+  /** How many `@font-face` rules were taken. */
+  count: number
+  /**
+   * What the sheet needs after its last token before more rules can follow. `{}` after a rule
+   * prelude that never got its block, `;` after an `@layer` statement that was not ended, and
+   * nothing otherwise.
+   */
+  closing: '' | '{}' | ';'
+}
+
+/** The text of `segments`, with `HANDLE_MARK` in place of each resource, and where each stands. */
+function joined(segments: readonly CssSegment[]): {
+  text: string
+  handles: Map<number, CssResourceSegment>
+} {
+  const handles = new Map<number, CssResourceSegment>()
+  let text = ''
+  for (const segment of segments) {
+    if (typeof segment === 'string') {
+      text += segment
+    } else {
+      handles.set(text.length, segment)
+      text += HANDLE_MARK
+    }
+  }
+  return { text, handles }
+}
+
+/** The segments for `ranges` of `text`, each mark turned back into its handle and each run of text joined. */
+function segmentsOf(
+  text: string,
+  handles: ReadonlyMap<number, CssResourceSegment>,
+  ranges: readonly Range[],
+): CssSegment[] {
+  const segments: CssSegment[] = []
+  let run = ''
+  for (const [start, end] of ranges) {
+    for (let at = start; at < end; at += 1) {
+      const handle = text[at] === HANDLE_MARK ? handles.get(at) : undefined
+      if (handle === undefined) {
+        run += text[at]
+        continue
+      }
+      if (run !== '') segments.push(run)
+      run = ''
+      segments.push({ resource: handle.resource, context: handle.context })
+    }
+  }
+  if (run !== '') segments.push(run)
+  return segments
+}
+
+/** What the statement being read at one level is, from its first significant token. */
+interface Statement {
+  /** The index of its first token; undefined between statements. */
+  first: number | undefined
+  /** Its at-keyword in lower case, when it starts with one. */
+  name: string | undefined
+}
+
+const NO_STATEMENT: Statement = { first: undefined, name: undefined }
+
+function atKeywordName(tokens: Tokens, index: number): string | undefined {
+  if (tokens.type(index) !== T.AtKeyword) return undefined
+  return decodeEscapes(tokens.raw(index).slice(1)).toLowerCase()
+}
+
+/** Folds a closed wrapping rule into the level around it. */
+function closeLevel(level: Level, parent: Level, close: Range): void {
+  const [headerStart] = level.header
+  level.kept.push([level.from, close[0]])
+  parent.kept.push([parent.from, headerStart], level.header, ...level.kept, close)
+  if (level.taken.length > 0) parent.taken.push(level.header, ...level.taken, close)
+  parent.from = close[1]
+}
+
+/**
+ * Takes every top-level `@font-face` rule out of a sheet, keeping the order of the rest, and with
+ * it the `@media`, `@supports`, `@layer` and `@container` rules around it (whose other rules
+ * stay). Text that the rewriter has written is closed, so every block ends; a sheet that does not
+ * balance is left whole, with no rule taken. A handle is one opaque token, as in the rewriter.
+ */
+export function splitFontFaces(segments: readonly CssSegment[]): FontFaceSplit {
+  const { text, handles } = joined(segments)
+  const whole: FontFaceSplit = {
+    rest: segmentsOf(text, handles, [[0, text.length]]),
+    fontFaces: [],
+    count: 0,
+    closing: '',
+  }
+  let tokens: Tokens
+  try {
+    tokens = new Tokens(text, [...handles.keys()])
+  } catch (error) {
+    if (error instanceof PackmeinError) return whole
+    throw error
+  }
+  const top: Level = { header: [0, 0], kept: [], taken: [], from: 0 }
+  const levels: Level[] = [top]
+  let statement = NO_STATEMENT
+  let count = 0
+  let index = 0
+  while (index < tokens.count) {
+    if (!tokens.isSignificant(index)) {
+      index += 1
+      continue
+    }
+    if (statement.first === undefined)
+      statement = { first: index, name: atKeywordName(tokens, index) }
+    const level = levels.at(-1) as Level
+    switch (tokens.type(index)) {
+      case T.Function:
+      case T.LeftParenthesis:
+      case T.LeftSquareBracket:
+        index = tokens.afterGroup(index)
+        break
+      case T.Semicolon:
+        statement = NO_STATEMENT
+        index += 1
+        break
+      case T.LeftCurlyBracket: {
+        const end = tokens.groupEnd(index)
+        if (end >= tokens.count) return whole
+        const start = tokens.starts[statement.first ?? index] as number
+        const stop = tokens.ends[end] as number
+        if (statement.name === 'font-face') {
+          level.kept.push([level.from, start])
+          level.taken.push([start, stop])
+          level.from = stop
+          count += 1
+          index = end + 1
+        } else if (statement.name !== undefined && WRAPPING_RULES.has(statement.name)) {
+          const open = tokens.ends[index] as number
+          levels.push({ header: [start, open], kept: [], taken: [], from: open })
+          index += 1
+        } else {
+          index = end + 1
+        }
+        statement = NO_STATEMENT
+        break
+      }
+      case T.RightCurlyBracket:
+        if (levels.length > 1) {
+          levels.pop()
+          closeLevel(level, levels.at(-1) as Level, [
+            tokens.starts[index] as number,
+            tokens.ends[index] as number,
+          ])
+        }
+        statement = NO_STATEMENT
+        index += 1
+        break
+      default:
+        index += 1
+    }
+  }
+  if (levels.length > 1) return whole
+  top.kept.push([top.from, text.length])
+  const isLayerStatement = statement.name === 'layer'
+  return {
+    rest: segmentsOf(text, handles, top.kept),
+    fontFaces: segmentsOf(text, handles, top.taken),
+    count,
+    closing: statement.first === undefined ? '' : isLayerStatement ? ';' : '{}',
+  }
+}
+
+/**
+ * The `@font-face` rules that left shadow roots, which no engine uses from there (E1). They are
+ * written once the document is, at the end of the first of its sheets that holds no condition.
+ */
+export interface FontHoist {
+  /** The rules taken out of shadow-root sheets, in the order their sheets were written. */
+  pending: CssSegment[]
+  /** The first document-scope sheet written with no `media`, which can carry the rules. */
+  carrier: { style: TreeElement; segments: CssSegment[] } | undefined
+  /** The `head`, and where its own scaffold ends, for a `style` that holds the rules when no sheet can. */
+  head: { element: TreeElement; scaffoldLength: number } | undefined
+}
+
+export const newFontHoist = (): FontHoist => ({ pending: [], carrier: undefined, head: undefined })
+
+/** `rules` as they apply under the sheet's own `media`, which a hoisted rule would otherwise lose. */
+export function rulesUnderMedia(rules: CssSegment[], media: string | undefined): CssSegment[] {
+  return media === undefined ? rules : [`@media ${media}{`, ...rules, '}']
+}

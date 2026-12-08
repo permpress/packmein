@@ -1,13 +1,22 @@
 import { cleanReference, type TokenNames } from './address.ts'
 import { NEUTRAL_URL } from './css.ts'
-import { rewrittenCss, SHEET_SITE, styleAttributeText } from './css-text.ts'
+import {
+  checkedSheetText,
+  cssText,
+  rewrittenSegments,
+  SHEET_SITE,
+  styleAttributeText,
+} from './css-text.ts'
 import { PackmeinError } from './errors.ts'
+import { type FontHoist, newFontHoist, rulesUnderMedia, splitFontFaces } from './font-faces.ts'
 import { copyItem } from './items.ts'
 import { MAX_FRAME_DEPTH, MAX_SKELETON_LENGTH, RECORD_LIMITS } from './limits.ts'
 import { createLossLog, type LossCode, type LossLog } from './losses.ts'
+import type { FontsOption } from './options.ts'
 import type {
   Attribute,
   CssResourceSegment,
+  CssSegment,
   ElementOp,
   FrameId,
   FrameRecord,
@@ -42,7 +51,7 @@ import {
   SCRIPTING_ELEMENTS,
   TEXT_ONLY_ELEMENTS,
 } from './rules.ts'
-import { DOCUMENT_SCOPE, FrameSheets, isKeptMedia } from './sheets.ts'
+import { copiedSheets, DOCUMENT_SCOPE, FrameSheets, isKeptMedia } from './sheets.ts'
 import {
   buildSource,
   invalidInput,
@@ -96,6 +105,8 @@ export interface SerializeContext {
   frameDepth: number
   /** The most UTF-16 code units all frames of one call may write, nested copies included; `DEFAULT_SKELETON_LENGTH` if absent. */
   maxSkeletonLength?: number
+  /** What to do with the font files and `@font-face` rules; `'embed'` if absent. */
+  fonts?: FontsOption
   /** The names of parameters to remove from kept links; `BUILT_IN_TOKEN_NAMES` if absent. */
   tokenNames?: TokenNames
   /**
@@ -202,6 +213,7 @@ interface Writer extends Shared {
   depth: number
   /** The stylesheet records of this document, which no other document writes. */
   sheets: FrameSheets
+  hoist: FontHoist
 }
 
 function tooLong(writer: Writer): PackmeinError {
@@ -501,16 +513,28 @@ function sheetUrl(writer: Writer, { resource, context }: CssResourceSegment): st
   return address === undefined ? NEUTRAL_URL : `url("${address}")`
 }
 
-function sheetText(writer: Writer, sheet: StylesheetRecord): string {
-  const text = rewrittenCss(writer.log, sheet.segments, SHEET_SITE, (segment) =>
-    sheetUrl(writer, segment),
-  )
-  // An invariant, not a loss: the rewriter writes every `<` as an escape and a data address holds
-  // none. Raw text ends at `</style`, so one that got here would end the sheet early.
-  if (text.includes('<')) {
-    throw new PackmeinError('UNSAFE_OUTPUT', 'the rewritten stylesheet holds a "<"')
+/** The text of rewritten segments, each handle claiming its token. */
+function writtenSheetText(writer: Writer, segments: readonly CssSegment[]): string {
+  return checkedSheetText(cssText(segments, (segment) => sheetUrl(writer, segment)))
+}
+
+/**
+ * The segments of a sheet as the file keeps them, after the `fonts` option. `omit` removes every
+ * `@font-face` rule. A sheet of a shadow root hands its rules to `writer.hoist`, because a font
+ * declared only in a shadow root fails in every engine.
+ */
+function sheetSegments(writer: Writer, sheet: StylesheetRecord): CssSegment[] | undefined {
+  const fonts = writer.context.fonts ?? 'embed'
+  const segments = rewrittenSegments(writer.log, sheet.segments, SHEET_SITE, fonts === 'local')
+  const isInShadowRoot = sheet.scope !== DOCUMENT_SCOPE
+  if (segments === undefined || (fonts !== 'omit' && !isInShadowRoot)) return segments
+  const split = splitFontFaces(segments)
+  if (fonts === 'omit') {
+    for (let rule = 0; rule < split.count; rule += 1) writer.log.note('font-omitted', 'omit')
+  } else {
+    writer.hoist.pending.push(...rulesUnderMedia(split.fontFaces, sheet.media))
   }
-  return text
+  return split.rest
 }
 
 /** Writes one stylesheet record as a `style` element, or nothing when its text is empty or its `media` cannot be kept. */
@@ -520,7 +544,9 @@ function writeSheet(writer: Writer, parent: TreeElement, sheet: StylesheetRecord
     writer.log.note('style-dropped', 'media')
     return
   }
-  const text = sheetText(writer, sheet)
+  const segments = sheetSegments(writer, sheet)
+  if (segments === undefined) return
+  const text = writtenSheetText(writer, segments)
   if (text === '') return
   const style = appendElement(
     writer,
@@ -530,6 +556,31 @@ function writeSheet(writer: Writer, parent: TreeElement, sheet: StylesheetRecord
   )
   appendText(writer, style, text)
   closeElement(writer, style)
+  if (sheet.scope === DOCUMENT_SCOPE && media === undefined) {
+    writer.hoist.carrier ??= { style, segments }
+  }
+}
+
+/**
+ * Appends the rules that left shadow roots to the first document sheet with no condition, after
+ * whatever the sheet left open (a rule prelude that never got its block would take the first
+ * rule as its block). With no such sheet they get a `style` of their own after the head scaffold.
+ */
+function writeHoistedFonts(writer: Writer): void {
+  const { pending, carrier, head } = writer.hoist
+  if (pending.length === 0) return
+  if (carrier !== undefined) {
+    appendText(
+      writer,
+      carrier.style,
+      splitFontFaces(carrier.segments).closing + writtenSheetText(writer, pending),
+    )
+  } else if (head !== undefined) {
+    const style = openElement(writer, 'style', [])
+    nodesOf(head.element).splice(head.scaffoldLength, 0, style)
+    appendText(writer, style, writtenSheetText(writer, pending))
+    closeElement(writer, style)
+  }
 }
 
 function writeChild(writer: Writer, child: SourceChild, parent: TreeElement): void {
@@ -809,6 +860,7 @@ function writeHead(writer: Writer, html: TreeElement, source: SourceElement | un
   for (const attribute of source?.op.attributes ?? []) {
     writer.log.note('attribute-dropped-by-policy', attribute.name)
   }
+  writer.hoist.head = { element: head, scaffoldLength: nodesOf(head).length }
   if (source) writeContent(writer, source, head)
   closeElement(writer, head)
 }
@@ -857,30 +909,6 @@ function countIgnored(frame: FrameId, ignored: unknown): number {
   return ignored.length
 }
 
-/**
- * Plain copies of a frame's stylesheet records, in their order. A caller outside the packer may
- * hand over getters that throw, or a segment of the wrong shape, so each record is copied and judged again.
- */
-function copiedSheets(frame: FrameId, stylesheets: unknown): FrameSheets {
-  if (stylesheets === undefined) return new FrameSheets([])
-  if (!Array.isArray(stylesheets)) {
-    throw invalidInput(frame, 'the stylesheet records are not a list')
-  }
-  const count = stylesheets.length
-  if (count > RECORD_LIMITS.nodes) {
-    throw invalidInput(frame, `${count} stylesheet records, over ${RECORD_LIMITS.nodes}`)
-  }
-  const copies: StylesheetRecord[] = []
-  for (let index = 0; index < count; index += 1) {
-    const copy = copyItem(stylesheets[index])
-    if (copy.kind !== 'stylesheet') throw invalidInput(frame, `record ${index} is not a stylesheet`)
-    if (copy.frame !== frame)
-      throw invalidInput(frame, `record ${index} belongs to frame ${copy.frame}`)
-    copies.push(copy)
-  }
-  return new FrameSheets(copies)
-}
-
 /** What one document is written from; no `source` writes the empty scaffold. */
 interface DocumentSource {
   compatMode: 'standards' | 'quirks'
@@ -892,7 +920,7 @@ interface DocumentSource {
 
 /** Writes one document: the scaffold, then what the page held. Nested frames are written inside it. */
 function writeDocument(shared: Shared, document: DocumentSource, depth: number): ChildDocument {
-  const writer: Writer = { ...shared, depth, sheets: document.sheets }
+  const writer: Writer = { ...shared, depth, sheets: document.sheets, hoist: newFontHoist() }
   const { source } = document
   charge(writer, doctypeTag('html'))
   if (document.compatMode === 'quirks') writer.log.note('quirks-mode-changed', 'quirks')
@@ -908,6 +936,7 @@ function writeDocument(shared: Shared, document: DocumentSource, depth: number):
   writeHead(writer, html, head)
   writeBody(writer, html, body)
   if (source) writeStrays(writer, html, source, head, body)
+  writeHoistedFonts(writer)
   closeElement(writer, html)
   // A sheet that no element or scope of the written tree took was not written.
   for (let count = 0; count < writer.sheets.unclaimed; count += 1) {

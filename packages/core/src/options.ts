@@ -6,6 +6,9 @@ export interface AbortSignalLike {
   removeEventListener(type: 'abort', listener: () => void): void
 }
 
+/** What to do with the font files of a page; see `CaptureOptions.fonts`. */
+export type FontsOption = 'embed' | 'local' | 'omit'
+
 /** A route raises `UNSUPPORTED_OPTION` rather than ignoring an option it cannot honour. */
 export interface CaptureOptions {
   /** true: run page scripts while capturing; saved files never contain scripts. */
@@ -21,7 +24,7 @@ export interface CaptureOptions {
   /** `poster` saves a media element's poster image; `embed` saves its media file. */
   media?: 'poster' | 'embed'
   /** `embed` saves font files; `local` relies on fonts installed on the reader's device; `omit` saves none. */
-  fonts?: 'embed' | 'local' | 'omit'
+  fonts?: FontsOption
   limits?: { resourceBytes?: number; totalBytes?: number; nodes?: number; frameDepth?: number }
   /** true: allow addresses on private networks. */
   allowPrivateNetwork?: boolean

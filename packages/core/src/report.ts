@@ -107,4 +107,5 @@ export const LOSS_CODES = [
   'address-cleaned',
   'storage-disabled',
   'private-network-allowed',
+  'font-omitted',
 ] as const

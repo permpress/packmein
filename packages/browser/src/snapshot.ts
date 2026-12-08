@@ -4,6 +4,7 @@ import {
   DEFAULT_RESOURCE_BYTES,
   DEFAULT_TOTAL_BYTES,
   type FetchResource,
+  type FontsOption,
   type Loss,
   PackmeinError,
   pack,
@@ -11,6 +12,7 @@ import {
   type Sink,
 } from '@packmein/core'
 import { createPageFetcher } from './fetch-in-page.ts'
+import { fontsLoadedBy } from './font-timing.ts'
 import { itemsWithHostFrames } from './frame-items.ts'
 import type { ClosedShadowRootOf, SnapshotHooks } from './hooks.ts'
 import { type Installed, install } from './install.ts'
@@ -34,6 +36,7 @@ interface PageOptions {
   timeouts?: unknown
   allowPrivateNetwork?: unknown
   formText?: unknown
+  fonts?: unknown
   signal?: CaptureOptions['signal']
   /** Unchecked: `walk` refuses a value that is not a count, and `pack` the other limits. */
   nodes?: unknown
@@ -43,14 +46,24 @@ interface PageOptions {
   totalBytes?: unknown
 }
 
+const FONTS_VALUES: readonly unknown[] = ['embed', 'local', 'omit']
+
 /** Reads each option once: a page or a JSON string hands them over, and a getter that throws is a refusal. */
 function readPageOptions(options: CaptureOptions): PageOptions {
   if (typeof options !== 'object' || options === null) {
     throw new PackmeinError('INVALID_INPUT', 'the options are not an object')
   }
   try {
-    const { javascript, cookies, scroll, viewport, timeouts, allowPrivateNetwork, formText } =
-      options
+    const {
+      javascript,
+      cookies,
+      scroll,
+      viewport,
+      timeouts,
+      allowPrivateNetwork,
+      formText,
+      fonts,
+    } = options
     const { signal, limits } = options
     const hasLimits = typeof limits === 'object' && limits !== null
     const nodes = hasLimits ? limits.nodes : undefined
@@ -65,6 +78,7 @@ function readPageOptions(options: CaptureOptions): PageOptions {
       timeouts,
       allowPrivateNetwork,
       formText,
+      fonts,
       signal,
       nodes,
       frameDepth,
@@ -154,6 +168,9 @@ export async function snapshotWith(
 ): Promise<SnapshotResult> {
   const read = readPageOptions(options)
   if (read.signal?.aborted === true) throw new PackmeinError('ABORTED', 'the capture was aborted')
+  if (read.fonts !== undefined && !FONTS_VALUES.includes(read.fonts)) {
+    throw new PackmeinError('INVALID_INPUT', "fonts is not 'embed', 'local' or 'omit'")
+  }
   const unsupported = unsupportedNames(read)
   if (unsupported.length > 0) {
     throw new PackmeinError(
@@ -185,7 +202,16 @@ export async function snapshotWith(
   const fetchResource = fetcherFor(installed, hooks, read.resourceBytes)
   const copied = walk(document, installed, { ...limitOptions, ...closedRootOption })
   // The copy is done. Each sheet's references become handles now, which is later than the copy so that no tokenizer runs inside it.
-  const sheets = resolveStylesheets(installed.saved, copied.records, copied.resourceRequests)
+  const sheets = resolveStylesheets(
+    installed.saved,
+    copied.records,
+    copied.resourceRequests,
+    undefined,
+    {
+      fonts: read.fonts as FontsOption | undefined,
+      wasFontLoaded: fontsLoadedBy(installed.saved, document),
+    },
+  )
   const losses: Loss[] = []
   for (let at = 0; at < copied.losses.length; at++) {
     installed.saved.append(losses, copied.losses[at])

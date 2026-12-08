@@ -1,4 +1,7 @@
-import type { NodeId, StylesheetRecord } from './records.ts'
+import { copyItem } from './items.ts'
+import { RECORD_LIMITS } from './limits.ts'
+import type { FrameId, NodeId, StylesheetRecord } from './records.ts'
+import { invalidInput } from './source.ts'
 
 /** The scope of a sheet that belongs to the document and not to a shadow root. */
 /**
@@ -86,4 +89,28 @@ export function cleanCss(css: string): CleanedCss {
   const withNewlines = css.toWellFormed().replace(/\r\n?|\f/g, '\n')
   const text = withNewlines.replace(CONTROL_CHARACTER, ' ')
   return { text, hadControlCharacter: text !== withNewlines }
+}
+
+/**
+ * Plain copies of a frame's stylesheet records, in their order. A caller outside the packer may
+ * hand over getters that throw, or a segment of the wrong shape, so each record is copied and judged again.
+ */
+export function copiedSheets(frame: FrameId, stylesheets: unknown): FrameSheets {
+  if (stylesheets === undefined) return new FrameSheets([])
+  if (!Array.isArray(stylesheets)) {
+    throw invalidInput(frame, 'the stylesheet records are not a list')
+  }
+  const count = stylesheets.length
+  if (count > RECORD_LIMITS.nodes) {
+    throw invalidInput(frame, `${count} stylesheet records, over ${RECORD_LIMITS.nodes}`)
+  }
+  const copies: StylesheetRecord[] = []
+  for (let index = 0; index < count; index += 1) {
+    const copy = copyItem(stylesheets[index])
+    if (copy.kind !== 'stylesheet') throw invalidInput(frame, `record ${index} is not a stylesheet`)
+    if (copy.frame !== frame)
+      throw invalidInput(frame, `record ${index} belongs to frame ${copy.frame}`)
+    copies.push(copy)
+  }
+  return new FrameSheets(copies)
 }

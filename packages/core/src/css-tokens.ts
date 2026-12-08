@@ -96,12 +96,12 @@ export class Tokens {
   }
 
   /**
-   * The token that closes the function token at `functionIndex`, or `count` when the text ends
-   * first. Each token is looked at once, so a caller that continues after the result keeps the
-   * whole pass linear.
+   * The token that closes the function, parenthesis, bracket or brace token at `functionIndex`, or
+   * `count` when the text ends first. Each token is looked at once, so a caller that continues
+   * after the result keeps the whole pass linear.
    */
   groupEnd(functionIndex: number): number {
-    const expected: number[] = [T.RightParenthesis]
+    const expected: number[] = [closerOf(this.type(functionIndex)) ?? T.RightParenthesis]
     for (let at = functionIndex + 1; at < this.count; at += 1) {
       const type = this.type(at)
       if (type === expected.at(-1)) {

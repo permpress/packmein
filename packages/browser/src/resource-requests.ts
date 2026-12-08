@@ -225,6 +225,14 @@ export function requestsFrom(
 }
 
 /**
+ * A handle for a font that the `fonts` option leaves out. No request is listed, so nothing is
+ * fetched; the packer removes the handle from the sheet and reports the font as omitted.
+ */
+export function claimOmittedFont(requests: ResourceRequests, address: string): ResourceHandle {
+  return uniqueHandle(requests, address)
+}
+
+/**
  * The handle for a `url()` of a stylesheet, listed once per address like an image. The page does
  * not say whether the address loaded, so it is asked for; a failure shows up as `resource-unreadable`.
  */

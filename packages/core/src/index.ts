@@ -30,6 +30,7 @@ export { matchTrees } from './match.ts'
 export {
   type AbortSignalLike,
   type CaptureOptions,
+  type FontsOption,
   OPTION_DEFAULTS,
 } from './options.ts'
 export { type PackOptions, pack } from './pack.ts'

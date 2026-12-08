@@ -8,7 +8,7 @@ import {
   MAX_FRAME_DEPTH,
   RECORD_LIMITS,
 } from './limits.ts'
-import type { CaptureOptions } from './options.ts'
+import { type CaptureOptions, type FontsOption, OPTION_DEFAULTS } from './options.ts'
 import type {
   Attribute,
   AttributeValue,
@@ -68,6 +68,20 @@ export function readLimits(options: CaptureOptions | undefined): PackLimits {
     if (cause instanceof PackmeinError) throw cause
     throw new PackmeinError('INVALID_INPUT', 'the options cannot be read', { cause })
   }
+}
+
+const FONTS_OPTIONS: readonly unknown[] = ['embed', 'local', 'omit']
+
+/** `options.fonts`, read once, or the default; any other value is refused. */
+export function readFonts(options: CaptureOptions | undefined): FontsOption {
+  try {
+    const fonts: unknown = options?.fonts
+    if (fonts === undefined) return OPTION_DEFAULTS.fonts as FontsOption
+    if (FONTS_OPTIONS.includes(fonts)) return fonts as FontsOption
+  } catch (cause) {
+    throw new PackmeinError('INVALID_INPUT', 'the options cannot be read', { cause })
+  }
+  return refuse("fonts is not 'embed', 'local' or 'omit'")
 }
 
 /** What a stream says about one frame; assignable to the serializer's `FrameInput`. */
