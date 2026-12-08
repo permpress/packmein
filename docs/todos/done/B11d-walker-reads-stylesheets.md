@@ -160,7 +160,7 @@ Two Opus rounds ran on the code of the first pull request. The first round found
 
 ### Open items
 
-- A `link` that failed to load in Chrome is reported `resource-unreadable`, though the todo said it must not be; the synchronous copy cannot tell the two apart.
+- A `link` that failed to load in Chrome is reported `resource-unreadable`, though the todo said it must not be; the synchronous copy cannot tell the two apart. **Answered 2026-12-08 (D179):** it gets its own informational loss; [B11j](../ready/B11j-stylesheet-follow-ups.md) builds it and also takes the items below, except the 1 MiB sheet (B11g) and the changeset.
 - A redirected sheet resolves its relative `url()` against the address first asked for, not the final one.
 - The handles of two Chrome frames are numbered separately, so two different `data:` addresses shown alike can get one handle.
 - `shownAddress` uses `indexOf` and `slice`, which a page can replace, on the image path and the CSS path.
