@@ -6,6 +6,8 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { type CaptureOptions, type CdpConnection, PackmeinError } from '@packmein/cdp'
 import { askForProduct } from './browser-version.ts'
 import { type CookiePolicy, cookiePolicy } from './cookies.ts'
+import type { AddressPolicy } from './egress/addresses.ts'
+import { type Refusal, startEgressProxy } from './egress/proxy.ts'
 import { findChrome } from './find.ts'
 import {
   MAX_MESSAGE_BYTES_LIMIT,
@@ -29,7 +31,7 @@ const KILL_RETRY_MS = 50
 
 // Without these, WebRTC sends UDP packets past any proxy, the browser's own safety check connects
 // to a Google server, and on Linux it fetches a spelling dictionary from one.
-const PREFERENCES = {
+export const PREFERENCES = {
   webrtc: { ip_handling_policy: 'disable_non_proxied_udp' },
   spellcheck: { dictionaries: [] },
   browser: { enable_spellchecking: false },
@@ -39,7 +41,7 @@ const PREFERENCES = {
 // Chrome connects to Google on its own, even on an empty page. These features and switches stop
 // that, so that every connection left is one the opened page caused. Each one, removed alone,
 // brought a connection back in Chrome 158.
-const OWN_TRAFFIC_FEATURES = [
+export const OWN_TRAFFIC_FEATURES = [
   'AimEnabled',
   'AutofillServerCommunication',
   'NetworkTimeServiceQuerying',
@@ -47,11 +49,18 @@ const OWN_TRAFFIC_FEATURES = [
   'PreconnectToSearch',
 ]
 
-function switches(profile: string, noSandbox: boolean): string[] {
+/**
+ * Every switch of a browser that packmein or its tests start, except the way it is driven. Chrome
+ * sends all traffic to the proxy at `proxyPort`, resolves no name itself and sends no UDP.
+ */
+export function chromeSwitches(
+  profile: string,
+  proxyPort: number,
+  extra: { noSandbox?: boolean; disabledFeatures?: readonly string[] } = {},
+): string[] {
   return [
-    '--headless=new',
-    '--remote-debugging-pipe',
     `--user-data-dir=${profile}`,
+    '--headless=new',
     '--no-first-run',
     '--no-default-browser-check',
     '--use-mock-keychain',
@@ -59,15 +68,21 @@ function switches(profile: string, noSandbox: boolean): string[] {
     '--disable-breakpad',
     '--disable-crash-reporter',
     '--disable-extensions',
+    // Every connection goes to the proxy, those to loopback addresses too, and the browser itself
+    // resolves no name: a name that would reach the browser's resolver maps to nothing.
+    `--proxy-server=socks5://127.0.0.1:${proxyPort}`,
+    '--proxy-bypass-list=<-loopback>',
+    '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
     // QUIC runs over UDP, which a proxy does not carry.
     '--disable-quic',
-    `--disable-features=${OWN_TRAFFIC_FEATURES.join(',')}`,
+    // The profile preference says the same; the switch holds even if the profile is changed.
+    '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
+    `--disable-features=${[...OWN_TRAFFIC_FEATURES, ...(extra.disabledFeatures ?? [])].join(',')}`,
     '--disable-background-networking',
     '--disable-component-update',
     // Chrome refuses to connect to port 9, so its account check goes nowhere.
     '--gaia-url=http://127.0.0.1:9',
-    ...(noSandbox ? ['--no-sandbox'] : []),
-    'about:blank',
+    ...(extra.noSandbox ? ['--no-sandbox'] : []),
   ]
 }
 
@@ -91,6 +106,14 @@ export interface LaunchChromeOptions {
    * `{ profile }` are `UNSUPPORTED_OPTION`; any other value is `INVALID_INPUT`. `cookiePolicy` tells the capture what to check and report.
    */
   cookies?: CaptureOptions['cookies'] | undefined
+  /**
+   * `false` (the default) refuses every request of the browser to a private, loopback or
+   * link-local address, and to a name that resolves to one. `true` allows those, and still
+   * refuses cloud metadata addresses. The proxy that enforces this listens on a random loopback
+   * port and has no credentials, so while the browser runs any local process can use it: with
+   * `true`, as a relay into the private network.
+   */
+  allowPrivateNetwork?: boolean | undefined
 }
 
 export interface LaunchedChrome {
@@ -98,8 +121,10 @@ export interface LaunchedChrome {
   version: ChromeVersion
   /** What the capture must check and report for the `cookies` option this browser was started for; use this, not a second `cookiePolicy` call. */
   cookies: CookiePolicy
+  /** The requests that the network policy refused so far, oldest first; see `blockedFrom`. */
+  refused(): Refusal[]
   /**
-   * Ends the browser with every helper process, then removes the profile. Safe to call again and
+   * Ends the browser with every helper process, removes the profile and stops the proxy. Safe to call again and
    * after a crash. Rejects once if the profile could not be removed.
    */
   close(): Promise<void>
@@ -122,7 +147,7 @@ function requireValidOptions(options: LaunchChromeOptions): void {
   if (typeof options !== 'object' || options === null) {
     throw new PackmeinError('INVALID_INPUT', 'the options must be an object')
   }
-  const { browser, launchMs, maxMessageBytes, noSandbox } = options
+  const { allowPrivateNetwork, browser, launchMs, maxMessageBytes, noSandbox } = options
   if (browser !== undefined && (typeof browser !== 'string' || browser === '')) {
     throw new PackmeinError('INVALID_INPUT', 'browser must be the path of an executable file')
   }
@@ -132,6 +157,9 @@ function requireValidOptions(options: LaunchChromeOptions): void {
   }
   if (noSandbox !== undefined && typeof noSandbox !== 'boolean') {
     throw new PackmeinError('INVALID_INPUT', 'noSandbox must be true or false')
+  }
+  if (allowPrivateNetwork !== undefined && typeof allowPrivateNetwork !== 'boolean') {
+    throw new PackmeinError('INVALID_INPUT', 'allowPrivateNetwork must be true or false')
   }
 }
 
@@ -201,8 +229,9 @@ async function removeProfile(profile: string): Promise<void> {
 async function startBrowser(
   path: string,
   profile: string,
-  noSandbox: boolean,
-  extraPreferences: CookiePolicy['preferences'],
+  proxyPort: number,
+  extra: { noSandbox: boolean; disabledFeatures: readonly string[] },
+  extraPreferences: Readonly<Record<string, unknown>>,
 ): Promise<ChildProcess> {
   await mkdir(join(profile, 'Default'))
   // Top-level keys of the extra preferences replace the launcher's own; they are not merged. Written before the spawn: a browser must never start without the preference that was promised.
@@ -210,18 +239,22 @@ async function startBrowser(
     join(profile, 'Default', 'Preferences'),
     JSON.stringify({ ...PREFERENCES, ...extraPreferences }),
   )
-  return spawn(path, switches(profile, noSandbox), {
-    // A process group of its own, so that all of it can be killed at once.
-    detached: true,
-    stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'],
-    // Nothing of the caller's environment but what Chrome needs: it may hold credentials.
-    env: {
-      PATH: process.env.PATH ?? '/usr/bin:/bin',
-      HOME: profile,
-      TMPDIR: profile,
-      LANG: 'en_US.UTF-8',
+  return spawn(
+    path,
+    ['--remote-debugging-pipe', ...chromeSwitches(profile, proxyPort, extra), 'about:blank'],
+    {
+      // A process group of its own, so that all of it can be killed at once.
+      detached: true,
+      stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'],
+      // Nothing of the caller's environment but what Chrome needs: it may hold credentials.
+      env: {
+        PATH: process.env.PATH ?? '/usr/bin:/bin',
+        HOME: profile,
+        TMPDIR: profile,
+        LANG: 'en_US.UTF-8',
+      },
     },
-  })
+  )
 }
 
 function noBrowserError(why: string, connection: PipeConnection): PackmeinError {
@@ -271,7 +304,12 @@ function untilClosed(connection: CdpConnection, waitMs: number): Promise<void> {
   })
 }
 
-function closeOnce(endGroup: () => Promise<void>, connection: PipeConnection, profile: string) {
+function closeOnce(
+  endGroup: () => Promise<void>,
+  connection: PipeConnection,
+  profile: string,
+  stopRoute: () => Promise<void>,
+) {
   let closing: Promise<void> | undefined
   const end = async () => {
     try {
@@ -281,9 +319,10 @@ function closeOnce(endGroup: () => Promise<void>, connection: PipeConnection, pr
       // The connection is already closed, for example after a crash.
     }
     connection.close()
-    // The profile is removed even when a process would not end.
+    // The profile is removed even when a process would not end, and the proxy stops even when the
+    // profile stays.
     // Helpers that outlive a failed kill may write into the profile, so it is removed last.
-    await runAll([endGroup, () => removeProfile(profile)])
+    await runAll([endGroup, stopRoute, () => removeProfile(profile)])
   }
   return (): Promise<void> => {
     if (closing) return closing.catch(() => {})
@@ -292,12 +331,38 @@ function closeOnce(endGroup: () => Promise<void>, connection: PipeConnection, pr
   }
 }
 
+/** Where the browser's traffic goes, and what to do about it when the browser ends. */
+export interface Route {
+  /** The loopback port of the SOCKS5 proxy that Chrome is pointed at. */
+  proxyPort: number
+  refused(): Refusal[]
+  /** Called once, when the browser is gone or never started. */
+  stop(): Promise<void>
+}
+
+/** What only a test may set: where the profile goes, more preferences, and features to switch off. */
+export interface TestSettings {
+  tempRoot?: string | undefined
+  preferences?: Readonly<Record<string, unknown>> | undefined
+  disabledFeatures?: readonly string[] | undefined
+}
+
+/** Starts the proxy that holds back private addresses, for a browser that has none of its own. */
+async function egressRoute(policy: AddressPolicy): Promise<Route> {
+  const proxy = await startEgressProxy({ policy })
+  return { proxyPort: proxy.port, refused: proxy.refused, stop: proxy.close }
+}
+
 /**
- * Starts an installed Chromium browser, headless, in a new temporary profile, and returns a
- * connection to it over its pipes. When the caller's process is killed, Chrome leaves because its
- * pipes close, but the profile is not removed then. Every failure to start is `NO_BROWSER`.
+ * Starts a browser whose traffic goes where `startRoute` says. It runs after the browser has been
+ * found and checked, and the route is stopped when the launch fails or the browser is closed.
+ * `launchChrome` is this with the egress proxy; the harness passes its own sinkhole.
  */
-export async function launchChrome(options: LaunchChromeOptions = {}): Promise<LaunchedChrome> {
+export async function launchChromeVia(
+  options: LaunchChromeOptions,
+  startRoute: () => Promise<Route>,
+  settings: TestSettings = {},
+): Promise<LaunchedChrome> {
   requireValidOptions(options)
   const { launchMs = DEFAULT_LAUNCH_MS, noSandbox = false, maxMessageBytes } = options
   const policy = cookiePolicy(options.cookies)
@@ -306,13 +371,26 @@ export async function launchChrome(options: LaunchChromeOptions = {}): Promise<L
   const version = await chromeVersion(path)
   requireSupportedVersion(path, version)
 
-  const profile = await mkdtemp(join(tmpdir(), 'packmein-chrome-')).catch((cause: unknown) => {
-    throw new PackmeinError('NO_BROWSER', `no folder for the Chrome profile: ${cause}`, { cause })
-  })
+  const profile = await mkdtemp(join(settings.tempRoot ?? tmpdir(), 'packmein-chrome-')).catch(
+    (cause: unknown) => {
+      throw new PackmeinError('NO_BROWSER', `no folder for the Chrome profile: ${cause}`, { cause })
+    },
+  )
   let endGroup = groupEnder(undefined)
   let connection: PipeConnection | undefined
+  let route: Route | undefined
+  const stopRoute = async () => {
+    await route?.stop()
+  }
   try {
-    const browser = await startBrowser(path, profile, noSandbox, policy.preferences)
+    route = await startRoute()
+    const browser = await startBrowser(
+      path,
+      profile,
+      route.proxyPort,
+      { noSandbox, disabledFeatures: settings.disabledFeatures ?? [] },
+      { ...policy.preferences, ...settings.preferences },
+    )
     endGroup = groupEnder(browser.pid)
     // A group is ended as soon as its leader is gone, before its id can be reused.
     browser.once('exit', () => void endGroup().catch(() => {}))
@@ -324,7 +402,7 @@ export async function launchChrome(options: LaunchChromeOptions = {}): Promise<L
   } catch (error) {
     connection?.close()
     try {
-      await runAll([endGroup, () => removeProfile(profile)])
+      await runAll([endGroup, stopRoute, () => removeProfile(profile)])
     } catch (cleanUpError) {
       throw failedCleanUp(error, cleanUpError)
     }
@@ -332,5 +410,23 @@ export async function launchChrome(options: LaunchChromeOptions = {}): Promise<L
       ? error
       : new PackmeinError('NO_BROWSER', `Chrome could not be started: ${error}`, { cause: error })
   }
-  return { connection, version, cookies: policy, close: closeOnce(endGroup, connection, profile) }
+  return {
+    connection,
+    version,
+    cookies: policy,
+    refused: () => route?.refused() ?? [],
+    close: closeOnce(endGroup, connection, profile, stopRoute),
+  }
+}
+
+/**
+ * Starts an installed Chromium browser, headless, in a new temporary profile, behind a proxy that
+ * refuses private addresses (see `allowPrivateNetwork`), and returns a connection to it over its
+ * pipes. When the caller's process is killed, Chrome leaves because its pipes close, but the
+ * profile is not removed then. Every failure to start is `NO_BROWSER`.
+ */
+export async function launchChrome(options: LaunchChromeOptions = {}): Promise<LaunchedChrome> {
+  requireValidOptions(options)
+  const policy = { allowPrivateNetwork: options.allowPrivateNetwork === true }
+  return launchChromeVia(options, () => egressRoute(policy))
 }

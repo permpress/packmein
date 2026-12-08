@@ -1,0 +1,416 @@
+import {
+  type AddressInfo,
+  createServer,
+  type Server,
+  type Socket,
+  connect as tcpConnect,
+} from 'node:net'
+import { pipeline } from 'node:stream'
+import {
+  type AddressClass,
+  type AddressPolicy,
+  classifyAddress,
+  policyAllows,
+} from './addresses.ts'
+import { type Lookup, type RefusalReason, resolveChecked, systemLookup } from './resolve.ts'
+import {
+  MAX_HANDSHAKE_BYTES,
+  METHOD_SELECTED,
+  REPLY,
+  readGreeting,
+  readRequest,
+  replyTo,
+} from './socks.ts'
+
+/** Why the proxy did not serve a request. The first four are the policy saying no. */
+export type ProxyRefusalReason =
+  | RefusalReason
+  | 'command'
+  | 'address-type'
+  | 'port-zero'
+  | 'unreadable'
+  | 'early-data'
+  | 'busy'
+  | 'timeout'
+  | 'connect-failed'
+
+/** One request that the proxy did not serve. */
+export interface Refusal {
+  /** The destination name as Chrome sent it, cut to a safe length and alphabet; empty when unread. */
+  name: string
+  port: number
+  reason: ProxyRefusalReason
+  /** Set when the policy refused an address or a name that stands for one. */
+  addressClass?: AddressClass | 'numeric'
+  /** Milliseconds since the epoch, from the proxy's clock. */
+  at: number
+}
+
+const POLICY_REASONS: ReadonlySet<ProxyRefusalReason> = new Set([
+  'blocked-address',
+  'localhost',
+  'numeric-name',
+])
+
+/** True when the policy, not a dead host or a bad client, refused the request. */
+export function isPolicyRefusal(refusal: Refusal): boolean {
+  return POLICY_REASONS.has(refusal.reason)
+}
+
+/** An open, connected stream to the destination. */
+export type Upstream = Socket
+
+/**
+ * Opens a connection to `address` and `port`, and rejects after `timeoutMs`. It is given an address
+ * the policy has checked, never a name.
+ */
+export type Connector = (address: string, port: number, timeoutMs: number) => Promise<Upstream>
+
+export interface ProxyLimits {
+  /** From the first byte to a complete request. */
+  handshakeMs: number
+  /** From a complete request to the end of its name lookup. Queue time counts. */
+  lookupMs: number
+  /** For one address. */
+  connectMs: number
+  /** Without a byte in either direction, once connected. */
+  idleMs: number
+  /** Clients at once; one more is closed without an answer. */
+  maxClients: number
+  /** Name lookups under way at once. Each holds a thread of the process's shared pool. */
+  maxLookups: number
+  /** Requests waiting for a lookup; one more is refused as `busy`. */
+  maxQueuedLookups: number
+  /** How many of a name's addresses are tried, in order. */
+  maxAddressesTried: number
+  /** The refusal log keeps this many of the latest. */
+  maxRefusalsKept: number
+}
+
+export const DEFAULT_PROXY_LIMITS: ProxyLimits = {
+  handshakeMs: 10_000,
+  lookupMs: 10_000,
+  connectMs: 10_000,
+  idleMs: 300_000,
+  maxClients: 1024,
+  // The pool has 4 threads and also serves the host's file reads. A hung resolver must not take it.
+  maxLookups: 3,
+  maxQueuedLookups: 256,
+  maxAddressesTried: 3,
+  maxRefusalsKept: 1000,
+}
+
+export interface EgressProxyOptions {
+  policy: AddressPolicy
+  /** The resolver. Tests pass their own; the default is the operating system's. */
+  lookup?: Lookup | undefined
+  /** Opens connections. The default connects over TCP to the address text and nothing else. */
+  connector?: Connector | undefined
+  limits?: Partial<ProxyLimits> | undefined
+  now?: (() => number) | undefined
+}
+
+export interface EgressProxy {
+  /** The loopback port Chrome is pointed at. */
+  port: number
+  /** The latest requests not served, oldest first. A copy. */
+  refused(): Refusal[]
+  /** Closes the listener and every connection through it. Safe to call again. */
+  close(): Promise<void>
+}
+
+const LOG_NAME_PATTERN = /[^A-Za-z0-9_.:-]/g
+const MAX_LOGGED_NAME = 253
+const LISTEN_BACKLOG = 1024
+const REFUSAL_LINGER_MS = 2000
+const REFUSED_CLASS_FOR_NAME: Partial<Record<ProxyRefusalReason, Refusal['addressClass']>> = {
+  localhost: 'local',
+  'numeric-name': 'numeric',
+}
+
+class PeerRefused extends Error {}
+
+/**
+ * Connects by address text. A `lookup` that always fails means no name can slip through to the
+ * system resolver, and the peer that answered is judged again, so the connection that was made is
+ * the connection that was checked.
+ */
+export function tcpConnector(policy: AddressPolicy): Connector {
+  return (address, port, timeoutMs) =>
+    new Promise((resolve, reject) => {
+      const socket = tcpConnect({
+        host: address,
+        port,
+        autoSelectFamily: false,
+        noDelay: true,
+        lookup: (_name, _options, callback) => callback(new Error('no lookup here'), '', 4),
+      })
+      const timer = setTimeout(() => socket.destroy(new Error('connect timed out')), timeoutMs)
+      socket.once('error', (error) => {
+        clearTimeout(timer)
+        reject(error)
+      })
+      socket.once('connect', () => {
+        clearTimeout(timer)
+        if (!policyAllows(policy, classifyAddress(socket.remoteAddress))) {
+          socket.destroy()
+          reject(new PeerRefused('the connected peer is not an allowed address'))
+          return
+        }
+        resolve(socket)
+      })
+    })
+}
+
+type Limited<T> = { ok: true; value: T } | { ok: false; reason: 'busy' | 'timeout' }
+
+/**
+ * Bounds name lookups. A lookup that outlives its caller's wait keeps its slot until it settles,
+ * because it still holds a thread.
+ */
+function lookupGate(limits: ProxyLimits) {
+  let running = 0
+  const waiting: Array<() => void> = []
+  const release = () => {
+    const next = waiting.shift()
+    if (next) next()
+    else running -= 1
+  }
+  const takeSlot = async (): Promise<boolean> => {
+    if (running < limits.maxLookups) {
+      running += 1
+      return true
+    }
+    if (waiting.length >= limits.maxQueuedLookups) return false
+    await new Promise<void>((resolve) => waiting.push(resolve))
+    return true
+  }
+  return async function run<T>(work: () => Promise<T>): Promise<Limited<T>> {
+    let timer: NodeJS.Timeout | undefined
+    const timeout = new Promise<'timeout'>((resolve) => {
+      timer = setTimeout(resolve, limits.lookupMs, 'timeout')
+    })
+    try {
+      const slot = takeSlot()
+      const got = await Promise.race([slot, timeout])
+      if (got === 'timeout') {
+        // The slot may still arrive, after the wait is over; whoever takes it must give it back.
+        void slot.then((late) => late && release())
+        return { ok: false, reason: 'timeout' }
+      }
+      if (!got) return { ok: false, reason: 'busy' }
+      const value = await Promise.race([work().finally(release), timeout])
+      return value === 'timeout' ? { ok: false, reason: 'timeout' } : { ok: true, value }
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+}
+
+/** The text of a destination name as the refusal log stores it. */
+export function loggedName(name: string): string {
+  return name.replace(LOG_NAME_PATTERN, '?').slice(0, MAX_LOGGED_NAME)
+}
+
+function replyFor(reason: ProxyRefusalReason) {
+  switch (reason) {
+    case 'command':
+      return REPLY.commandNotSupported
+    case 'address-type':
+      return REPLY.addressTypeNotSupported
+    case 'unresolvable':
+    case 'timeout':
+    case 'connect-failed':
+      return REPLY.hostUnreachable
+    case 'busy':
+      return REPLY.generalFailure
+    default:
+      return REPLY.notAllowed
+  }
+}
+
+/** What every connection needs: the policy's parts and the proxy's bookkeeping. */
+interface Context {
+  limits: ProxyLimits
+  options: EgressProxyOptions
+  lookup: Lookup
+  connector: Connector
+  gate: ReturnType<typeof lookupGate>
+  note(refusal: Omit<Refusal, 'at'>): void
+  track(socket: Socket): Socket
+  isClosed(): boolean
+}
+
+/** Answers with a refusal, then waits for the client to hang up, discarding what it sends. */
+function refuse(
+  context: Context,
+  client: Socket,
+  reason: ProxyRefusalReason,
+  logged: Omit<Refusal, 'at' | 'reason'>,
+): void {
+  context.note({ ...logged, reason })
+  client.end(replyTo(replyFor(reason)))
+  client.on('data', () => {})
+  client.resume()
+  client.setTimeout(REFUSAL_LINGER_MS, () => client.destroy())
+}
+
+/** The first of the checked addresses that connects; `'refused-peer'` when a peer broke the policy. */
+async function connectToChecked(
+  context: Context,
+  addresses: readonly string[],
+  port: number,
+  client: Socket,
+): Promise<Upstream | 'refused-peer' | undefined> {
+  for (const address of addresses.slice(0, context.limits.maxAddressesTried)) {
+    if (client.destroyed) return undefined
+    try {
+      return await context.connector(address, port, context.limits.connectMs)
+    } catch (error) {
+      if (error instanceof PeerRefused) return 'refused-peer'
+    }
+  }
+  return undefined
+}
+
+function tunnel(context: Context, client: Socket, upstream: Socket): void {
+  context.track(upstream)
+  for (const socket of [client, upstream]) {
+    socket.setTimeout(context.limits.idleMs, () => {
+      client.destroy()
+      upstream.destroy()
+    })
+  }
+  client.write(replyTo(REPLY.succeeded))
+  pipeline(client, upstream, () => {})
+  pipeline(upstream, client, () => {})
+}
+
+async function serve(context: Context, client: Socket, name: string, port: number): Promise<void> {
+  const logged = { name, port }
+  if (port === 0) return refuse(context, client, 'port-zero', logged)
+  const resolved = await context.gate(() =>
+    resolveChecked(name, context.lookup, context.options.policy),
+  )
+  if (context.isClosed() || client.destroyed) return
+  if (!resolved.ok) return refuse(context, client, resolved.reason, logged)
+  const resolution = resolved.value
+  if (!resolution.ok) {
+    const addressClass = resolution.addressClass ?? REFUSED_CLASS_FOR_NAME[resolution.reason]
+    return refuse(context, client, resolution.reason, {
+      ...logged,
+      ...(addressClass && { addressClass }),
+    })
+  }
+  const upstream = await connectToChecked(context, resolution.addresses, port, client)
+  if (upstream === 'refused-peer') return refuse(context, client, 'blocked-address', logged)
+  if (upstream === undefined) {
+    if (!client.destroyed) refuse(context, client, 'connect-failed', logged)
+    return
+  }
+  if (context.isClosed() || client.destroyed) {
+    upstream.destroy()
+    return
+  }
+  tunnel(context, client, upstream)
+}
+
+/**
+ * Reads the greeting and the request from a new client, then hands the request over. The client is
+ * paused from then on: nothing it sends may reach the destination before the policy has spoken.
+ */
+function handleClient(context: Context, client: Socket): void {
+  let received = Buffer.alloc(0)
+  let isGreeted = false
+  const giveUp = (reason: ProxyRefusalReason) => {
+    client.off('data', read)
+    refuse(context, client, reason, { name: '', port: 0 })
+  }
+  const read = (chunk: Buffer) => {
+    received = Buffer.concat([received, chunk])
+    if (received.length > MAX_HANDSHAKE_BYTES) return giveUp('unreadable')
+    if (!isGreeted) {
+      const greeting = readGreeting(received)
+      if (greeting.kind === 'unreadable') return giveUp('unreadable')
+      if (greeting.kind === 'incomplete') return
+      received = received.subarray(greeting.length)
+      isGreeted = true
+      client.write(METHOD_SELECTED)
+    }
+    const request = readRequest(received)
+    if (request.kind === 'incomplete') return
+    if (request.kind === 'unreadable') return giveUp('unreadable')
+    if (request.kind === 'unsupported') return giveUp(request.reason)
+    // Bytes after the request would be sent to the destination before the policy has spoken.
+    if (received.length > request.length) return giveUp('early-data')
+    client.off('data', read)
+    client.pause()
+    client.setTimeout(0)
+    serve(context, client, request.name, request.port).catch(() => client.destroy())
+  }
+  client.setTimeout(context.limits.handshakeMs, () => client.destroy())
+  client.on('data', read)
+}
+
+/**
+ * Starts a SOCKS5 proxy on a random loopback port. For each CONNECT to a name it looks the name
+ * up once, refuses it when any answer breaks the policy, and connects to the first checked
+ * address that answers, looking nothing up again. Every other request is refused, and each
+ * refusal is logged. It has no credentials: any local process can use it while it runs.
+ */
+export async function startEgressProxy(options: EgressProxyOptions): Promise<EgressProxy> {
+  const limits = { ...DEFAULT_PROXY_LIMITS, ...options.limits }
+  const now = options.now ?? Date.now
+  const refusals: Refusal[] = []
+  const sockets = new Set<Socket>()
+  let isClosed = false
+  const context: Context = {
+    limits,
+    options,
+    lookup: options.lookup ?? systemLookup,
+    connector: options.connector ?? tcpConnector(options.policy),
+    gate: lookupGate(limits),
+    note(refusal) {
+      refusals.push({ ...refusal, name: loggedName(refusal.name), at: now() })
+      if (refusals.length > limits.maxRefusalsKept) refusals.shift()
+    },
+    track(socket) {
+      sockets.add(socket)
+      socket.once('close', () => sockets.delete(socket))
+      // A reset from a killed browser must not become an unhandled error.
+      socket.on('error', () => socket.destroy())
+      return socket
+    },
+    isClosed: () => isClosed,
+  }
+  let clientCount = 0
+  const server: Server = createServer((client) => {
+    if (clientCount >= limits.maxClients) {
+      client.destroy()
+      return
+    }
+    clientCount += 1
+    client.once('close', () => {
+      clientCount -= 1
+    })
+    handleClient(context, context.track(client))
+  })
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject)
+    server.listen({ port: 0, host: '127.0.0.1', backlog: LISTEN_BACKLOG }, resolve)
+  })
+  server.on('error', () => {})
+  let closing: Promise<void> | undefined
+  return {
+    port: (server.address() as AddressInfo).port,
+    refused: () => [...refusals],
+    close() {
+      closing ??= new Promise<void>((resolve) => {
+        isClosed = true
+        server.close(() => resolve())
+        for (const socket of sockets) socket.destroy()
+      })
+      return closing
+    },
+  }
+}
