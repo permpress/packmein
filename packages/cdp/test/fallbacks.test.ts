@@ -6,7 +6,7 @@ import { canRescue, fromNetwork, type Place, type RescueInput, rescue } from '..
 import { ancestorsInOrigin } from '../src/frame-ancestors.ts'
 import { type CdpSession, createByteFetcher } from '../src/index.ts'
 import { readStream } from '../src/io-stream.ts'
-import { type Answer, startTable } from './fake-network.ts'
+import { startTable } from './fake-network.ts'
 
 const MIB = 1024 * 1024
 const limits = { resourceBytes: MIB, messageChars: 32 * MIB }
