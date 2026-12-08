@@ -69,7 +69,7 @@ export async function startSite(files: (origins: [string, string]) => Record<str
     const stored = table[path]
     const file = stored && {
       ...stored,
-      ...stored.vary?.({ accept: request.headers.accept, hit: served.get(path) ?? 1 }),
+      ...stored.vary?.({ accept: request.headers.accept, hit: served.get(path) as number }),
     }
     const answer = () => {
       if (file === undefined) {

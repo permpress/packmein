@@ -52,6 +52,9 @@ export interface ByteFetcherOptions {
   tab?: Pick<CaptureTab, 'page' | 'tree'> | undefined
 }
 
+/** The method that gave a resource's bytes. */
+type ByteVia = typeof VIA_LOAD | RescueVia
+
 /**
  * What the load-time read made of a request. Bytes that were read wait in the spool under `key`.
  * Only a `miss` can be rescued by a method that runs after this one.
@@ -63,9 +66,11 @@ export type ByteOutcome =
       size: number
       mediaType: string | undefined
       /** The method that gave the bytes. Anything but `load` may differ from what the page showed. */
-      via: typeof VIA_LOAD | RescueVia
+      via: ByteVia
     }
   | Exclude<BodyOutcome, { kind: 'bytes' }>
+
+type Miss = Extract<ByteOutcome, { kind: 'miss' }>
 
 function requireWholeNumber(name: string, value: number, min: number): void {
   if (!Number.isSafeInteger(value) || value < min) {
@@ -186,11 +191,12 @@ export class ByteFetcher {
     this.#refuseAfterStop()
     const records = findRequests(this.#table, url)
     if (records.length === 0) {
-      const miss: ByteOutcome = {
+      // Only a `blob:` address that the page never requested can still be read.
+      const miss: Miss = {
         kind: 'miss',
         reason: isNetworkUrl(url) ? 'not-requested' : 'not-network',
       }
-      return this.#rescued(url, undefined, miss)
+      return this.#rescueOnce(url, undefined, miss)
     }
     // One address may have been asked for twice, a revalidation or another frame's load. Any
     // request that gave bytes serves. Failing that, the latest miss is what a later method can
@@ -199,9 +205,8 @@ export class ByteFetcher {
     const loaded = outcomes.find((outcome) => outcome.kind === 'loaded')
     if (loaded !== undefined) return loaded
     const missIndex = outcomes.findLastIndex((outcome) => outcome.kind === 'miss')
-    if (missIndex >= 0) {
-      return this.#rescued(url, records[missIndex], outcomes[missIndex] as ByteOutcome)
-    }
+    const latestMiss = outcomes[missIndex]
+    if (latestMiss?.kind === 'miss') return this.#rescueOnce(url, records[missIndex], latestMiss)
     // `records` is not empty here, so there is a last outcome.
     return outcomes.at(-1) as ByteOutcome
   }
@@ -242,19 +247,19 @@ export class ByteFetcher {
    * When none of them answers, the miss stands: the resource is `failed` and nothing is fetched
    * from the host.
    */
-  async #rescued(
+  async #rescueOnce(
     url: string,
     record: RequestRecord | undefined,
-    miss: ByteOutcome,
+    miss: Miss,
   ): Promise<ByteOutcome> {
-    if (miss.kind !== 'miss' || !canRescue(url, miss.reason)) return miss
+    if (!canRescue(url, miss.reason)) return miss
     this.#refuseAfterStop()
     const known = this.#rescues.get(url)
     if (known !== undefined) return known
     // The rescue is shared by every caller of the address, so only a stop ends it; each caller
     // stops waiting for it on its own signal.
     const attempt = this.#limiter
-      .run(() => this.#rescueNow(url, record, miss))
+      .run(() => this.#runRescue(url, record, miss))
       .catch((error: unknown) => {
         this.#rescues.delete(url)
         throw error
@@ -263,10 +268,10 @@ export class ByteFetcher {
     return attempt
   }
 
-  async #rescueNow(
+  async #runRescue(
     url: string,
     record: RequestRecord | undefined,
-    miss: Extract<ByteOutcome, { kind: 'miss' }>,
+    miss: Miss,
   ): Promise<ByteOutcome> {
     // Waiting for a place in the limiter can outlast a stop.
     this.#refuseAfterStop()
@@ -368,7 +373,7 @@ export class ByteFetcher {
   async #store(
     bytes: Uint8Array,
     mediaType: string | undefined,
-    via: typeof VIA_LOAD | RescueVia,
+    via: ByteVia,
   ): Promise<ByteOutcome> {
     this.#lastKey += 1
     const key = `${FETCHER_KEY_PREFIX}${this.#lastKey}`

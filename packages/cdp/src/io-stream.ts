@@ -2,7 +2,7 @@ import { decodeBase64 } from './base64.ts'
 import { CdpError, type CdpSession } from './client.ts'
 
 /** The most that one `IO.read` asks for. A reply holds the pieces as base64, so it stays far below a message. */
-export const IO_READ_BYTES = 4 * 1024 * 1024
+const IO_READ_BYTES = 4 * 1024 * 1024
 /** Room in a message for the JSON around the data. */
 const SLACK_CHARS = 4096
 /** A JSON string holds a control character as six characters, `\u00XX`. */

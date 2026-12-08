@@ -35,8 +35,6 @@ export {
   walkTopFrame,
 } from './driver.ts'
 export {
-  fromBlob,
-  fromContent,
   fromNetwork,
   type Place,
   type Rescued,
@@ -59,7 +57,6 @@ export {
   type WalkRequest,
   walkFrame,
 } from './frames.ts'
-export { closeStream, IO_READ_BYTES, readStream, type StreamResult } from './io-stream.ts'
 export {
   type CaptureTab,
   denyDownloads,

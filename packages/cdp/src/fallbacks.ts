@@ -49,16 +49,17 @@ export type Rescued =
 
 /** What one method made of a request. A `miss` lets the next method try. */
 type Attempt =
-  | { kind: 'bytes'; bytes: Uint8Array; mediaType?: string | undefined; reencoded?: true }
+  | { kind: 'bytes'; bytes: Uint8Array; mediaType?: string | undefined; decodedText?: true }
   | { kind: 'oversized' }
   | { kind: 'miss' }
   /** The network read was refused (a policy of the frame, an error, a status of 400 or more): another frame may be asked. */
   | { kind: 'refused' }
 
 const MISS: Attempt = { kind: 'miss' }
+const NONE: Rescued = { kind: 'none' }
 const encoder = new TextEncoder()
 
-/** The messages of a failed command are Chrome's; the failure of one method leaves the next method to try. */
+/** Turns a failed command or a navigated frame into a miss, so that the next method runs. A closed client and an abort still throw. */
 async function orMiss(work: () => Promise<Attempt>): Promise<Attempt> {
   try {
     return await work()
@@ -111,8 +112,8 @@ function contentReadLimit(messageChars: number): number {
   return Math.floor(Math.max(0, messageChars - 4096) / 6)
 }
 
-/** `Page.getResourceContent`: Chrome's own copy. A text type comes back decoded, so it is marked `reencoded`. */
-export async function fromContent(
+/** `Page.getResourceContent`: Chrome's own copy. A text type comes back decoded, so it is marked `decodedText`. */
+async function fromContent(
   place: Place,
   url: string,
   limits: RescueLimits,
@@ -135,7 +136,7 @@ export async function fromContent(
   }
   const bytes = encoder.encode(content)
   if (bytes.length > limits.resourceBytes) return { kind: 'oversized' }
-  return { kind: 'bytes', bytes, reencoded: true }
+  return { kind: 'bytes', bytes, decodedText: true }
 }
 
 interface NetworkResource {
@@ -253,7 +254,7 @@ const sliceBlob = (holder: string, start: number, sliceBytes: number): string =>
   return btoa(text);
 })()`
 
-async function evaluate<Value>(
+async function evaluateInBlobWorld<Value>(
   session: CdpSession,
   contextId: number,
   expression: string,
@@ -275,7 +276,7 @@ async function evaluate<Value>(
  * blob stays in that world and comes out in slices, and is released afterwards. A blob over the
  * limit is measured and not read.
  */
-export async function fromBlob(
+async function fromBlob(
   place: Place,
   url: string,
   limits: RescueLimits,
@@ -293,7 +294,7 @@ export async function fromBlob(
   )
   const holder = randomName()
   try {
-    const kept = await evaluate<{ size?: unknown; type?: unknown; tooLarge?: unknown }>(
+    const kept = await evaluateInBlobWorld<{ size?: unknown; type?: unknown; tooLarge?: unknown }>(
       session,
       world.contextId,
       keepBlob(holder, url, limits.resourceBytes),
@@ -305,7 +306,7 @@ export async function fromBlob(
     if (size === 0) return MISS
     const bytes = new Uint8Array(size)
     for (let start = 0; start < size; start += sliceBytes) {
-      const text = await evaluate<unknown>(
+      const text = await evaluateInBlobWorld<unknown>(
         session,
         world.contextId,
         sliceBlob(holder, start, sliceBytes),
@@ -355,8 +356,10 @@ const SKIPS_CONTENT_READ: ReadonlySet<MissReason> = new Set([
   'partial-206',
 ])
 
+const isBlob = (url: string): boolean => url.startsWith('blob:')
+
 export function canRescue(url: string, reason: MissReason): boolean {
-  return url.startsWith('blob:') ? true : RESCUABLE.has(reason)
+  return isBlob(url) || RESCUABLE.has(reason)
 }
 
 async function networkFromFrames(input: RescueInput, owner: Place): Promise<Attempt> {
@@ -383,7 +386,7 @@ function finish(attempt: Attempt, via: RescueVia): Rescued | undefined {
  * decoded it. There is no fetch from the host.
  */
 export async function rescue(input: RescueInput): Promise<Rescued> {
-  if (input.url.startsWith('blob:')) {
+  if (isBlob(input.url)) {
     const place = input.owner ?? input.top
     if (place === undefined) return { kind: 'none' }
     const attempt = await orMiss(() => fromBlob(place, input.url, input.limits, input.signal))
@@ -393,11 +396,12 @@ export async function rescue(input: RescueInput): Promise<Rescued> {
   if (owner === undefined || owner.frameId === undefined) return { kind: 'none' }
   // A body too large for the load read may not fit in one reply of the content read, and a text that
   // the load read saw re-encoded comes back re-encoded again: both go straight to the network read.
-  let reencoded: Attempt | undefined
+  let decodedText: Attempt | undefined
   if (!SKIPS_CONTENT_READ.has(input.reason)) {
     const content = await orMiss(() => fromContent(owner, input.url, input.limits, input.signal))
-    if (content.kind === 'bytes' && content.reencoded) reencoded = content
-    else {
+    if (content.kind === 'bytes' && content.decodedText) {
+      decodedText = content
+    } else {
       const done = finish(content, VIA_CONTENT)
       if (done !== undefined) return done
     }
@@ -408,5 +412,6 @@ export async function rescue(input: RescueInput): Promise<Rescued> {
   // Decoded text is only right when the file was UTF-8: any other charset would decode differently.
   const charset = input.charset?.toLowerCase() ?? ''
   const isUtf8 = charset === '' || charset === 'utf-8' || charset === 'utf8'
-  return (isUtf8 && reencoded && finish(reencoded, VIA_CONTENT)) || { kind: 'none' }
+  if (isUtf8 && decodedText !== undefined) return finish(decodedText, VIA_CONTENT) ?? NONE
+  return NONE
 }

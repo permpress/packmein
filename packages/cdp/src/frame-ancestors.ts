@@ -8,7 +8,7 @@ interface FrameInfo {
   sessionId: string
 }
 
-/** A hostile page can nest frames deeply; the climb stops here (the frame depth limit of the plan is 8). */
+/** A hostile page can nest frames deeply; the climb stops at twice the plan's frame depth of 8, which a legal page never reaches. */
 const MAX_CLIMB = 16
 
 function originOf(url: string): string | undefined {
