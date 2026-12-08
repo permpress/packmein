@@ -20,6 +20,8 @@ import type { RequestRecord, RequestTable } from './requests.ts'
 export const DEFAULT_EAGER_BUDGET_BYTES = 1024 * 1024 * 1024
 /** Bodies read at the same time: each is a message that the host holds whole while it decodes it. */
 export const DEFAULT_PARALLEL_READS = 4
+/** The longest that one rescue may take, so that a server that sends slowly cannot hold a place for good. */
+const RESCUE_TIMEOUT_MS = 120_000
 
 /** Starts every key that the fetcher stores. The packer names its keys by address and no address starts with NUL, so a shared spool keeps them apart. */
 export const FETCHER_KEY_PREFIX = '\u0000bytes:'
@@ -287,23 +289,18 @@ export class ByteFetcher {
       url,
       reason: miss.reason,
       charset: record?.charset,
+      decodedBytes: record?.decodedBytes,
+      closed: this.#client.closed,
       owner,
       top,
       ancestors: () => this.#ancestorsOf(owner?.frameId),
       limits: { resourceBytes: this.#resourceBytes, messageChars: this.#messageChars },
-      signal: this.#stopping.signal,
+      signal: AbortSignal.any([this.#stopping.signal, AbortSignal.timeout(RESCUE_TIMEOUT_MS)]),
     })
     if (rescued.kind === 'oversized') return { kind: 'oversized' }
     if (rescued.kind === 'none') return miss
     this.#refuseAfterStop()
-    const stored = await this.#store(
-      rescued.bytes,
-      record?.mimeType ?? rescued.mediaType,
-      rescued.via,
-    )
-    // Counted once kept, so that a failed write does not use up the eager budget.
-    this.#heldBytes += rescued.bytes.length
-    return stored
+    return this.#store(rescued.bytes, record?.mimeType ?? rescued.mediaType, rescued.via)
   }
 
   /** The frames above `frameId` in the same origin, nearest first, each with the session that holds it. */

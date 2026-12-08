@@ -32,6 +32,10 @@ export interface RescueInput {
   reason: MissReason
   /** The charset the response named, if any. Text that Chrome decoded is used as the last resort only for UTF-8 or no charset. */
   charset?: string | undefined
+  /** The decoded size that the request table counted, or 0 when it is unknown. */
+  decodedBytes?: number | undefined
+  /** Aborts when the client has ended, so that its failure is not read as a miss of one method. */
+  closed?: AbortSignal | undefined
   /** The frame that made the request, when the page made one. */
   owner: Place | undefined
   /** The main frame, where a `blob:` is read when no request names its frame. */
@@ -60,11 +64,13 @@ const NONE: Rescued = { kind: 'none' }
 const encoder = new TextEncoder()
 
 /** Turns a failed command or a navigated frame into a miss, so that the next method runs. A closed client and an abort still throw. */
-async function orMiss(work: () => Promise<Attempt>): Promise<Attempt> {
+async function orMiss(work: () => Promise<Attempt>, closed?: AbortSignal): Promise<Attempt> {
   try {
     return await work()
   } catch (error) {
-    const isClosed = error instanceof CdpError && error.kind === 'closed'
+    // A client that ended (a reply over its message limit ends it) fails every later command: that is no miss.
+    const isClosed =
+      closed?.aborted === true || (error instanceof CdpError && error.kind === 'closed')
     const isMethodFailure =
       (error instanceof CdpError && !isClosed) ||
       (error instanceof PackmeinError && error.code === 'NAVIGATION')
@@ -102,7 +108,10 @@ async function knownContentSize(place: Place, url: string): Promise<number | und
       const size = found?.contentSize
       return typeof size === 'number' && Number.isFinite(size) && size >= 0 ? size : undefined
     }
-    if (Array.isArray(node.childFrames)) pending.push(...node.childFrames)
+    if (Array.isArray(node.childFrames)) {
+      for (const child of node.childFrames)
+        if (typeof child === 'object' && child !== null) pending.push(child)
+    }
   }
   return undefined
 }
@@ -183,6 +192,11 @@ function usableStream(resource: NetworkResource): string | undefined {
  * off": the context's setting holds) and with the cache allowed. The bytes may differ from those
  * the page showed. Answers `refused` only when the frame's own policy refused the command, so that another frame may be tried; a bad status is a plain miss.
  */
+/** Chrome's words for a load that the frame's content security policy refused. */
+const CSP_REFUSAL = /csp|content security/i
+/** A reply that has not come by now is not coming: a late one would leave its stream open. */
+const LOAD_REPLY_TIMEOUT_MS = 15_000
+
 export async function fromNetwork(
   place: Place,
   url: string,
@@ -200,10 +214,13 @@ export async function fromNetwork(
       },
       // No signal: a reply that arrives after an abort would leave its stream open, so the abort is
       // checked once the reply is here, and the stream is closed first.
+      { timeoutMs: LOAD_REPLY_TIMEOUT_MS },
     )
   } catch (error) {
     // A frame's content security policy is refused as a command error ("CSP violation").
-    if (error instanceof CdpError && error.kind === 'command') return { kind: 'refused' }
+    if (error instanceof CdpError && error.kind === 'command' && CSP_REFUSAL.test(error.message)) {
+      return { kind: 'refused' }
+    }
     throw error
   }
   const resource = reply?.resource ?? {}
@@ -266,7 +283,7 @@ async function evaluateInBlobWorld<Value>(
     signal ? { signal } : undefined,
   )
   if (answer?.exceptionDetails !== undefined) {
-    throw new CdpError('protocol', 'the fetch of the blob threw in the page')
+    throw new CdpError('command', 'the fetch of the blob threw in the page')
   }
   return answer?.result?.value as Value
 }
@@ -303,7 +320,7 @@ async function fromBlob(
     if (kept?.tooLarge === true) return { kind: 'oversized' }
     const size = kept?.size
     if (typeof size !== 'number' || !Number.isSafeInteger(size) || size < 0) return MISS
-    if (size === 0) return MISS
+    if (size === 0 || size > limits.resourceBytes) return MISS
     const bytes = new Uint8Array(size)
     for (let start = 0; start < size; start += sliceBytes) {
       const text = await evaluateInBlobWorld<unknown>(
@@ -362,13 +379,29 @@ export function canRescue(url: string, reason: MissReason): boolean {
   return isBlob(url) || RESCUABLE.has(reason)
 }
 
+/**
+ * Whether decoded text can stand for the file. With a known size, its UTF-8 bytes must be as many
+ * as arrived, as for the load read; with none, only plain ASCII is safe, because Chrome may have
+ * decoded the file from another encoding.
+ */
+function sizeMatches(bytes: Uint8Array, decodedBytes: number | undefined): boolean {
+  if (decodedBytes !== undefined && decodedBytes > 0) return bytes.length === decodedBytes
+  return bytes.every((byte) => byte < 0x80)
+}
+
 async function networkFromFrames(input: RescueInput, owner: Place): Promise<Attempt> {
-  const first = await orMiss(() => fromNetwork(owner, input.url, input.limits, input.signal))
+  const first = await orMiss(
+    () => fromNetwork(owner, input.url, input.limits, input.signal),
+    input.closed,
+  )
   if (first.kind !== 'refused') return first
   // A frame whose policy refuses the load may be allowed by the page that holds it.
-  const [nearest] = await input.ancestors().catch(() => [])
+  const [nearest] = await input.ancestors().catch((error: unknown) => {
+    if (input.closed?.aborted) throw error
+    return []
+  })
   if (nearest === undefined) return first
-  return orMiss(() => fromNetwork(nearest, input.url, input.limits, input.signal))
+  return orMiss(() => fromNetwork(nearest, input.url, input.limits, input.signal), input.closed)
 }
 
 function finish(attempt: Attempt, via: RescueVia): Rescued | undefined {
@@ -389,7 +422,10 @@ export async function rescue(input: RescueInput): Promise<Rescued> {
   if (isBlob(input.url)) {
     const place = input.owner ?? input.top
     if (place === undefined) return { kind: 'none' }
-    const attempt = await orMiss(() => fromBlob(place, input.url, input.limits, input.signal))
+    const attempt = await orMiss(
+      () => fromBlob(place, input.url, input.limits, input.signal),
+      input.closed,
+    )
     return finish(attempt, VIA_ISOLATED_FETCH) ?? { kind: 'none' }
   }
   const { owner } = input
@@ -398,7 +434,10 @@ export async function rescue(input: RescueInput): Promise<Rescued> {
   // the load read saw re-encoded comes back re-encoded again: both go straight to the network read.
   let decodedText: Attempt | undefined
   if (!SKIPS_CONTENT_READ.has(input.reason)) {
-    const content = await orMiss(() => fromContent(owner, input.url, input.limits, input.signal))
+    const content = await orMiss(
+      () => fromContent(owner, input.url, input.limits, input.signal),
+      input.closed,
+    )
     if (content.kind === 'bytes' && content.decodedText) {
       decodedText = content
     } else {
@@ -412,6 +451,12 @@ export async function rescue(input: RescueInput): Promise<Rescued> {
   // Decoded text is only right when the file was UTF-8: any other charset would decode differently.
   const charset = input.charset?.toLowerCase() ?? ''
   const isUtf8 = charset === '' || charset === 'utf-8' || charset === 'utf8'
-  if (isUtf8 && decodedText !== undefined) return finish(decodedText, VIA_CONTENT) ?? NONE
+  if (
+    isUtf8 &&
+    decodedText?.kind === 'bytes' &&
+    sizeMatches(decodedText.bytes, input.decodedBytes)
+  ) {
+    return finish(decodedText, VIA_CONTENT) ?? NONE
+  }
   return NONE
 }

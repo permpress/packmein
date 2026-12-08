@@ -208,10 +208,11 @@ test('text-recoded and too-large-for-load go straight to the network read', asyn
 })
 
 test('a resource that every method misses is none, and a method that throws a command error leaves the next to try', async () => {
-  const { session } = fakeSession(
+  const { session, calls } = fakeSession(
     content(new CdpError('command', 'No resource with given URL found')),
   )
   assert.deepEqual(await rescue(input(session)), { kind: 'none' })
+  assert.ok(calls.includes('Network.loadNetworkResource'))
 })
 
 test('a content answer over resourceBytes is oversized, and a closed client is not hidden', async () => {
@@ -385,4 +386,38 @@ test('a status of 400 or more is a miss, not a refusal that another frame is ask
     networkAnswer({ success: true, httpStatusCode: 404, stream: 's' }),
   )
   assert.deepEqual(await fromNetwork(place(session), 'http://a.test/x', limits), { kind: 'miss' })
+})
+
+test('a client that ended during a method is no miss: the failure goes on', async () => {
+  const ended = new AbortController()
+  const { session } = fakeSession((method) => {
+    if (method === 'Page.getResourceContent') {
+      ended.abort()
+      throw new CdpError('protocol', 'a message was over the limit')
+    }
+    return {}
+  })
+  await assert.rejects(rescue(input(session, { closed: ended.signal })), /over the limit/)
+})
+
+test('decoded text with no charset is used only when it is as long as what arrived, or plain ASCII', async () => {
+  const latin1Text = fakeSession(content({ content: 'caf\u00e9', base64Encoded: false }))
+  // The file had 4 bytes in Latin-1; the decoded text is 5 bytes in UTF-8.
+  assert.deepEqual(await rescue(input(latin1Text.session, { decodedBytes: 4 })), { kind: 'none' })
+  const unknownSize = fakeSession(content({ content: 'caf\u00e9', base64Encoded: false }))
+  assert.deepEqual(await rescue(input(unknownSize.session)), { kind: 'none' })
+  const sameSize = fakeSession(content({ content: 'caf\u00e9', base64Encoded: false }))
+  const result = await rescue(input(sameSize.session, { decodedBytes: 5 }))
+  assert.equal(result.kind === 'bytes' && result.via, 'content')
+})
+
+test('an error that is not a policy refusal is a miss and is not retried from an ancestor', async () => {
+  const { session } = fakeSession((method) => {
+    if (method === 'Network.loadNetworkResource') throw new CdpError('command', 'Frame not found')
+    throw new CdpError('command', 'no content')
+  })
+  const parent = fakeSession(content(new CdpError('command', 'x'), OK_STREAM))
+  const result = await rescue(input(session, { ancestors: async () => [place(parent.session)] }))
+  assert.deepEqual(result, { kind: 'none' })
+  assert.equal(parent.calls.length, 0)
 })

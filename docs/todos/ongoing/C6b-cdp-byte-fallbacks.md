@@ -111,3 +111,54 @@ make ci
 - [x] Prose drafted with `/writing` and reviewed with `/writing-review`
 - [x] `make check` and `make test` green
 - [x] Moved `ongoing/` -> `done/` in the last work commit; plan updated; Implementation Record added
+
+## Implementation Record (2026-12-07)
+
+### What was built
+
+- `packages/cdp/src/fallbacks.ts`: `rescue(input)` runs the methods that follow the load-time read, in order, and stops at the first answer that passes its checks. The content read is `Page.getResourceContent`. The network read is `Network.loadNetworkResource` with `includeCredentials: false` and the cache allowed. For `blob:`, a `fetch` runs in an isolated world of the frame and returns the bytes in slices.
+- `packages/cdp/src/io-stream.ts`: `readStream` reads an `IO` stream in pieces of at most 4 MiB and closes it in a `finally`, so the handle is closed after success, a failure, an abort and a size over the limit. A stream that fails halfway gives no bytes.
+- `packages/cdp/src/frame-ancestors.ts`: `ancestorsInOrigin` lists the frames above a frame that share its origin, nearest first, each with its session.
+- `packages/cdp/src/bytes.ts`: `outcomeOf(url)` rescues the latest miss of an address, once per address, under the limiter of four. A loaded outcome carries `via`: `load`, `content`, `network` or `isolated-fetch`. `createByteFetcher` takes an optional `tab`, which `captureTopFrame` passes, for the main frame and the ancestors. The hot path is unchanged when the load read succeeds.
+- Tests: 21 unit cases in `packages/cdp/test/fallbacks.test.ts` and 10 Chrome cases in `packages/harness/test/cdp-bytes-fallback.test.ts`. The Chrome cases are in a second pull request (D169): this one passes 900 changed lines.
+
+### Rules built
+
+- A miss is rescued unless its reason is `not-network` (other than `blob:`), `not-read-type`, `unfinished` or `not-requested`. A `failed`, `blocked` or `oversized` outcome is never rescued.
+- `text-recoded`, `too-large-for-load` and `partial-206` skip the content read. The first is the stylesheet case that C6a handed over. The second goes straight to the network read, as E3 advised. The third gives a slice.
+- A content read of a binary type is used at once. A text type comes back decoded by Chrome, so it is kept aside, and it is used only when the network read gives nothing and the response named no charset or UTF-8.
+- A content read is skipped when `Page.getResourceTree` says the resource is larger than a message can hold, because a reply over the client's limit closes the client.
+- Network read checks: `success`, a status from 200 to 399 and not 206, an empty body only for 204, and a length of at most `resourceBytes`. A command error (a content security policy) is retried once from the nearest same-origin ancestor. A bad status, or any other command error, is a plain miss and is not retried.
+- If every method misses, the resource stays `failed`. There is no fetch from the host.
+- `via` alone flags bytes that may differ from what the page showed (D74). The README says that `network` and `isolated-fetch` may differ, and what `includeCredentials: false` does and does not do for cookies.
+
+### Findings in Chrome 158
+
+- The content read rescued a 304-revalidated image and a cached image. The network read served a Latin-1 stylesheet with its raw bytes, where the content read gave decoded text.
+- A network read with no `Accept` header returned different bytes from a `Vary: Accept` image (tested on `fromNetwork` directly).
+- A frame with `default-src 'none'` refused `loadNetworkResource` as a command error, `CSP violation`, not as `success: false`. The same read from the parent frame worked.
+- The `fetch` of a `blob:` address in an isolated world worked, also with scripts off, so there is no `scripts-off` failure.
+- A 70 MiB body with `resourceBytes` of 100 MiB was read through the network read. The test process peaked at 422 MiB, which includes the test site's own copy.
+
+### Deviations
+
+- The todo's 150 MiB body with 200 MiB is tested as 70 MiB with 100 MiB, the smallest body over the 64 MiB load limit.
+- The todo's hook signature stays as C6a built it: no `fromContent`, `fromNetwork` or `fromBlob` is public except `fromNetwork`, which the harness uses.
+- The `blob:` URL is read in the frame of its request if the table has one, otherwise in the main frame. The hook's frame number is the packer's, not Chrome's.
+- Rescued bytes do not count against the eager budget: a rescue is asked for, and a read at load is not. A rescue ends after 120 s, and a reply of `loadNetworkResource` that takes over 15 s is a miss.
+- The Chrome cases make a miss by giving the fetcher an eager budget of 0, so every load is `deferred`. The 304 case therefore tests the content read of a revalidated image, not the reason `empty-304`.
+
+### Reviews
+
+- Opus round 1 (source). Fixed: a content read of a body of unknown or large size could close the client; the blob slice ignored the message limit; a rescue that began after `stop()`; listeners that were never removed; a stream left open when an abort came during `loadNetworkResource`; every refusal was retried from the ancestor, not only a policy; decoded text was used for a non-UTF-8 stylesheet; one caller's abort failed the callers of the same address; the eager budget was charged before a failed write; status codes such as 0 and 1xx; unvalidated media types; a short blob slice.
+- Opus round 2: see the pull request.
+- Readability: a fresh Opus subagent given the diff and the skill; its findings are in their own commit.
+- Prose: drafted with the writing rules and reviewed with `writing-review` (see the pull request for who read it).
+
+### Open
+
+- A content read of a cache answer whose size Chrome does not report (no `contentSize`) still comes back as one message and can close the client. The proposal is to read such a resource through the network read first. This is owner question 1.
+- A read of 150 MiB holds about twice its size at the peak, because `readStream` joins the pieces. The pieces could go to the spool directly.
+- Every blob read makes a new isolated world, which Chrome cannot destroy. A page with thousands of `blob:` images would leave thousands of worlds.
+- A `blob:` made in a cross-origin frame is not found from the main frame, and the hook cannot say which frame asked.
+- Not tested in Chrome: a web font missed in the memory cache, an image that changes per request with `no-store`, and a service-worker image. The unit tests cover the order, not these pages.
