@@ -43,4 +43,3 @@ Todos that can be claimed once everything in their `Depends on` is in `done/`. C
 | [B17a](B17a-address-cleaning-follow-ups.md) | Adds four token names, cleans nested addresses and stream-fault handles, and tests a base URL with credentials in Chrome (D176) |
 | [C8e](C8e-metadata-address-ranges.md) | The metadata refusal covers `169.254.0.0/16` and three cloud ranges in every mode (D178) |
 | [B11j](B11j-stylesheet-follow-ups.md) | A stylesheet the browser did not apply gets its own informational loss, and seven open items of B11d (D179) |
-| [C6d](C6d-network-read-first-without-content-size.md) | A cache answer with no `contentSize` goes to the network read first (D180) |

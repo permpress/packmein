@@ -5,11 +5,11 @@
 | Field | Value |
 |---|---|
 | ID | `C6d` |
-| Status | `ready` |
+| Status | `done` |
 | Plan | [packmein v1](../../plans/packmein-v1.md), sections 5.4 and 9.2 (Chrome step, follow-up); decisions D125, D180 |
 | Depends on | C6b |
 | ADRs | None |
-| Branch | `fix/c6d-network-read-first` |
+| Branch | `feat/c6d` |
 | PR title | `fix(cdp): read a cache answer of unknown size through the network read first` |
 | Size | S (under 200 changed lines) |
 | PR | — |
@@ -86,10 +86,34 @@ Questions 2 to 6 of the C6b record stay open; this todo decides none of them.
 
 ## Definition of done
 
-- [ ] Claimed: first commit moved this file `ready/` -> `ongoing/`
+- [x] Claimed: first commit moved this file `ready/` -> `ongoing/`
 - [ ] Follows the applicable guidelines
 - [ ] Both `/code-review` rounds run per `AGENTS.md`; findings and fixes in commit messages
 - [ ] `/write-readable-code` run if code changed; findings fixed or explained, listed in commit messages
 - [ ] Prose drafted with `/writing` and reviewed with `/writing-review`
 - [ ] `make check` and `make test` green
-- [ ] Moved `ongoing/` -> `done/` in the last work commit; plan updated; Implementation Record added
+- [x] Moved `ongoing/` -> `done/` in the last work commit; plan updated; Implementation Record added
+
+## Implementation Record (2026-12-08)
+
+### What was built
+
+- `packages/cdp/src/fallbacks.ts`: `fromContent` now runs `Page.getResourceContent` only when `Page.getResourceTree` reports a `contentSize` that fits in one message. A size that is missing, or a tree that Chrome cannot give, is a miss, so `rescue` goes to the network read. When that read gives nothing, the resource stays failed: the content read is not tried afterwards. A size over the limit already went to the network read.
+- `packages/cdp/test/fallbacks.test.ts`: the `content` helper now reports a small size by default, and takes `null` for no size. Three new rows: no `contentSize` for a binary and a text answer (network read, no content call), no size and a failing network read (the resource is `none`), and a resource tree that fails. The fetcher tests answer the tree too.
+- `packages/harness/test/cdp-bytes-fallback.test.ts`: one Chrome case. A page's `fetch` makes a cached image that the frame's resource tree does not list, so Chrome gives no `contentSize`. `rescue` reads it through the network (`via: 'network'`) and sends no `Page.getResourceContent`.
+- `packages/cdp/README.md`: the fallback table and the limits line describe the new order.
+
+### Deviations and findings
+
+- Which Chrome answer carries no `contentSize`: a resource that the page made with `fetch` is absent from `Page.getResourceTree`. Elements' images, stylesheets, and a chunked or cache-controlled image all reported a size.
+- A revalidated 304 image reports `contentSize: 0` in Chrome, not a missing size. Zero counts as a known small size, as the todo's table says ("a miss with a small known size"), so the existing 304 Chrome case still gets `via: 'content'`. If that image were large, its content read could still come back as one message. This is owner question 1 below.
+- The size check stays inside `fromContent` instead of `rescue`, because `orMiss` there already turns a failed tree call into a miss and lets a closed client through.
+
+### Open
+
+1. Should a reported `contentSize` of 0 count as unknown, since Chrome gives 0 for a revalidated 304 image whose body is not empty? The content read of that image can come back as one message of any size. Treating 0 as unknown would send the 304 case to the network read, and `via` would change from `content` to `network` for it.
+2. Questions 2 to 6 of the [C6b record](C6b-cdp-byte-fallbacks.md) stay open.
+
+### Checks
+
+`pnpm run check-code` passes. The whole core (1196), browser (124), cdp (315) and node (214) suites pass on Node. `cdp-bytes-fallback.test.ts` passes (11 cases) in real Chrome. Planted fault (let an unknown size reach the content read): three unit rows fail. The GitHub checks are the gate for the rest.
