@@ -1,34 +1,20 @@
 // The fonts option on the Chrome route: `packTopFrame` embeds the fonts that Chrome loaded, leaves
 // out the subsets it never asked for, and asks for no font at all under `local` and `omit`.
 import assert from 'node:assert/strict'
-import { after, before, test } from 'node:test'
+import { test } from 'node:test'
 import { type CdpClient, packTopFrame } from '@packmein/cdp'
 import type { FontsOption } from '@packmein/core'
 import { fillOrigins, loadManifest } from '../src/manifest.ts'
-import { type FixtureServer, startFixtureServer } from '../src/server.ts'
-import { inTab, memorySink, TEST_VERSION, withCdpClient } from './cdp-helpers.ts'
+import { inTab, memorySink, TEST_VERSION, useFixtureServer, withCdpClient } from './cdp-helpers.ts'
 import { BROWSER_TEST } from './offline-helpers.ts'
 import { withinLimit } from './step-limit.ts'
 
 const SLOW_BROWSER_TEST = { ...BROWSER_TEST, timeout: 300_000 }
 const STEP_LIMIT_MS = 100_000
 const TIME_LIMIT_MS = 280_000
-const IS_BUN = 'bun' in process.versions
 const SUBSET_PATH = /^\/font-modes\/[a-f]\.ttf$/
 
-let fixtures: FixtureServer | undefined
-// Bun skips the tests that start Chrome, and so must not start their server.
-before(async () => {
-  if (!IS_BUN) fixtures = await startFixtureServer()
-})
-after(async () => {
-  await fixtures?.close()
-})
-
-function served(): FixtureServer {
-  if (fixtures === undefined) throw new Error('the fixture server did not start')
-  return fixtures
-}
+const served = useFixtureServer()
 
 async function packFixture(fixture: string, fonts?: FontsOption) {
   const url = `${served().origins[0]}/${fixture}/page.html`
