@@ -51,9 +51,9 @@ test('a failure that no refusal explains is not a policy refusal', () => {
     'no refusal at all': [[], failure()],
     'a dead host, not the policy': [[refusal({ reason: 'unresolvable' })], failure()],
     'a connect failure': [[refusal({ reason: 'connect-failed' })], failure()],
-    'an error that is not the proxy': [
+    'an end that is not a network error': [
       [refusal()],
-      failure({ errorText: 'net::ERR_CONNECTION_RESET' }),
+      failure({ errorText: 'the session ended' }),
     ],
     'an address that is not a web address': [[refusal()], failure({ url: 'file:///etc/hosts' })],
     'an address that does not parse': [[refusal()], failure({ url: 'not a url' })],
@@ -84,11 +84,14 @@ test('an IP literal in the address matches the form the proxy saw', () => {
   assert.equal(v6?.code, 'BLOCKED_ADDRESS')
 })
 
-test('a navigation may end as ERR_ABORTED and still be named from the log', () => {
-  assert.equal(
-    blockedFrom([refusal()], failure({ errorText: 'net::ERR_ABORTED' }))?.code,
-    'BLOCKED_ADDRESS',
-  )
+test('a navigation may end as ERR_ABORTED or ERR_BLOCKED_BY_CLIENT and still be named from the log', () => {
+  for (const errorText of ['net::ERR_ABORTED', 'net::ERR_BLOCKED_BY_CLIENT']) {
+    assert.equal(
+      blockedFrom([refusal()], failure({ errorText }))?.code,
+      'BLOCKED_ADDRESS',
+      errorText,
+    )
+  }
 })
 
 test('the message holds only safe text, whatever the page named', () => {

@@ -11,14 +11,11 @@ export interface RequestFailure {
   endedAt: number
 }
 
-// What Chrome reports when its proxy refuses a tunnel. A navigation can also end as `ERR_ABORTED`.
-// The text cannot tell a policy refusal from a dead host, so the log has the last word.
-const PROXY_FAILURES = [
-  'ERR_SOCKS_CONNECTION_FAILED',
-  'ERR_TUNNEL_CONNECTION_FAILED',
-  'ERR_PROXY_CONNECTION_FAILED',
-  'ERR_ABORTED',
-]
+// A refused tunnel is `ERR_SOCKS_CONNECTION_FAILED`, a navigation can end as `ERR_ABORTED`, and a
+// public address that Chrome first tried over https (its upgrade of plain addresses) can end as
+// `ERR_BLOCKED_BY_CLIENT`. The text cannot tell a policy refusal from a dead host, so any network
+// error counts and the log has the last word.
+const NETWORK_ERROR_PREFIX = 'net::ERR_'
 // The two clocks are read at different moments, so a stamp may fall just outside the window.
 const WINDOW_SLACK_MS = 100
 const DEFAULT_PORTS: Record<string, number> = { 'http:': 80, 'https:': 443 }
@@ -58,7 +55,7 @@ export function blockedFrom(
   refused: readonly Refusal[],
   failure: RequestFailure,
 ): PackmeinError | undefined {
-  if (!PROXY_FAILURES.some((name) => failure.errorText.includes(name))) return undefined
+  if (!failure.errorText.startsWith(NETWORK_ERROR_PREFIX)) return undefined
   const destination = destinationOf(failure.url)
   if (!destination) return undefined
   const host = loggedName(destination.host)
