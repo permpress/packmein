@@ -640,9 +640,15 @@ const FORM_SECRET_BODY: (Piece | string)[] = [
   el('input', { autocomplete: 'one-time-code', value: 'planted-form-5' }),
   el('input', { type: 'text', name: 'csrfmiddlewaretoken', value: 'planted-form-6' }),
   el('textarea', { autocomplete: 'cc-csc' }, 'planted-form-7'),
-  el('div', { 'data-api-key': 'planted-form-8', 'data-author': 'Ada' }, 'x'),
+  el(
+    'div',
+    { 'data-api-key': 'planted-form-8', 'data-author': 'Ada', 'data-token-namedplant': 'v' },
+    'x',
+  ),
+  frameOf(documentOf([el('input', { type: 'password', value: 'planted-form-11' })])),
+  withShadow(el('div'), 'open', el('input', { type: 'password', value: 'planted-form-12' })),
   el('select', { autocomplete: 'cc-exp' }, el('option', { selected: '', value: 'opt' }, 'x')),
-  el('div', { contenteditable: 'true' }, el('span', {}, 'typed'), 'typed-in-editor'),
+  el('div', { contenteditable: 'true' }, el('span', {}, 'typed-in-span'), 'typed-in-editor'),
   el('input', { type: 'text', value: 'typed-by-hand' }),
 ]
 
@@ -661,11 +667,18 @@ function formSecretCase(name: string, formText: boolean): HostileCase {
     by: 'serializer',
     absent: formText
       ? [PLANTED_FORM, /selected/]
-      : [PLANTED_FORM, /selected/, /typed-by-hand/, /typed-in-editor/],
+      : [
+          PLANTED_FORM,
+          /namedplant/,
+          /selected/,
+          /typed-by-hand/,
+          /typed-in-editor/,
+          /typed-in-span/,
+        ],
     absentFromReport: [PLANTED_FORM],
     losses: ['state-dropped'],
     present: formText
-      ? ['typed-by-hand', 'typed-in-editor', 'data-author="Ada"']
+      ? ['typed-by-hand', 'typed-in-editor', 'typed-in-span', 'data-author="Ada"']
       : ['data-author="Ada"'],
   }
 }

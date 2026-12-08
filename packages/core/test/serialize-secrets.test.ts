@@ -36,7 +36,7 @@ function body(piece: PieceElement, withTypedText = false): string {
 }
 
 test('a password keeps its element and loses its value', () => {
-  const result = serializePage([h('input', { type: 'password', value: 's3cret' })])
+  const result = serializePage([h('input', { type: 'password', value: 's3cret' })], keep)
   assert.equal(bodyHtml(result), '<input type="password">')
   assert.deepEqual(result.losses, dropped('input (1)'))
 })
@@ -366,4 +366,57 @@ test('a forgery name with padding is still a forgery name', () => {
     body(h('input', { type: 'text', name: ' _token', value: 'PLANTED' }), true).includes('PLANTED'),
     false,
   )
+})
+
+test('the mirror of a secret select shows nothing, and that of another select stays', () => {
+  const mirror = (autocomplete: string) =>
+    body(
+      h(
+        'select',
+        { autocomplete },
+        h('button', {}, h('selectedcontent', {}, '12/29')),
+        h('option', { selected: '' }, '12/29'),
+      ),
+      true,
+    )
+  assert.equal(mirror('cc-exp').includes('<selectedcontent></selectedcontent>'), true)
+  assert.equal(mirror('off').includes('<selectedcontent>12/29</selectedcontent>'), true)
+})
+
+test('the lists are the approved ones', () => {
+  assert.deepEqual([...SECRET_INPUT_TYPES], ['password', 'hidden', 'file'])
+  assert.deepEqual([...SECRET_AUTOCOMPLETE], ['one-time-code'])
+  assert.deepEqual(
+    [...FORGERY_TOKEN_NAMES],
+    [
+      'authenticity_token',
+      'csrfmiddlewaretoken',
+      '_token',
+      '__requestverificationtoken',
+      '_csrf',
+      'csrf_token',
+      '_xsrf',
+    ],
+  )
+  assert.deepEqual([...FORGERY_META_NAMES], ['csrf-token', 'csrf-param', '_csrf'])
+  assert.deepEqual(
+    [...SECRET_DATA_WORDS],
+    [
+      'token',
+      'csrf',
+      'xsrf',
+      'secret',
+      'password',
+      'passwd',
+      'auth',
+      'apikey',
+      'credential',
+      'session',
+    ],
+  )
+})
+
+test('an attribute name in capitals is dropped as invalid, as a browser would ignore it', () => {
+  const html = body(h('input', { TYPE: 'password', value: 'PLANTED' }), true)
+  assert.equal(html.includes('TYPE'), false)
 })

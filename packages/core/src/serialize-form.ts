@@ -18,7 +18,7 @@ export interface FormState {
   /** Inside an element whose `contenteditable` makes its text typed text. */
   editable: boolean
   /** Set when the text nodes written now are typed text that the options leave out. */
-  droppedText?: 'textarea' | 'contenteditable'
+  droppedText?: 'textarea' | 'contenteditable' | 'selectedcontent'
   /** Inside a `select` that a secret `autocomplete` marks: no option keeps `selected`. */
   secretSelect: boolean
 }
@@ -54,6 +54,10 @@ export function enterElement(state: FormState, op: ElementOp, formText: boolean)
     const next: FormState = { editable: state.editable, secretSelect: state.secretSelect }
     if (!formText || isSecretField(fieldFacts(attributes))) next.droppedText = 'textarea'
     return next
+  }
+  if (op.name === 'selectedcontent' && state.secretSelect) {
+    // The browser mirrors the chosen option here, so it shows the choice that `selected` would.
+    return { editable: state.editable, secretSelect: true, droppedText: 'selectedcontent' }
   }
   const editable = isEditableAfter(state.editable, firstText(attributes, 'contenteditable'))
   const secretSelect =
