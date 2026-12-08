@@ -526,6 +526,20 @@ function writeSheet(writer: Writer, parent: TreeElement, sheet: StylesheetRecord
   }
 }
 
+/** Where the `style` of hoisted rules goes: before the first document sheet, else after the head scaffold. */
+function placeOfHoistedStyle({
+  firstSheet,
+  head,
+}: FontHoist): { siblings: TreeNode[]; at: number } | undefined {
+  if (firstSheet !== undefined) {
+    const siblings = nodesOf(firstSheet.parent)
+    const at = siblings.indexOf(firstSheet.style)
+    // The sheet is always among its parent's children; the head is the safe place if it is not.
+    if (at >= 0) return { siblings, at }
+  }
+  return head && { siblings: nodesOf(head.element), at: head.scaffoldLength }
+}
+
 /**
  * Writes the rules that left shadow roots in a `style` of their own before the first document
  * sheet, so that a document rule of the same family and descriptors comes later and wins, as it
@@ -533,15 +547,9 @@ function writeSheet(writer: Writer, parent: TreeElement, sheet: StylesheetRecord
  * the rules. With no document sheet the `style` goes after the head scaffold.
  */
 function writeHoistedFonts(writer: Writer): void {
-  const { firstSheet, head } = writer.hoist
   const pending = hoistedRules(writer.hoist)
   if (pending.length === 0) return
-  const sheetAt =
-    firstSheet === undefined ? -1 : nodesOf(firstSheet.parent).indexOf(firstSheet.style)
-  const place =
-    firstSheet !== undefined && sheetAt >= 0
-      ? { siblings: nodesOf(firstSheet.parent), at: sheetAt }
-      : head && { siblings: nodesOf(head.element), at: head.scaffoldLength }
+  const place = placeOfHoistedStyle(writer.hoist)
   if (place === undefined) return
   const style = openElement(writer, 'style', [])
   place.siblings.splice(place.at, 0, style)

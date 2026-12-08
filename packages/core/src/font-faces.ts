@@ -201,7 +201,7 @@ export function splitFontFaces(
 export interface FontHoist {
   /** The rules taken out of shadow-root sheets by what they say, in the order their sheets were written. */
   rules: Map<string, CssSegment[]>
-  /** The first document-scope sheet written, which the rules' `style` goes before. */
+  /** The first document-scope sheet written, with or without a `media`; the rules' `style` goes before it. */
   firstSheet: { style: TreeElement; parent: TreeElement } | undefined
   /** The text of each document-scope sheet written with no `media`, to know which rules the document already holds. */
   documentSheets: CssSegment[][]
@@ -268,7 +268,7 @@ export function holdHoisted(
 
 /** The held rules in order, less those that a document sheet already holds word for word, at its top level or inside a wrapper. */
 export function hoistedRules(hoist: FontHoist): CssSegment[] {
-  // Most pages hold no shadow font rule, and then no document sheet needs to be read again.
+  // Most pages hold no shadow font rule. Without one, skip the work below: it splits every document sheet again.
   if (hoist.rules.size === 0) return []
   const carried = new Set(
     hoist.documentSheets.flatMap((sheet) => splitFontFaces(sheet).fontFaces.map(ruleKey)),

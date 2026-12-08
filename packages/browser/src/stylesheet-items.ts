@@ -286,15 +286,21 @@ export function resolveStylesheets(
   // What relative references in a frame's `style` attributes resolve against; its record comes first.
   const baseOfFrame = tools.plain() as unknown as Record<FrameId, string | undefined>
   let hasNotedTimeline = false
-  // A font of an address that the page never asked for is not a lost resource: it was not used.
-  const isUnusedFont = (address: string, frame: FrameId): boolean => {
-    if (startsWith(address, 'data:') || isKnown(requests, address)) return false
+  // Notes, once, that a top-frame font is fetched because the timeline could not say if it was used.
+  const noteUntrustedTimeline = (frame: FrameId): void => {
     const timeline = options.fontTimeline
     // Only the top frame has a timeline to doubt: the fonts of another frame are always fetched.
-    if (timeline?.kind === 'untrusted' && frame === TOP_FRAME && !hasNotedTimeline) {
-      hasNotedTimeline = true
-      tools.append(notes, { code: 'font-timeline-untrusted', detail: timeline.doubt })
-    }
+    if (timeline?.kind !== 'untrusted' || frame !== TOP_FRAME || hasNotedTimeline) return
+    hasNotedTimeline = true
+    tools.append(notes, { code: 'font-timeline-untrusted', detail: timeline.doubt })
+  }
+  // A `data:` font has its bytes already, and an address that an image request names is fetched anyway.
+  const isLeftToTimeline = (address: string): boolean =>
+    !startsWith(address, 'data:') && !isKnown(requests, address)
+  // A font of an address that the page never asked for is not a lost resource: it was not used.
+  const isUnusedFont = (address: string, frame: FrameId): boolean => {
+    if (!isLeftToTimeline(address)) return false
+    const timeline = options.fontTimeline
     const timelineSaysNo = timeline?.kind === 'trusted' && !timeline.wasLoaded(address, frame)
     const tableSaysNo = wasLoaded !== undefined && !wasLoaded(address)
     return timelineSaysNo || tableSaysNo
@@ -306,6 +312,7 @@ export function resolveStylesheets(
       if (!isFetchable(address)) return undefined
       // The page never used this font: `'omit'` drops its `src` entry, with no loss and no request.
       if (context === 'font' && isUnusedFont(address, frame)) return 'omit'
+      if (context === 'font' && isLeftToTimeline(address)) noteUntrustedTimeline(frame)
       // An address that no image named and the page never asked for has no bytes: it is left out, not failed.
       if (wasLoaded !== undefined && !isKnown(requests, address) && !wasLoaded(address)) {
         if (!startsWith(address, 'data:')) {

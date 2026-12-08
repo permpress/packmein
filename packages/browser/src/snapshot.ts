@@ -210,7 +210,7 @@ export async function snapshotWith(
     {
       fonts: read.fonts as FontsOption | undefined,
       // `local` and `omit` fetch no font, so there is nothing for the timeline to decide.
-      ...(read.fonts === undefined || read.fonts === 'embed'
+      ...((read.fonts ?? 'embed') === 'embed'
         ? { fontTimeline: fontsLoadedBy(installed.saved, document) }
         : {}),
     },
