@@ -93,7 +93,7 @@ const NONE_AT_LOAD = { eagerBudgetBytes: 0 }
 
 const page = (...bodies: string[]) => html(bodies.join(''))
 
-test('a revalidated 304 image is served by the content read', BROWSER_TEST, async () => {
+test('a revalidated 304 image is served by the network read', BROWSER_TEST, async () => {
   await withRun(
     () => ({
       '/page.html': page('<img src="/e.png">'),
@@ -110,7 +110,7 @@ test('a revalidated 304 image is served by the content read', BROWSER_TEST, asyn
         [200, 304],
       )
       const { header, bytes } = await handedOver(late, `${a}/e.png`)
-      assert.deepEqual([header.status, header.via], ['loaded', 'content'])
+      assert.deepEqual([header.status, header.via], ['loaded', 'network'])
       assert.deepEqual(bytes, PIXEL)
     },
   )
@@ -304,8 +304,8 @@ test(
     await withRun(
       () => ({
         // The script's `fetch` makes a resource that the frame's resource tree does not list, so Chrome
-        // reports no `contentSize` for it. Cache answers of listed resources do report one (0 for a
-        // revalidated 304), so they keep the content read.
+        // reports no `contentSize` for it. A listed cache answer reports its size, except a
+        // revalidated 304, which reports 0 and counts as unknown too.
         '/page.html': page('<script>fetch("/f.png")</script>'),
         '/f.png': png({ headers: CACHED }),
       }),
