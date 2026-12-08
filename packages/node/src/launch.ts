@@ -110,7 +110,7 @@ export interface LaunchChromeOptions {
   /**
    * `false` (the default) refuses every request of the browser to a private, loopback or
    * link-local address, and to a name that resolves to one. `true` allows those, and still
-   * refuses cloud metadata addresses. The proxy that enforces this listens on a random loopback
+   * refuses cloud metadata addresses, which include all of `169.254.0.0/16`. The proxy that enforces this listens on a random loopback
    * port and has no credentials, so while the browser runs any local process can use it: with
    * `true`, as a relay into the private network.
    */
