@@ -4,8 +4,11 @@ import { PackmeinError } from './errors.ts'
 import type { CssResourceSegment, CssSegment } from './records.ts'
 import type { TreeElement } from './tree.ts'
 
-/** At-rules whose block may hold an `@font-face` rule, and which then travel with it. */
-const WRAPPING_RULES: ReadonlySet<string> = new Set(['media', 'supports', 'layer', 'container'])
+/**
+ * At-rules whose block may hold an `@font-face` rule, and which then travel with it. `@layer` is
+ * left out: moving a layer block would declare its layer early and change the order of the layers.
+ */
+const WRAPPING_RULES: ReadonlySet<string> = new Set(['media', 'supports', 'container'])
 
 /** A piece of the sheet text: from `start` up to but not including `end`. */
 type Range = readonly [start: number, end: number]
@@ -144,7 +147,8 @@ export function splitFontFaces(segments: readonly CssSegment[]): FontFaceSplit {
         index = tokens.afterGroup(index)
         break
       case T.Semicolon:
-        statement = NO_STATEMENT
+        // A `;` ends an at-rule statement; a selector runs on through it until its `{`.
+        if (statement.name !== undefined) statement = NO_STATEMENT
         index += 1
         break
       case T.LeftCurlyBracket: {
@@ -175,8 +179,8 @@ export function splitFontFaces(segments: readonly CssSegment[]): FontFaceSplit {
             tokens.starts[index] as number,
             tokens.ends[index] as number,
           ])
+          statement = NO_STATEMENT
         }
-        statement = NO_STATEMENT
         index += 1
         break
       default:
@@ -224,6 +228,16 @@ function saying(segments: readonly CssSegment[]): string {
     .join('')
 }
 
+function hasBalancedParentheses(text: string): boolean {
+  let open = 0
+  for (const char of text) {
+    if (char === '(') open += 1
+    else if (char === ')') open -= 1
+    if (open < 0) return false
+  }
+  return open === 0
+}
+
 /**
  * Keeps `rules` to be written at the document, each under the sheet's own `media`, which a
  * hoisted rule would otherwise lose. A rule that another shadow root already declared the same way
@@ -234,6 +248,8 @@ export function holdHoisted(
   rules: readonly CssSegment[][],
   media: string | undefined,
 ): void {
+  // An unclosed parenthesis in a `media` would swallow every rule written after it.
+  if (media !== undefined && !hasBalancedParentheses(media)) return
   for (const rule of rules) {
     const written = media === undefined ? rule : [`@media ${media}{`, ...rule, '}']
     const key = saying(written)
@@ -241,12 +257,14 @@ export function holdHoisted(
   }
 }
 
-/** The held rules in order, less those that the carrier sheet already says word for word. */
+/** The held rules in order, less those that the carrier sheet already holds word for word at its top level. */
 export function hoistedRules(hoist: FontHoist): CssSegment[] {
-  const carried = hoist.carrier === undefined ? '' : saying(hoist.carrier.segments)
+  const carried = new Set(
+    hoist.carrier === undefined ? [] : splitFontFaces(hoist.carrier.segments).fontFaces.map(saying),
+  )
   const rules: CssSegment[] = []
   for (const [key, rule] of hoist.rules) {
-    if (!carried.includes(key)) rules.push(...rule)
+    if (!carried.has(key)) rules.push(...rule)
   }
   return rules
 }

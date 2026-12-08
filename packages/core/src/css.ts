@@ -76,6 +76,9 @@ const LEGACY_LOADER_PROPERTIES: ReadonlySet<string> = new Set([
   '-ms-behavior',
   '-moz-binding',
 ])
+/** What a `font-source` part is called when it is a whole `@font-face` rule. */
+export const FONT_FACE_RULE = '@font-face rule'
+
 /** The most code units of an address or at-rule that a `NeutralizedPart` names. */
 const MAX_REPORTED_NAME_LENGTH = 200
 
@@ -146,6 +149,8 @@ class Rewriter {
   private declaration: Declaration | undefined
   /** Where the `@font-face` rule being read began, so that a rule left with no source can be removed whole. */
   private fontFaceStart: Mark | undefined
+  /** Where `@font-face` stood when it began a statement; the rule's own mark once its block opens. */
+  private fontFaceKeywordAt: Mark | undefined
   /** A font `src` of the `@font-face` rule being read was removed with no entry left. */
   private fontFaceLostSource = false
 
@@ -288,7 +293,10 @@ class Rewriter {
   private openBlock(index: number): number {
     const isNested = this.isInsideGroup
     const isFontFace = !isNested && this.atRuleName === 'font-face'
-    if (isFontFace) this.fontFaceLostSource = false
+    if (isFontFace) {
+      this.fontFaceLostSource = false
+      this.fontFaceStart = this.fontFaceKeywordAt
+    }
     this.stack.push(isFontFace ? 'font-face' : 'curly')
     this.out.text('{')
     this.atRuleName = undefined
@@ -317,7 +325,7 @@ class Rewriter {
   private removeFontFaceRule(): void {
     if (this.fontFaceStart === undefined) return
     this.out.rewind(this.fontFaceStart)
-    this.out.neutralize({ what: 'font-source', name: '@font-face rule' })
+    this.out.neutralize({ what: 'font-source', name: FONT_FACE_RULE })
     this.fontFaceLostSource = false
   }
 
@@ -406,7 +414,10 @@ class Rewriter {
   private atKeyword(index: number): number {
     const name = decodeEscapes(this.tokens.raw(index).slice(1)).toLowerCase()
     if (!REMOVED_AT_RULES.has(name)) {
-      if (name === 'font-face' && this.startsStatement) this.fontFaceStart = this.out.mark()
+      // A keyword that does not begin its statement (`a @font-face{}`) is no rule that can be removed whole.
+      if (name === 'font-face') {
+        this.fontFaceKeywordAt = this.startsStatement ? this.out.mark() : undefined
+      }
       this.atRuleName ??= name
       return this.copy(index)
     }

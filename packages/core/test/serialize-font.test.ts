@@ -250,14 +250,14 @@ test('splitFontFaces reads escapes in the keyword and keeps the order of what st
   assert.deepEqual(split.rest, ['a{}b{}@MEDIA print{c{}}'])
 })
 
-test('splitFontFaces takes a nested wrapper from layer, supports and container', () => {
+test('splitFontFaces takes a nested wrapper from media, supports and container', () => {
   const split = splitFontFaces([
-    '@layer l{@supports (a:b){@container (width>1px){@font-face{font-family:x}}}}',
+    '@media m{@supports (a:b){@container (width>1px){@font-face{font-family:x}}}}',
   ])
   assert.equal(split.count, 1)
   assert.equal(
     split.fontFaces.join(''),
-    '@layer l{@supports (a:b){@container (width>1px){@font-face{font-family:x}}}}',
+    '@media m{@supports (a:b){@container (width>1px){@font-face{font-family:x}}}}',
   )
 })
 
@@ -323,4 +323,61 @@ test('rules that differ in a handle are both written', () => {
     sheet([FACE, font('g'), '}'], { scope: SHADOW }),
   ])
   assert.equal(bodyHtml(result).split('@font-face').length, 3)
+})
+
+test('a font rule written after a keyword that is not a statement start does not remove the rules before it', () => {
+  const text = '@font-face{font-family:A;src:local(A)}p{margin:0}a @font-face{font-family:B;src:'
+  const rewritten = rewriteSegments([text, font('f'), '}'], { omitFontSources: true })
+  assert.match(
+    rewritten.segments.join(''),
+    /^@font-face\{font-family:A;src:local\(A\)\}p\{margin:0\}/,
+  )
+})
+
+test("fonts 'omit' also removes a handle in a font rule that no wrapper reaches, with no lost resource", () => {
+  const result = serialize(
+    [h('p', {}, 'x')],
+    [sheet(['a{@font-face{font-family:f;src:', font('missing'), '}}'])],
+    'omit',
+  )
+  assert.deepEqual(
+    result.losses.map((loss) => loss.code),
+    ['font-omitted'],
+  )
+})
+
+test('a layer block is not moved, so the order of the layers stays', () => {
+  const result = serialize(shadowPage(), [
+    sheet(['p{}']),
+    sheet(['@layer theme, base;']),
+    sheet(['@layer base{', FACE, font('f'), '}}'], { scope: SHADOW }),
+  ])
+  assert.doesNotMatch(bodyHtml(result), /<style>p\{\}@layer base/)
+})
+
+test('a carrier rule inside @media does not stand for the same rule at the top level', () => {
+  const result = serialize(shadowPage(), [
+    sheet(['@media print{', FACE, font('f'), '}}']),
+    sheet([FACE, font('f'), '}'], { scope: SHADOW }),
+  ])
+  assert.equal(bodyHtml(result).split('@font-face').length, 3)
+})
+
+test('a media with an unclosed parenthesis hides no rule of another root', () => {
+  const hosts = [withShadow(h('div'), ['a']), withShadow(h('div'), ['b'])]
+  const result = serialize(hosts, [
+    sheet(['p{}']),
+    sheet([FACE, font('f'), '}'], { scope: SHADOW, media: '(' }),
+    sheet([FACE, font('g'), '}'], { scope: 8 }),
+  ])
+  assert.doesNotMatch(bodyHtml(result), /@media/)
+  assert.equal(result.uses.length, 1)
+})
+
+test('a selector that runs through a semicolon is closed with an empty block', () => {
+  const result = serialize(shadowPage(), [
+    sheet(['p{} q;']),
+    sheet([FACE, font('f'), '}'], { scope: SHADOW }),
+  ])
+  assert.match(bodyHtml(result), /<style>p\{\} q;\{\}@font-face/)
 })

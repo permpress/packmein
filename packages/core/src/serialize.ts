@@ -530,7 +530,7 @@ function writtenSheetText(writer: Writer, segments: readonly CssSegment[]): stri
  */
 function sheetSegments(writer: Writer, sheet: StylesheetRecord): CssSegment[] | undefined {
   const fonts = writer.context.fonts ?? 'embed'
-  const segments = rewrittenSegments(writer.log, sheet.segments, SHEET_SITE, fonts === 'local')
+  const segments = rewrittenSegments(writer.log, sheet.segments, SHEET_SITE, fonts)
   const isInShadowRoot = sheet.scope !== DOCUMENT_SCOPE
   if (segments === undefined || (fonts !== 'omit' && !isInShadowRoot)) return segments
   const split = splitFontFaces(segments)

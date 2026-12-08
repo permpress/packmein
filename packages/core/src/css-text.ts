@@ -1,9 +1,10 @@
-import { rewriteSegments } from './css.ts'
+import { FONT_FACE_RULE, rewriteSegments } from './css.ts'
 import { cssViolation } from './css-check.ts'
 import { CssTooLongError } from './css-output.ts'
 import { PackmeinError } from './errors.ts'
 import { RECORD_LIMITS } from './limits.ts'
 import type { LossLog } from './losses.ts'
+import type { FontsOption } from './options.ts'
 import type { AttributeValue, CssResourceSegment, CssSegment } from './records.ts'
 import { cleanCss, HANDLE_WRITTEN_LENGTH } from './sheets.ts'
 
@@ -45,18 +46,23 @@ function isTooLongOnceWritten(segments: readonly CssSegment[]): boolean {
   return length > RECORD_LIMITS.textLength
 }
 
+/** Under `local` each removed source counts; under `omit` only each removed rule does, so that a count is a count of rules. */
+function noteFontSource(log: LossLog, name: string, fonts: FontsOption): void {
+  if (fonts === 'local' || name === FONT_FACE_RULE) log.note('font-omitted', fonts)
+}
+
 /**
  * The segments of a sheet or a `style` attribute after the rewriter has neutralized what the file
  * may not load, noting each loss, or `undefined` when it is too long once written. Text is cleaned
  * before it is read, so that the rewriter reads exactly what is written: a control character is a
- * delimiter in CSS, and the replacement that follows it is part of a name. `omitFontSources`
- * removes the font handles, each noted as `font-omitted`.
+ * delimiter in CSS, and the replacement that follows it is part of a name. `fonts` other than
+ * `embed` removes the font handles, each noted as `font-omitted`.
  */
 export function rewrittenSegments(
   log: LossLog,
   segments: readonly CssSegment[],
   site: RewriteSite,
-  omitFontSources = false,
+  fonts: FontsOption = 'embed',
 ): CssSegment[] | undefined {
   let hadControlCharacter = false
   const cleaned = segments.map((segment) => {
@@ -68,11 +74,11 @@ export function rewrittenSegments(
   if (hadControlCharacter) log.note('control-character-replaced', site.place)
   const rewritten = rewriteSegments(cleaned, {
     isDeclarationList: site.isDeclarationList,
-    omitFontSources,
+    omitFontSources: fonts !== 'embed',
   })
   for (const part of rewritten.neutralized) {
     if (part.what === 'reference') log.note('reference-dropped', site.reference)
-    else if (part.what === 'font-source') log.note('font-omitted', 'local')
+    else if (part.what === 'font-source') noteFontSource(log, part.name, fonts)
     else log.note('style-dropped', part.name)
   }
   if (isTooLongOnceWritten(rewritten.segments)) {

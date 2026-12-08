@@ -255,7 +255,8 @@ export async function snapshotWith(
     shadowRoots: walked.shadowRoots,
     ...flags,
     url: walked.url,
-    options,
+    // The value read once above, so that a getter cannot give the browser side and the packer different answers.
+    options: read.fonts === undefined ? options : { ...options, fonts: read.fonts as FontsOption },
   })
   return { bytes: output.bytes(), report }
 }
