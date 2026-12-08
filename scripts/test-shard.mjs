@@ -44,6 +44,7 @@ export const SLOW_TESTS = new Map([
   ['packages/harness/test/offline-planted.test.ts', 66],
   ['packages/harness/test/offline-lifecycle.test.ts', 62],
   ['packages/harness/test/hostile.test.ts', 45],
+  ['packages/harness/test/snapshot-font.test.ts', 45], // an estimate: 35 s locally for three modes, plus the font-shadow file in three engines
   ['packages/harness/test/cdp-navigate.test.ts', 38],
   ['packages/harness/test/repair-browser.test.ts', 35],
   ['packages/harness/test/cdp-bytes.test.ts', 30],

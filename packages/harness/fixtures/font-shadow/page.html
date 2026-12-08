@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Web font in a shadow tree</title>
+    <style>
+      @font-face {
+        font-family: "Packmein Boxes";
+        src: url("{{ORIGIN_B}}/font/boxes.ttf") format("truetype");
+      }
+    </style>
+  </head>
+  <body>
+    <p>The next line is in a shadow tree, which declares the font again.</p>
+    <div>
+      <template shadowrootmode="open">
+        <style>
+          @font-face {
+            font-family: "Packmein Boxes";
+            src: url("{{ORIGIN_B}}/font/boxes.ttf") format("truetype");
+          }
+          .boxes {
+            font: 48px "Packmein Boxes", monospace;
+          }
+        </style>
+        <p class="boxes">ABC CAB</p>
+      </template>
+    </div>
+  </body>
+</html>

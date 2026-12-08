@@ -1,0 +1,35 @@
+{
+  "entry": "page.html",
+  "routes": {
+    "page": {
+      "text": ["Six subsets of one font, of which the text uses three.", "ABC CAB"],
+      "resources": [
+        "{{ORIGIN_B}}/font-modes/a.ttf",
+        "{{ORIGIN_B}}/font-modes/b.ttf",
+        "{{ORIGIN_B}}/font-modes/c.ttf"
+      ],
+      "losses": []
+    },
+    "chrome": {
+      "text": ["Six subsets of one font, of which the text uses three.", "ABC CAB"],
+      "resources": [
+        "{{ORIGIN_B}}/font-modes/a.ttf",
+        "{{ORIGIN_B}}/font-modes/b.ttf",
+        "{{ORIGIN_B}}/font-modes/c.ttf"
+      ],
+      "losses": []
+    },
+    "static": {
+      "text": ["Six subsets of one font, of which the text uses three.", "ABC CAB"],
+      "resources": [
+        "{{ORIGIN_B}}/font-modes/a.ttf",
+        "{{ORIGIN_B}}/font-modes/b.ttf",
+        "{{ORIGIN_B}}/font-modes/c.ttf",
+        "{{ORIGIN_B}}/font-modes/d.ttf",
+        "{{ORIGIN_B}}/font-modes/e.ttf",
+        "{{ORIGIN_B}}/font-modes/f.ttf"
+      ],
+      "losses": []
+    }
+  }
+}

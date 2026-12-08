@@ -2,6 +2,7 @@
 // can reach only the sinkhole. The sealed Chrome speaks `DevTools`; this wraps it as the
 // `CdpConnection` that `CdpClient` takes. For tests only: the product connects through
 // `@packmein/node`.
+import { after, before } from 'node:test'
 import {
   applyPageSettings,
   applyViewport,
@@ -18,6 +19,7 @@ import {
 } from '@packmein/cdp'
 import type { CaptureItem, CaptureRecord, Sink } from '@packmein/core'
 import { type DevTools, type IsolatedChromeOptions, withIsolatedChrome } from '../src/chrome.ts'
+import { type FixtureServer, startFixtureServer } from '../src/server.ts'
 import { startSinkhole } from '../src/sinkhole.ts'
 import { withinLimit } from './step-limit.ts'
 
@@ -170,4 +172,19 @@ export function packPage(
     },
     tabSettings,
   )
+}
+
+/** The fixture server of one test file, started before its tests and closed after them; Bun skips the tests that need it, so it starts none. */
+export function useFixtureServer(): () => FixtureServer {
+  let server: FixtureServer | undefined
+  before(async () => {
+    if (!('bun' in process.versions)) server = await startFixtureServer()
+  })
+  after(async () => {
+    await server?.close()
+  })
+  return () => {
+    if (server === undefined) throw new Error('the fixture server did not start')
+    return server
+  }
 }

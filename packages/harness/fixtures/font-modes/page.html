@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Web fonts in subsets</title>
+    <style>
+      @font-face {
+        font-family: "Packmein Boxes";
+        src: local("Packmein Not Installed"), url("{{ORIGIN_B}}/font-modes/a.ttf") format("truetype");
+        unicode-range: U+0041;
+      }
+      @font-face {
+        font-family: "Packmein Boxes";
+        src: local("Packmein Not Installed"), url("{{ORIGIN_B}}/font-modes/b.ttf") format("truetype");
+        unicode-range: U+0042;
+      }
+      @font-face {
+        font-family: "Packmein Boxes";
+        src: local("Packmein Not Installed"), url("{{ORIGIN_B}}/font-modes/c.ttf") format("truetype");
+        unicode-range: U+0043;
+      }
+      @font-face {
+        font-family: "Packmein Boxes";
+        src: local("Packmein Not Installed"), url("{{ORIGIN_B}}/font-modes/d.ttf") format("truetype");
+        unicode-range: U+0044;
+      }
+      @font-face {
+        font-family: "Packmein Boxes";
+        src: local("Packmein Not Installed"), url("{{ORIGIN_B}}/font-modes/e.ttf") format("truetype");
+        unicode-range: U+0045;
+      }
+      @font-face {
+        font-family: "Packmein Boxes";
+        src: local("Packmein Not Installed"), url("{{ORIGIN_B}}/font-modes/f.ttf") format("truetype");
+        unicode-range: U+0046;
+      }
+      .boxes {
+        font: 48px "Packmein Boxes", monospace;
+      }
+    </style>
+  </head>
+  <body>
+    <p>Six subsets of one font, of which the text uses three.</p>
+    <p class="boxes">ABC CAB</p>
+  </body>
+</html>
