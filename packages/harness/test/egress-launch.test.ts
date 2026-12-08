@@ -121,6 +121,7 @@ test(
           '169.254.169.254',
           '168.63.129.16',
           '[fd00:ec2::254]',
+          // Other members of the metadata ranges.
           '169.254.7.7',
           '[fd00:ec2::7]',
           '[fd20:ce::7]',

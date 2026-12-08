@@ -183,7 +183,7 @@ test('with allowPrivateNetwork a loopback name connects, and metadata addresses 
     assert.equal((await ask(proxy.port, request('127.0.0.1', 80))).code, 0)
     assert.equal((await ask(proxy.port, request('fixture.test', 80))).code, 0)
     assert.equal((await ask(proxy.port, request('localhost', 80))).code, HOST_UNREACHABLE)
-    for (const name of [
+    const metadataNames = [
       '169.254.169.254',
       'fd00:ec2::254',
       '168.63.129.16',
@@ -191,12 +191,13 @@ test('with allowPrivateNetwork a loopback name connects, and metadata addresses 
       '169.254.7.7',
       'fd20:ce::7',
       'range.test',
-    ]) {
+    ]
+    for (const name of metadataNames) {
       assert.equal((await ask(proxy.port, request(name, 80))).code, NOT_ALLOWED, name)
     }
     assert.deepEqual(seen, ['127.0.0.1', '127.0.0.1'])
     const metadata = proxy.refused().filter(({ addressClass }) => addressClass === 'metadata')
-    assert.equal(metadata.length, 7)
+    assert.equal(metadata.length, metadataNames.length)
   })
 })
 

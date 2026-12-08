@@ -12,7 +12,7 @@
 export type AddressClass =
   /** Reachable on the public internet. The only class that is allowed by default. */
   | 'public'
-  /** Loopback, private, link-local or shared address space: allowed only with `allowPrivateNetwork`. */
+  /** Loopback, private, shared or IPv6 link-local address space: allowed only with `allowPrivateNetwork`. */
   | 'local'
   /** Multicast, documentation, benchmarking, transition and other ranges nobody may reach. */
   | 'reserved'
@@ -125,11 +125,10 @@ function classifyByRanges(bytes: Bytes, ranges: readonly Range[]): AddressClass 
   return ranges.find((range) => inRange(bytes, range))?.addressClass
 }
 
-// Cloud metadata and credential services are refused even with `allowPrivateNetwork`. The rule is
-// whole ranges and exact addresses: the ranges hold every known metadata address of their cloud
-// (169.254.169.254, 169.254.170.2, 169.254.170.23, 169.254.0.23, fd00:ec2::254, fd00:ec2::23,
-// fd20:ce::254, fd00:c1::a9fe:a9fe) and a margin around them. A metadata range comes first in its
-// table, so the `local` range that holds it never reaches it.
+// Cloud metadata and credential services are refused even with `allowPrivateNetwork`. Each range
+// covers a cloud's known metadata addresses and a margin around them, so a new address in the
+// same block is refused too. They sit first in their tables because the first match wins, and
+// `local` ranges (`fc00::/7`) hold some of them.
 const METADATA_IPV4_RANGES: readonly Range[] = [
   parseRange('169.254.0.0/16', 'metadata'), // link-local: AWS, Google Cloud, Azure, OpenStack, Tencent
   parseRange('168.63.129.16/32', 'metadata'), // Azure's wire server: public space, no other range refuses it
@@ -143,6 +142,7 @@ const METADATA_IPV6_RANGES: readonly Range[] = [
 
 // IPv4 special-purpose registry. 255.255.255.255 (limited broadcast) lies inside 240.0.0.0/4.
 const IPV4_RANGES: readonly Range[] = [
+  // Metadata ranges first: they must win over the local ranges below.
   ...METADATA_IPV4_RANGES,
   parseRange('0.0.0.0/8', 'local'),
   parseRange('10.0.0.0/8', 'local'),
@@ -167,6 +167,7 @@ const IPV4_RANGES: readonly Range[] = [
 // The first match wins, so a narrower range comes before the wider one that holds it. Mapped
 // addresses (`::ffff:0:0/96`) are judged by `embeddedIPv4` and are not in this table.
 const IPV6_RANGES: readonly Range[] = [
+  // Metadata ranges first: they must win over the local ranges below.
   ...METADATA_IPV6_RANGES,
   // `::` and `::1`. The rest of `::/96` (IPv4-compatible, deprecated) and `::ffff:0:0:0/96`
   // (translated) are not routed from a host, and the kernel may tunnel them, so they are refused
