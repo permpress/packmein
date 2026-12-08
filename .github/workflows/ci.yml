@@ -145,7 +145,7 @@ jobs:
       # change only with that dependency. Chrome comes with the runner. Every shard installs them,
       # because more than one test file opens them, and which shard holds those files can change.
       # The script retries: apt downloads have stalled this step for its whole 10 minutes, and a rerun
-      # passed. Three tries of 3 minutes fit in the 10. Nothing is cached: the time went to apt, not to
+      # passed. Three tries of under 3 minutes fit in the 10. Nothing is cached: the time went to apt, not to
       # the browser builds, and actions/cache is not in actions.lock.
       - name: Install the Firefox and WebKit builds
         run: scripts/install-browsers.sh

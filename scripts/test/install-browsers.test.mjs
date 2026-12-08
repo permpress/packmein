@@ -13,6 +13,8 @@ const options = { skip: !hasTimeout && 'GNU timeout is not installed' }
 function runScript(command, extraEnv = {}) {
   return spawnSync(script, command, {
     encoding: 'utf8',
+    timeout: 60_000,
+    // GITHUB_ACTIONS stays out of the environment on purpose: the script would run sudo.
     env: { PATH: process.env.PATH, INSTALL_PAUSE_SECONDS: '0', ...extraEnv },
   })
 }
