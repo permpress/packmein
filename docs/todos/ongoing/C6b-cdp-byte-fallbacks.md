@@ -48,15 +48,15 @@ Rescue what the load-time read misses, in the order E3 gave, with checks at each
 
 ## Steps
 
-- [ ] Also take over what C6a records as `text-recoded`: read such stylesheets through the network method.
-- [ ] Order: load (C6a), then `Page.getResourceContent({ frameId, url })`, then `Network.loadNetworkResource({ frameId, url, options: { disableCache: false, includeCredentials: false } })`, then for `blob:` an `fetch` evaluated in the frame's isolated world. Stop at the first answer that passes the checks.
-- [ ] Checks for every method: status below 400 for the network read (`success` and `httpStatusCode`); not 206; not empty unless 204; length at most `resourceBytes`. A content read of a text type is marked `reencoded: true` internally and used only when no other method answered.
-- [ ] Network read: request the stream with `IO.read({ handle, size: 4 MiB })` until `eof`, joining into at most `resourceBytes`; always `IO.close`, also on error and abort. Read from the frame that owns the request; on a CSP refusal retry once from the nearest same-origin ancestor frame (E3: "asked through the top frame" worked).
-- [ ] Set `via: 'content'`, `'network'` or `'isolated-fetch'`. The report documents that `network` and `isolated-fetch` results may differ from the bytes the page displayed. Decided (D74): no new field; `via` carries it. Whether the report needs an explicit flag or an informational loss (`resource-refetched`, classified as dropping no content) is an owner question.
-- [ ] Cookies: `includeCredentials: false` is not "cookies off" (E3, D17). With `cookies: 'off'` the browser's own setting holds (C7a). With `isolated` the network read may send cookies of the context; the README says so.
-- [ ] `blob:`: evaluate `fetch(url).then(r => r.arrayBuffer())` in the frame's isolated world, return base64 in slices of 4 MiB; abort on `resourceBytes`.
-- [ ] External fetch: **not built.** A fetch from the host bypasses Chrome's cookie rules, its proxy and C8d's policy, and E3 did not measure it. A resource that all three methods miss is `failed`, and C9b's report says why. Revisit only with a measurement and the owner's yes.
-- [ ] Tests for each fallback and each check, then docs.
+- [x] Also take over what C6a records as `text-recoded`: read such stylesheets through the network method.
+- [x] Order: load (C6a), then `Page.getResourceContent({ frameId, url })`, then `Network.loadNetworkResource({ frameId, url, options: { disableCache: false, includeCredentials: false } })`, then for `blob:` an `fetch` evaluated in the frame's isolated world. Stop at the first answer that passes the checks.
+- [x] Checks for every method: status below 400 for the network read (`success` and `httpStatusCode`); not 206; not empty unless 204; length at most `resourceBytes`. A content read of a text type is marked `reencoded: true` internally and used only when no other method answered.
+- [x] Network read: request the stream with `IO.read({ handle, size: 4 MiB })` until `eof`, joining into at most `resourceBytes`; always `IO.close`, also on error and abort. Read from the frame that owns the request; on a CSP refusal retry once from the nearest same-origin ancestor frame (E3: "asked through the top frame" worked).
+- [x] Set `via: 'content'`, `'network'` or `'isolated-fetch'`. The report documents that `network` and `isolated-fetch` results may differ from the bytes the page displayed. Decided (D74): no new field; `via` carries it. Whether the report needs an explicit flag or an informational loss (`resource-refetched`, classified as dropping no content) is an owner question.
+- [x] Cookies: `includeCredentials: false` is not "cookies off" (E3, D17). With `cookies: 'off'` the browser's own setting holds (C7a). With `isolated` the network read may send cookies of the context; the README says so.
+- [x] `blob:`: evaluate `fetch(url).then(r => r.arrayBuffer())` in the frame's isolated world, return base64 in slices of 4 MiB; abort on `resourceBytes`.
+- [x] External fetch: **not built.** A fetch from the host bypasses Chrome's cookie rules, its proxy and C8d's policy, and E3 did not measure it. A resource that all three methods miss is `failed`, and C9b's report says why. Revisit only with a measurement and the owner's yes.
+- [x] Tests for each fallback and each check, then docs.
 
 ## Edge cases (must be covered)
 
@@ -104,10 +104,10 @@ make ci
 
 ## Definition of done
 
-- [ ] Claimed: first commit moved this file `ready/` -> `ongoing/`
-- [ ] Follows the applicable guidelines
-- [ ] Both `/code-review` rounds run per `AGENTS.md`; findings and fixes in commit messages
-- [ ] `/write-readable-code` run if code changed; findings fixed or explained, listed in commit messages
-- [ ] Prose drafted with `/writing` and reviewed with `/writing-review`
-- [ ] `make check` and `make test` green
-- [ ] Moved `ongoing/` -> `done/` in the last work commit; plan updated; Implementation Record added
+- [x] Claimed: first commit moved this file `ready/` -> `ongoing/`
+- [x] Follows the applicable guidelines
+- [x] Both `/code-review` rounds run per `AGENTS.md`; findings and fixes in commit messages
+- [x] `/write-readable-code` run if code changed; findings fixed or explained, listed in commit messages
+- [x] Prose drafted with `/writing` and reviewed with `/writing-review`
+- [x] `make check` and `make test` green
+- [x] Moved `ongoing/` -> `done/` in the last work commit; plan updated; Implementation Record added

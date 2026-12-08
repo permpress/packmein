@@ -202,28 +202,24 @@ test(
   },
 )
 
-test(
-  'a network read of a missing file is refused and closes its stream',
-  BROWSER_TEST,
-  async () => {
-    await withRun(
-      () => ({ '/page.html': page('<img src="/e.png">'), '/e.png': png() }),
-      async ({ site, tab }) => {
-        const [a] = site.origins
-        await limited('page', navigate(tab, `${a}/page.html`))
-        const frameId = tab.table.byUrl(`${a}/e.png`)[0]?.frameId
-        const read = await limited(
-          'network read',
-          fromNetwork({ session: tab.page.session, frameId }, `${a}/nothing.png`, {
-            resourceBytes: MEBIBYTE,
-            messageChars: 32 * MEBIBYTE,
-          }),
-        )
-        assert.equal(read.kind, 'refused')
-      },
-    )
-  },
-)
+test('a network read of a missing file is a miss', BROWSER_TEST, async () => {
+  await withRun(
+    () => ({ '/page.html': page('<img src="/e.png">'), '/e.png': png() }),
+    async ({ site, tab }) => {
+      const [a] = site.origins
+      await limited('page', navigate(tab, `${a}/page.html`))
+      const frameId = tab.table.byUrl(`${a}/e.png`)[0]?.frameId
+      const read = await limited(
+        'network read',
+        fromNetwork({ session: tab.page.session, frameId }, `${a}/nothing.png`, {
+          resourceBytes: MEBIBYTE,
+          messageChars: 32 * MEBIBYTE,
+        }),
+      )
+      assert.equal(read.kind, 'miss')
+    },
+  )
+})
 
 test('a blob image made by script is read by an isolated-world fetch', BROWSER_TEST, async () => {
   await withRun(

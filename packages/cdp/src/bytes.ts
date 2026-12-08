@@ -110,17 +110,6 @@ function untilAborted<T>(work: Promise<T>, signal: AbortSignalLike | undefined):
   })
 }
 
-/** One signal that aborts when `signal` (any object with the abort interface) or `stop` does. */
-function untilEither(signal: AbortSignalLike | undefined, stop: AbortSignal): AbortSignal {
-  if (signal === undefined) return stop
-  const either = new AbortController()
-  const abort = () => either.abort(new PackmeinError('ABORTED', 'the capture was aborted'))
-  if (signal.aborted) abort()
-  signal.addEventListener('abort', abort, { once: true })
-  stop.addEventListener('abort', abort, { once: true })
-  return either.signal
-}
-
 /** The address of a request from the packer, which may be a getter or a Proxy: read once, and refused unless it is text. */
 function urlOf(request: ResourceRequest): string {
   let url: unknown
@@ -193,7 +182,7 @@ export class ByteFetcher {
    * `miss` outcomes carry the reason. The hook's `frame` is the packer's number for a frame, not
    * Chrome's id, so the requests of every frame are searched.
    */
-  async outcomeOf(url: string, signal?: AbortSignalLike): Promise<ByteOutcome> {
+  async outcomeOf(url: string): Promise<ByteOutcome> {
     this.#refuseAfterStop()
     const records = findRequests(this.#table, url)
     if (records.length === 0) {
@@ -201,7 +190,7 @@ export class ByteFetcher {
         kind: 'miss',
         reason: isNetworkUrl(url) ? 'not-requested' : 'not-network',
       }
-      return this.#rescued(url, undefined, miss, signal)
+      return this.#rescued(url, undefined, miss)
     }
     // One address may have been asked for twice, a revalidation or another frame's load. Any
     // request that gave bytes serves. Failing that, the latest miss is what a later method can
@@ -211,7 +200,7 @@ export class ByteFetcher {
     if (loaded !== undefined) return loaded
     const missIndex = outcomes.findLastIndex((outcome) => outcome.kind === 'miss')
     if (missIndex >= 0) {
-      return this.#rescued(url, records[missIndex], outcomes[missIndex] as ByteOutcome, signal)
+      return this.#rescued(url, records[missIndex], outcomes[missIndex] as ByteOutcome)
     }
     // `records` is not empty here, so there is a last outcome.
     return outcomes.at(-1) as ByteOutcome
@@ -257,16 +246,16 @@ export class ByteFetcher {
     url: string,
     record: RequestRecord | undefined,
     miss: ByteOutcome,
-    signal: AbortSignalLike | undefined,
   ): Promise<ByteOutcome> {
     if (miss.kind !== 'miss' || !canRescue(url, miss.reason)) return miss
+    this.#refuseAfterStop()
     const known = this.#rescues.get(url)
     if (known !== undefined) return known
-    const reason = miss.reason
+    // The rescue is shared by every caller of the address, so only a stop ends it; each caller
+    // stops waiting for it on its own signal.
     const attempt = this.#limiter
-      .run(() => this.#rescueNow(url, record, reason, miss, signal))
+      .run(() => this.#rescueNow(url, record, miss))
       .catch((error: unknown) => {
-        // A call that was aborted must not leave its failure for the next caller of the address.
         this.#rescues.delete(url)
         throw error
       })
@@ -277,11 +266,10 @@ export class ByteFetcher {
   async #rescueNow(
     url: string,
     record: RequestRecord | undefined,
-    reason: Extract<ByteOutcome, { kind: 'miss' }>['reason'],
-    miss: ByteOutcome,
-    signal: AbortSignalLike | undefined,
+    miss: Extract<ByteOutcome, { kind: 'miss' }>,
   ): Promise<ByteOutcome> {
-    const stopOrAbort = untilEither(signal, this.#stopping.signal)
+    // Waiting for a place in the limiter can outlast a stop.
+    this.#refuseAfterStop()
     const owner =
       record?.frameId === undefined
         ? undefined
@@ -292,27 +280,31 @@ export class ByteFetcher {
     const top = this.#tab && { session: this.#tab.page.session, frameId: undefined }
     const rescued = await rescue({
       url,
-      reason,
+      reason: miss.reason,
+      charset: record?.charset,
       owner,
       top,
-      ancestors: () => this.#ancestorsOf(owner?.frameId, record),
+      ancestors: () => this.#ancestorsOf(owner?.frameId),
       limits: { resourceBytes: this.#resourceBytes, messageChars: this.#messageChars },
-      signal: stopOrAbort,
+      signal: this.#stopping.signal,
     })
     if (rescued.kind === 'oversized') return { kind: 'oversized' }
     if (rescued.kind === 'none') return miss
-    const mediaType = record?.mimeType ?? rescued.mediaType
+    this.#refuseAfterStop()
+    const stored = await this.#store(
+      rescued.bytes,
+      record?.mimeType ?? rescued.mediaType,
+      rescued.via,
+    )
+    // Counted once kept, so that a failed write does not use up the eager budget.
     this.#heldBytes += rescued.bytes.length
-    return this.#store(rescued.bytes, mediaType, rescued.via)
+    return stored
   }
 
   /** The frames above `frameId` in the same origin, nearest first, each with the session that holds it. */
-  async #ancestorsOf(
-    frameId: string | undefined,
-    record: RequestRecord | undefined,
-  ): Promise<Place[]> {
+  async #ancestorsOf(frameId: string | undefined): Promise<Place[]> {
     const tab = this.#tab
-    if (tab === undefined || frameId === undefined || record === undefined) return []
+    if (tab === undefined || frameId === undefined) return []
     return ancestorsInOrigin(tab, this.#client, frameId)
   }
 
@@ -401,7 +393,7 @@ export class ByteFetcher {
     const url = urlOf(request)
     checkAborted()
     this.#refuseAfterStop()
-    const outcome = await untilAborted(this.outcomeOf(url, signal), signal)
+    const outcome = await untilAborted(this.outcomeOf(url), signal)
     checkAborted()
     this.#refuseAfterStop()
     const header = { kind: 'resource', handle: url, url } as const

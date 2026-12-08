@@ -1,4 +1,3 @@
-import { PackmeinError } from '@packmein/core'
 import { decodeBase64 } from './base64.ts'
 import { CdpError, type CdpSession } from './client.ts'
 
@@ -56,8 +55,7 @@ export async function readStream(
   const { maxBytes, messageChars, signal } = options
   const size = ioReadSize(messageChars)
   try {
-    if (size < 1)
-      throw new PackmeinError('INVALID_INPUT', 'the message limit is too small to read a stream')
+    if (size < 1) throw new CdpError('protocol', 'the message limit is too small to read a stream')
     const pieces: Uint8Array[] = []
     let total = 0
     let emptyReads = 0

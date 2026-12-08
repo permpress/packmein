@@ -334,3 +334,55 @@ test('the fetcher leaves a failed rescue as the miss, and a 404 is not rescued',
   assert.equal(methods.filter((method) => method === 'Page.getResourceContent').length, 1)
   await fetcher.stop()
 })
+
+test('decoded text is used as the last resort only for UTF-8 or no charset', async () => {
+  const latin1 = fakeSession(content({ content: 'text', base64Encoded: false }))
+  assert.deepEqual(await rescue(input(latin1.session, { charset: 'iso-8859-1' })), { kind: 'none' })
+  const utf8 = fakeSession(content({ content: 'text', base64Encoded: false }))
+  const result = await rescue(input(utf8.session, { charset: 'UTF-8' }))
+  assert.equal(result.kind === 'bytes' && result.via, 'content')
+})
+
+test('a 206 skips the content read, and a content read that Chrome says is large is left to the network read', async () => {
+  const partial = fakeSession(content({ content: base64Of('png'), base64Encoded: true }, OK_STREAM))
+  const first = await rescue(input(partial.session, { reason: 'partial-206' }))
+  assert.equal(first.kind === 'bytes' && first.via, 'network')
+  assert.equal(partial.calls.includes('Page.getResourceContent'), false)
+
+  const large = fakeSession((method, params) =>
+    method === 'Page.getResourceTree'
+      ? {
+          frameTree: {
+            frame: { id: 'f' },
+            resources: [{ url: 'http://a.test/x', contentSize: 10 * MIB }],
+          },
+        }
+      : content({ content: base64Of('png'), base64Encoded: true }, OK_STREAM)(method, params),
+  )
+  const second = await rescue(input(large.session))
+  assert.equal(second.kind === 'bytes' && second.via, 'network')
+  assert.equal(large.calls.includes('Page.getResourceContent'), false)
+})
+
+test('a network read that is aborted before its reply is used closes the stream and rejects', async () => {
+  const controller = new AbortController()
+  const { session, open } = fakeSession((method, params) => {
+    if (method === 'Network.loadNetworkResource') {
+      controller.abort(new Error('stopped'))
+      return { resource: OK_STREAM }
+    }
+    return streamOf(['x'])(method, params)
+  })
+  await assert.rejects(
+    fromNetwork(place(session), 'http://a.test/x', limits, controller.signal),
+    /stopped/,
+  )
+  assert.equal(open.size, 0)
+})
+
+test('a status of 400 or more is a miss, not a refusal that another frame is asked about', async () => {
+  const { session } = fakeSession(
+    networkAnswer({ success: true, httpStatusCode: 404, stream: 's' }),
+  )
+  assert.deepEqual(await fromNetwork(place(session), 'http://a.test/x', limits), { kind: 'miss' })
+})

@@ -30,6 +30,8 @@ export interface RescueInput {
   url: string
   /** Why the read at load gave nothing. */
   reason: MissReason
+  /** The charset the response named, if any. Text that Chrome decoded is used as the last resort only for UTF-8 or no charset. */
+  charset?: string | undefined
   /** The frame that made the request, when the page made one. */
   owner: Place | undefined
   /** The main frame, where a `blob:` is read when no request names its frame. */
@@ -70,6 +72,45 @@ async function orMiss(work: () => Promise<Attempt>): Promise<Attempt> {
   }
 }
 
+interface ResourceTreeNode {
+  frame?: { id?: unknown }
+  resources?: Array<{ url?: unknown; contentSize?: unknown }>
+  childFrames?: ResourceTreeNode[]
+}
+
+/** How many frames of the resource tree are searched: a hostile page can nest without end. */
+const MAX_TREE_NODES = 10_000
+
+/** The size that Chrome reports for a resource of a frame, when it reports one. */
+async function knownContentSize(place: Place, url: string): Promise<number | undefined> {
+  let frameTree: ResourceTreeNode | undefined
+  try {
+    const reply = await place.session.send<{ frameTree?: ResourceTreeNode }>('Page.getResourceTree')
+    frameTree = reply?.frameTree
+  } catch (error) {
+    // Without the tree the size is unknown, and the read goes on.
+    if (error instanceof CdpError && error.kind === 'command') return undefined
+    throw error
+  }
+  const pending: ResourceTreeNode[] = frameTree ? [frameTree] : []
+  for (let visited = 0; visited < MAX_TREE_NODES; visited += 1) {
+    const node = pending.pop()
+    if (node === undefined) return undefined
+    if (node.frame?.id === place.frameId && Array.isArray(node.resources)) {
+      const found = node.resources.find((resource) => resource?.url === url)
+      const size = found?.contentSize
+      return typeof size === 'number' && Number.isFinite(size) && size >= 0 ? size : undefined
+    }
+    if (Array.isArray(node.childFrames)) pending.push(...node.childFrames)
+  }
+  return undefined
+}
+
+/** The most that a content read may be known to hold before the network read is better: text escapes to six characters per byte. */
+function contentReadLimit(messageChars: number): number {
+  return Math.floor(Math.max(0, messageChars - 4096) / 6)
+}
+
 /** `Page.getResourceContent`: Chrome's own copy. A text type comes back decoded, so it is marked `reencoded`. */
 export async function fromContent(
   place: Place,
@@ -77,6 +118,9 @@ export async function fromContent(
   limits: RescueLimits,
   signal?: AbortSignal,
 ): Promise<Attempt> {
+  // A reply over the client's message limit closes the client, so a body that Chrome says is large goes to the network read.
+  const size = await knownContentSize(place, url)
+  if (size !== undefined && size > contentReadLimit(limits.messageChars)) return MISS
   const reply = await place.session.send(
     'Page.getResourceContent',
     { frameId: place.frameId, url },
@@ -101,12 +145,20 @@ interface NetworkResource {
   headers?: unknown
 }
 
+const MEDIA_TYPE = /^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/
+const MAX_MEDIA_TYPE_CHARS = 255
+
+/** A media type from the page or the server, kept only when it has the shape of one. */
+function validMediaType(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined
+  const type = value.split(';')[0]?.trim().toLowerCase() ?? ''
+  return type.length <= MAX_MEDIA_TYPE_CHARS && MEDIA_TYPE.test(type) ? type : undefined
+}
+
 function mediaTypeOf(headers: unknown): string | undefined {
   if (typeof headers !== 'object' || headers === null) return undefined
   for (const [name, value] of Object.entries(headers)) {
-    if (name.toLowerCase() === 'content-type' && typeof value === 'string') {
-      return value.split(';')[0]?.trim().toLowerCase() || undefined
-    }
+    if (name.toLowerCase() === 'content-type') return validMediaType(value)
   }
   return undefined
 }
@@ -115,15 +167,20 @@ function mediaTypeOf(headers: unknown): string | undefined {
 function usableStream(resource: NetworkResource): string | undefined {
   const { success, httpStatusCode, stream } = resource
   if (success !== true || typeof stream !== 'string') return undefined
-  if (typeof httpStatusCode !== 'number' || httpStatusCode >= 400 || httpStatusCode === 206)
-    return undefined
+  const isUsableStatus =
+    typeof httpStatusCode === 'number' &&
+    Number.isInteger(httpStatusCode) &&
+    httpStatusCode >= 200 &&
+    httpStatusCode < 400 &&
+    httpStatusCode !== 206
+  if (!isUsableStatus) return undefined
   return stream
 }
 
 /**
  * `Network.loadNetworkResource` from the frame, without cookies of its own (this is not "cookies
  * off": the context's setting holds) and with the cache allowed. The bytes may differ from those
- * the page showed. Answers `refused` when another frame may be tried.
+ * the page showed. Answers `refused` only when the frame's own policy refused the command, so that another frame may be tried; a bad status is a plain miss.
  */
 export async function fromNetwork(
   place: Place,
@@ -140,7 +197,8 @@ export async function fromNetwork(
         url,
         options: { disableCache: false, includeCredentials: false },
       },
-      signal ? { signal } : undefined,
+      // No signal: a reply that arrives after an abort would leave its stream open, so the abort is
+      // checked once the reply is here, and the stream is closed first.
     )
   } catch (error) {
     // A frame's content security policy is refused as a command error ("CSP violation").
@@ -149,10 +207,11 @@ export async function fromNetwork(
   }
   const resource = reply?.resource ?? {}
   const handle = usableStream(resource)
-  if (handle === undefined) {
-    // Close what Chrome opened even though the answer is refused.
+  if (handle === undefined || signal?.aborted) {
+    // Close what Chrome opened even though the answer is not used.
     if (typeof resource.stream === 'string') await closeStream(place.session, resource.stream)
-    return { kind: 'refused' }
+    signal?.throwIfAborted()
+    return MISS
   }
   const read = await readStream(place.session, handle, {
     ...limits,
@@ -165,8 +224,15 @@ export async function fromNetwork(
   return { kind: 'bytes', bytes: read.bytes, mediaType: mediaTypeOf(resource.headers) }
 }
 
-/** The slice of a blob that one read returns, before base64. */
+/** The most of a blob that one read returns, before base64. */
 const BLOB_SLICE_BYTES = 4 * 1024 * 1024
+/** Room in a message for the JSON around a slice. */
+const SLICE_SLACK_CHARS = 4096
+
+/** Base64 takes four characters for three bytes, so a slice is as long as a message allows. */
+function blobSliceBytes(messageChars: number): number {
+  return Math.min(BLOB_SLICE_BYTES, Math.floor(((messageChars - SLICE_SLACK_CHARS) * 3) / 4))
+}
 
 function randomName(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(12))
@@ -180,8 +246,8 @@ const keepBlob = (holder: string, url: string, limit: number): string => `(async
   return { size: blob.size, type: blob.type };
 })()`
 
-const sliceBlob = (holder: string, start: number): string => `(async () => {
-  const bytes = new Uint8Array(await globalThis[${JSON.stringify(holder)}].slice(${start}, ${start + BLOB_SLICE_BYTES}).arrayBuffer());
+const sliceBlob = (holder: string, start: number, sliceBytes: number): string => `(async () => {
+  const bytes = new Uint8Array(await globalThis[${JSON.stringify(holder)}].slice(${start}, ${start + sliceBytes}).arrayBuffer());
   let text = '';
   for (let at = 0; at < bytes.length; at += 8192) text += String.fromCharCode(...bytes.subarray(at, at + 8192));
   return btoa(text);
@@ -216,6 +282,8 @@ export async function fromBlob(
   signal?: AbortSignal,
 ): Promise<Attempt> {
   const { session } = place
+  const sliceBytes = blobSliceBytes(limits.messageChars)
+  if (sliceBytes < 1) return MISS
   const world = await createOrFindIsolatedWorld(
     session,
     randomName(),
@@ -236,21 +304,22 @@ export async function fromBlob(
     if (typeof size !== 'number' || !Number.isSafeInteger(size) || size < 0) return MISS
     if (size === 0) return MISS
     const bytes = new Uint8Array(size)
-    for (let start = 0; start < size; start += BLOB_SLICE_BYTES) {
+    for (let start = 0; start < size; start += sliceBytes) {
       const text = await evaluate<unknown>(
         session,
         world.contextId,
-        sliceBlob(holder, start),
+        sliceBlob(holder, start, sliceBytes),
         signal,
       )
       const piece = typeof text === 'string' ? decodeBase64(text) : undefined
-      if (piece === undefined || start + piece.length > size) return MISS
+      // A slice is as long as asked, except the last. A short one would leave a gap of zeros.
+      if (piece === undefined || piece.length !== Math.min(sliceBytes, size - start)) return MISS
       bytes.set(piece, start)
     }
     return {
       kind: 'bytes',
       bytes,
-      mediaType: typeof kept.type === 'string' && kept.type !== '' ? kept.type : undefined,
+      mediaType: validMediaType(kept.type),
     }
   } finally {
     await session
@@ -277,6 +346,13 @@ const RESCUABLE: ReadonlySet<MissReason> = new Set([
   'bad-body',
   'read-failed',
   'deferred',
+])
+
+/** Reasons for which the content read cannot help: the text came back decoded, the body is large, or only a slice was sent. */
+const SKIPS_CONTENT_READ: ReadonlySet<MissReason> = new Set([
+  'text-recoded',
+  'too-large-for-load',
+  'partial-206',
 ])
 
 export function canRescue(url: string, reason: MissReason): boolean {
@@ -318,7 +394,7 @@ export async function rescue(input: RescueInput): Promise<Rescued> {
   // A body too large for the load read may not fit in one reply of the content read, and a text that
   // the load read saw re-encoded comes back re-encoded again: both go straight to the network read.
   let reencoded: Attempt | undefined
-  if (input.reason !== 'text-recoded' && input.reason !== 'too-large-for-load') {
+  if (!SKIPS_CONTENT_READ.has(input.reason)) {
     const content = await orMiss(() => fromContent(owner, input.url, input.limits, input.signal))
     if (content.kind === 'bytes' && content.reencoded) reencoded = content
     else {
@@ -329,5 +405,8 @@ export async function rescue(input: RescueInput): Promise<Rescued> {
   const network = await networkFromFrames(input, owner)
   const done = finish(network, VIA_NETWORK)
   if (done !== undefined) return done
-  return (reencoded && finish(reencoded, VIA_CONTENT)) || { kind: 'none' }
+  // Decoded text is only right when the file was UTF-8: any other charset would decode differently.
+  const charset = input.charset?.toLowerCase() ?? ''
+  const isUtf8 = charset === '' || charset === 'utf-8' || charset === 'utf8'
+  return (isUtf8 && reencoded && finish(reencoded, VIA_CONTENT)) || { kind: 'none' }
 }
