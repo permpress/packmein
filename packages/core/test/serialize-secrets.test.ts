@@ -336,3 +336,32 @@ test('a planted secret is in no output with formText false or true', () => {
     assert.equal(result.html.includes('PLANTED'), false)
   }
 })
+
+test('a contenteditable value is not trimmed, so a padded false keeps editing', () => {
+  const editor = h(
+    'div',
+    { contenteditable: 'true' },
+    h('span', { contenteditable: ' false' }, 'TYPED'),
+  )
+  assert.equal(body(editor).includes('TYPED'), false)
+})
+
+test('contenteditable on html makes the body and what follows it editable', () => {
+  const root = h('html', { contenteditable: '' }, h('head'), h('body', {}, 'TYPED'), 'STRAY')
+  const result = serializeRoot(root)
+  assert.equal(result.html.includes('TYPED'), false)
+  assert.equal(result.html.includes('STRAY'), false)
+})
+
+test('an empty value and whitespace between editable elements lose nothing', () => {
+  assert.deepEqual(serializePage([h('input', { type: 'text', value: '' })]).losses, [])
+  const editor = h('div', { contenteditable: '' }, '\n  ', h('p'), '\n')
+  assert.deepEqual(serializePage([editor]).losses, [])
+})
+
+test('a forgery name with padding is still a forgery name', () => {
+  assert.equal(
+    body(h('input', { type: 'text', name: ' _token', value: 'PLANTED' }), true).includes('PLANTED'),
+    false,
+  )
+})

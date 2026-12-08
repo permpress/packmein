@@ -926,7 +926,11 @@ interface DocumentSource {
 
 /** Writes one document: the scaffold, then what the page held. Nested frames are written inside it. */
 function writeDocument(shared: Shared, document: DocumentSource, depth: number): ChildDocument {
-  const writer: Writer = { ...shared, depth, sheets: document.sheets, form: INITIAL_FORM_STATE }
+  // The root's own `contenteditable` is dropped from the file but still makes the body editable.
+  const rootForm = document.source
+    ? enterElement(INITIAL_FORM_STATE, document.source.op, shared.context.formText)
+    : INITIAL_FORM_STATE
+  const writer: Writer = { ...shared, depth, sheets: document.sheets, form: rootForm }
   const { source } = document
   charge(writer, doctypeTag('html'))
   if (document.compatMode === 'quirks') writer.log.note('quirks-mode-changed', 'quirks')

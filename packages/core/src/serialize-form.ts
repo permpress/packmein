@@ -65,7 +65,7 @@ export function enterElement(state: FormState, op: ElementOp, formText: boolean)
 /** True for a text node that the state removes; the removal is noted when the text is not empty. */
 export function dropsText(log: LossLog, state: FormState, text: string): boolean {
   if (state.droppedText === undefined) return false
-  if (text !== '') log.note('state-dropped', state.droppedText)
+  if (/\S/.test(text)) log.note('state-dropped', state.droppedText)
   return true
 }
 
@@ -75,6 +75,9 @@ function dropsInputValue(attributes: readonly Attribute[], formText: boolean): b
   return isSecretField(facts) || (!formText && isTypedText(facts.type))
 }
 
+/** An attribute that holds no text, so removing it loses nothing. */
+const isEmptyValue = ({ name, value }: Attribute): boolean => name === 'value' && value === ''
+
 /** The attributes of an element that stay, after noting each removal. `state` is the state around the element. */
 export function removeFormAttributes(
   log: LossLog,
@@ -83,12 +86,15 @@ export function removeFormAttributes(
   formText: boolean,
 ): Attribute[] {
   const removesValue = op.name === 'input' && dropsInputValue(op.attributes, formText)
-  return op.attributes.filter(({ name, namespace }) => {
+  return op.attributes.filter((attribute) => {
+    const { name, namespace } = attribute
     const isRemoved =
       isSecretDataAttribute(name) ||
       (namespace === undefined && name === 'value' && removesValue) ||
       (namespace === undefined && name === 'selected' && op.name === 'option' && state.secretSelect)
-    if (isRemoved) log.note('state-dropped', isSecretDataAttribute(name) ? name : op.name)
+    if (isRemoved && !isEmptyValue(attribute)) {
+      log.note('state-dropped', isSecretDataAttribute(name) ? name : op.name)
+    }
     return !isRemoved
   })
 }

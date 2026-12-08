@@ -418,7 +418,7 @@ export function isSecretField({ type, autocomplete, name }: FieldFacts): boolean
   const hasSecretToken = tokens.some(
     (token) => SECRET_AUTOCOMPLETE.has(token) || token.startsWith(PAYMENT_AUTOCOMPLETE_PREFIX),
   )
-  return hasSecretToken || FORGERY_TOKEN_NAMES.has((name ?? '').toLowerCase())
+  return hasSecretToken || FORGERY_TOKEN_NAMES.has((name ?? '').trim().toLowerCase())
 }
 
 /** True for an input type that holds text someone typed, so `formText` decides whether its value is kept. */
@@ -456,5 +456,6 @@ export function isEditableText(contenteditable: string): boolean {
 export function isEditableAfter(inherited: boolean, contenteditable: string | undefined): boolean {
   if (contenteditable === undefined) return inherited
   if (isEditableText(contenteditable)) return true
-  return contenteditable.trim().toLowerCase() === 'false' ? false : inherited
+  // No trim: a browser reads " false" as an invalid value, which inherits.
+  return contenteditable.toLowerCase() === 'false' ? false : inherited
 }
