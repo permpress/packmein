@@ -130,7 +130,7 @@ async function fromContent(
 ): Promise<Attempt> {
   // A reply over the client's message limit closes the client, and the content read answers in one message. So the
   // content read runs only for a body that Chrome says is small: a large body or one of unknown size goes to the network
-  // read, which arrives in pieces. A miss here is never followed by a retry of this read.
+  // read, which arrives in pieces.
   const size = await knownContentSize(place, url)
   if (size === undefined || size > contentReadLimit(limits.messageChars)) return MISS
   const reply = await place.session.send(
@@ -447,6 +447,7 @@ export async function rescue(input: RescueInput): Promise<Rescued> {
       if (done !== undefined) return done
     }
   }
+  // A failed network read leaves the resource failed: the content read is never tried after it.
   const network = await networkFromFrames(input, owner)
   const done = finish(network, VIA_NETWORK)
   if (done !== undefined) return done

@@ -388,10 +388,18 @@ test('a miss with no contentSize is read through the network and never through t
     ['text', { content: 'text', base64Encoded: false }],
   ] as const) {
     const { session, calls } = fakeSession(content(reply, OK_STREAM, null))
-    const result = await rescue(input(session))
+    const result = await rescue(input(session, { reason: 'size-unknown' }))
     assert.equal(result.kind === 'bytes' && result.via, 'network', name)
     assert.equal(calls.includes('Page.getResourceContent'), false, name)
   }
+})
+
+test('a reported contentSize of 0 counts as known, so a revalidated 304 keeps the content read', async () => {
+  const { session } = fakeSession(
+    content({ content: base64Of('png'), base64Encoded: true }, OK_STREAM, 0),
+  )
+  const result = await rescue(input(session))
+  assert.equal(result.kind === 'bytes' && result.via, 'content')
 })
 
 test('a miss with no contentSize stays failed when the network read fails, and the content read is not tried', async () => {

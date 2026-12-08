@@ -298,13 +298,14 @@ test(
 )
 
 test(
-  'a cache answer that Chrome gives no size for is read through the network, not the content read',
+  'a resource that the resource tree does not list is read through the network, not the content read',
   BROWSER_TEST,
   async () => {
     await withRun(
       () => ({
         // The script's `fetch` makes a resource that the frame's resource tree does not list, so Chrome
-        // reports no `contentSize` for it (Chrome 158 is the CI version).
+        // reports no `contentSize` for it. Cache answers of listed resources do report one (0 for a
+        // revalidated 304), so they keep the content read.
         '/page.html': page('<script>fetch("/f.png")</script>'),
         '/f.png': png({ headers: CACHED }),
       }),
