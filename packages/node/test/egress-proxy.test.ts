@@ -501,27 +501,25 @@ test('a client that trickles bytes still meets the handshake deadline', async ()
   })
 })
 
-test(
-  'a refused client that keeps sending is closed at the linger deadline, and its slot is freed',
-  async () => {
-    await withProxy({ limits: { maxClients: 2 } }, async (proxy) => {
-      const refused = await Promise.all(
-        [1, 2].map(async () => {
-          const inbox = await open(proxy.port)
-          inbox.socket.write(Buffer.concat([GREETING, request('x.test', 80, { command: 2 })]))
-          return inbox
-        }),
-      )
-      const started = Date.now()
-      while (!refused.every(({ closed }) => closed) && Date.now() - started < 6000) {
-        for (const { socket } of refused) socket.write(Uint8Array.of(0))
-        await sleep(100)
-      }
-      assert.ok(refused.every(({ closed }) => closed))
-    })
-  },
-  { timeout: 15_000 },
-)
+test('a refused client that keeps sending is closed at the linger deadline, and its slot is freed', {
+  timeout: 15_000,
+}, async () => {
+  await withProxy({ limits: { maxClients: 2 } }, async (proxy) => {
+    const refused = await Promise.all(
+      [1, 2].map(async () => {
+        const inbox = await open(proxy.port)
+        inbox.socket.write(Buffer.concat([GREETING, request('x.test', 80, { command: 2 })]))
+        return inbox
+      }),
+    )
+    const started = Date.now()
+    while (!refused.every(({ closed }) => closed) && Date.now() - started < 6000) {
+      for (const { socket } of refused) socket.write(Uint8Array.of(0))
+      await sleep(100)
+    }
+    assert.ok(refused.every(({ closed }) => closed))
+  })
+})
 
 test('a greeting with no usable method is answered "no acceptable methods"', async () => {
   await withProxy({}, async (proxy) => {
