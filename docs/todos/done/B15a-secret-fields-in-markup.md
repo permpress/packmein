@@ -1,5 +1,7 @@
 # B15a: Remove secrets from form markup
 
+> **Follow-up 2026-12-08 (D184):** the owner added the `autocomplete` tokens `current-password` and `new-password` to the secret list. [B15d](../ready/B15d-password-autocomplete-tokens.md) builds it; questions 2 to 4 of the Open section stay open.
+>
 > **Decided 2026-12-05 (D56, D58, D64).** D56: the owner chose 'B17 for addresses, B15a for the rest (Recommended)', so this todo also takes `meta` csrf tokens (already below), token-like `data-*` attributes and `contenteditable` text. D58: the owner chose 'Approve as proposed (Recommended)', so the lists below stand: hidden inputs are removed whole; password, payment and one-time-code fields lose the value only; each removal reports `state-dropped`. D64: the owner chose 'Accept both (Recommended)', so removed secret fields use `state-dropped`, which counts as content under D33 until the forms todos land.
 
 | Field | Value |
@@ -150,9 +152,14 @@ Checked on 2026-12-08 against: Spring Security CSRF reference (`_csrf` field and
 
 ### Open
 
-- `autocomplete` tokens `current-password` and `new-password` are not in the approved list, so a text field holding a revealed password is kept with `formText` on (owner question 1).
-- A removal note names a `data-*` attribute, and a page controls that name (40 characters at most).
-- Real-page secrets, inline text and API keys stay out, as the plan says.
+Question 1 was answered on 2026-12-08 (D184, relayed; the option label was not recorded). [B15d](../ready/B15d-password-autocomplete-tokens.md) builds it. Questions 2 to 4 are OPEN owner questions; nobody has decided them.
+
+1. **`current-password` and `new-password`.** ANSWERED (D184): both count as secret.
+2. **OPEN: `data-*` attribute names in notes.** A removal note names the `data-*` attribute, and a page controls that name (40 characters at most). Should the note name it, or only count the removals?
+3. **OPEN: confirm the shrunken lists.** Deviation 1 removed `xsrf_token` from the input names and `xsrf-token` and `authenticity_token` from the `meta` names, because no framework page documents them, and added `_xsrf`. D58 approved the lists as proposed; does the owner confirm the smaller lists?
+4. **OPEN: `state-dropped` for `formText: false`.** Typed `value` removals and editable text are noted as `state-dropped` (deviation 3), which counts as content, so a page with a prefilled text field is `partial` until B15b and B16 land. D33 said the case with `formText` off needs no note. Should that removal be an informational loss instead?
+
+Real-page secrets, inline text and API keys stay out, as the plan says.
 
 ### Scorecard, state fixture (script `scorecard.mjs`), before and after
 

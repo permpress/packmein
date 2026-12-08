@@ -1,5 +1,7 @@
 # B12d: Embed, keep local or omit web fonts, and move `@font-face` out of shadow trees
 
+> **Follow-up 2026-12-08 (D181 to D183):** the owner changed the hoist placement, dropped the hoist of never-loaded fonts and asked for a loss when the timeline is untrusted. [B12i](../ready/B12i-font-hoist-follow-ups.md) builds them; questions 4 to 6 of the Open section stay open.
+>
 > **Decided 2026-12-05 (D67, D79).** D67: the owner chose 'Accept (Recommended)', so `fixture.json` gains an optional `options` object (first user: `fonts`), which [B12b](../done/B12b-page-fetch-and-images.md) adds to the harness. D79: the owner chose 'Close in B12d (Recommended)', so this todo closes an open sheet before it appends hoisted fonts. [B11a](../done/B11a-css-reference-rewriter.md) leaves a sheet that ends inside an at-rule or selector prelude (`@media x`) open there, and hoisted text would then become that rule's block.
 
 | Field | Value |
@@ -157,11 +159,16 @@ The `fonts` option works on both routes, and `@font-face` rules leave shadow roo
 
 ### Open
 
-- The used-font filter trusts Resource Timing. A page that calls `performance.clearResourceTimings()` or shrinks the buffer below 250 can lose a font that it used, with no loss noted. Fonts of text that was never drawn (a closed `details`, a hover menu) are left out too.
-- Firefox and WebKit were not run for the timeline research: the capture runs in Chrome only. The `font-shadow` fixture opens offline in all three engines in CI.
-- Text appended to a sheet is charged to the total length budget, not to the per-sheet text limit.
-- A font declared in a shadow root and in a sheet with `media` is written twice.
-- No changeset (D23).
+Questions 1 to 3 were answered on 2026-12-08 (D181 to D183, relayed; the option labels were not recorded). B12i builds the changes. Questions 4 to 6 are OPEN owner questions; nobody has decided them.
+
+1. **Hoist placement.** ANSWERED (D181): hoisted rules go in a `style` before every document sheet, so a document rule wins. D79's closing step goes with it.
+2. **A font only a shadow root declares.** ANSWERED (D182): the live page never loads it, so the filter drops it and the plan no longer hoists never-loaded fonts.
+3. **Resource Timing cannot be trusted** (a page calls `performance.clearResourceTimings()` or shrinks the buffer below 250, the buffer is empty, or `document.fonts` has not loaded). ANSWERED (D183): keep the fetch-everything fallback and note an informational loss that says the timeline was untrusted. The name `font-timeline-untrusted` is our proposal. Fonts of text that was never drawn (a closed `details`, a hover menu) are still left out; that is not part of the answer.
+4. **OPEN: a `@font-face` inside `@layer` in a shadow root.** It stays where it is with no loss, so the saved file may lose the font (the document never sees it) or, if the layer name also exists in the document, embed it twice. Should it be a loss, or hoisted whole?
+5. **OPEN: one code for `local` and `omit`.** `font-omitted` covers both, told apart by its detail. Should they be two codes?
+6. **OPEN: Firefox and WebKit Resource Timing.** The capture runs in Chrome only, so nobody checked that the timeline behaves the same in the other two engines. The `font-shadow` fixture opens offline in all three engines in CI.
+
+Smaller items, not owner questions: text appended to a sheet is charged to the total length budget, not to the per-sheet text limit; a font declared in a shadow root and in a sheet with `media` is written twice; no changeset (D23).
 
 ### Checks
 
