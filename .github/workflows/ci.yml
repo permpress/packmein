@@ -144,8 +144,11 @@ jobs:
       # Firefox and WebKit are the builds that the pinned playwright-core installs, so their versions
       # change only with that dependency. Chrome comes with the runner. Every shard installs them,
       # because more than one test file opens them, and which shard holds those files can change.
+      # The script retries: apt downloads have stalled this step for its whole 10 minutes, and a rerun
+      # passed. Three tries of under 3 minutes fit in the 10. Nothing is cached: the time went to apt, not to
+      # the browser builds, and actions/cache is not in actions.lock.
       - name: Install the Firefox and WebKit builds
-        run: pnpm --filter @packmein/harness exec playwright-core install --with-deps firefox webkit
+        run: scripts/install-browsers.sh
         timeout-minutes: 10
       - name: Run this shard's tests (make test-node)
         run: make test-node SHARD=${{ matrix.shard }}
