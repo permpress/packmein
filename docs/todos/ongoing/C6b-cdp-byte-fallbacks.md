@@ -7,7 +7,7 @@
 | Field | Value |
 |---|---|
 | ID | `C6b` |
-| Status | `ready` |
+| Status | `ongoing` |
 | Plan | [packmein v1](../../plans/packmein-v1.md), sections 5.4 and 9.1 ("Still proposed, from E3 and E4"), 9.4 (row C6b) |
 | Depends on | C6a |
 | ADRs | None |
