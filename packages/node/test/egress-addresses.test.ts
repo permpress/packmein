@@ -112,7 +112,7 @@ test('addresses that carry an IPv4 address are judged by it', () => {
 })
 
 test('the forms Chrome sends for loopback are refused as Chrome sends them', () => {
-  // The C8a research: Chrome normalises 127.1, 2130706433, 0x7f000001 and octal to 127.0.0.1.
+  // Chrome rewrites 127.1, 2130706433, 0x7f000001 and octal forms to 127.0.0.1 before it connects.
   for (const address of ['127.0.0.1', '::1', '::ffff:7f00:1', '0.0.0.0']) {
     assert.notEqual(classifyAddress(address), 'public', address)
   }

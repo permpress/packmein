@@ -18,6 +18,7 @@ export type AddressClass =
   | 'reserved'
   /** A cloud metadata service. Refused in every mode. */
   | 'metadata'
+  /** Not a plain IP address, or not text at all. Refused in every mode. */
   | 'unparseable'
 
 export interface AddressPolicy {
@@ -26,9 +27,12 @@ export interface AddressPolicy {
 
 type Bytes = readonly number[]
 
-interface Range {
+interface Prefix {
   prefix: Bytes
   bits: number
+}
+
+interface Range extends Prefix {
   addressClass: 'local' | 'reserved'
 }
 
@@ -90,14 +94,23 @@ function parseAddress(text: unknown): Bytes | undefined {
   return text.includes(':') ? parseIPv6(text) : parseIPv4(text)
 }
 
-function parseRange(cidr: string, addressClass: Range['addressClass']): Range {
-  const [address = '', bits = ''] = cidr.split('/')
-  const prefix = parseAddress(address)
-  if (!prefix) throw new Error(`egress address table: bad range ${cidr}`)
-  return { prefix, bits: Number(bits), addressClass }
+/** Table entries are parsed with this, so a typo fails at load instead of silently never matching. */
+function parseKnownAddress(text: string): Bytes {
+  const bytes = parseAddress(text)
+  if (!bytes) throw new Error(`egress address table: bad address ${text}`)
+  return bytes
 }
 
-function inRange(bytes: Bytes, range: Range): boolean {
+function parsePrefix(cidr: string): Prefix {
+  const [address = '', bits = ''] = cidr.split('/')
+  return { prefix: parseKnownAddress(address), bits: Number(bits) }
+}
+
+function parseRange(cidr: string, addressClass: Range['addressClass']): Range {
+  return { ...parsePrefix(cidr), addressClass }
+}
+
+function inRange(bytes: Bytes, range: Prefix): boolean {
   const wholeBytes = Math.floor(range.bits / 8)
   for (let index = 0; index < wholeBytes; index += 1) {
     if (bytes[index] !== range.prefix[index]) return false
@@ -135,6 +148,8 @@ const IPV4_RANGES: readonly Range[] = [
 // inside them, before this table. 2001::/23 holds Teredo, ORCHID and the other
 // protocol assignments (2001::/32, 2001:2::/48, 2001:10::/28 and the rest); no host there is a
 // public web server. 64:ff9b:1::/48 is local-use NAT64 space.
+// The first match wins, so a narrower range comes before the wider one that holds it. Mapped
+// addresses (`::ffff:0:0/96`) are judged by `embeddedIPv4` and are not in this table.
 const IPV6_RANGES: readonly Range[] = [
   // `::` and `::1`. The rest of `::/96` (IPv4-compatible, deprecated) and `::ffff:0:0:0/96`
   // (translated) are not routed from a host, and the kernel may tunnel them, so they are refused
@@ -155,28 +170,26 @@ const IPV6_RANGES: readonly Range[] = [
 
 // Only 2000::/3 holds global unicast addresses today. A range missing from the table above is
 // refused anyway when it lies outside this one.
-const GLOBAL_UNICAST = parseRange('2000::/3', 'reserved')
+const GLOBAL_UNICAST = parsePrefix('2000::/3')
 
-// Metadata services of AWS and most clouds, Azure's wire server and Alibaba Cloud. They are
-// refused even with `allowPrivateNetwork`. 168.63.129.16 is a public address, so no range above
-// would refuse it.
-// 169.254.170.2 serves AWS ECS task credentials, 169.254.170.23 and fd00:ec2::23 EKS Pod Identity,
-// fd20:ce::254 Google Cloud over IPv6, fd00:c1::a9fe:a9fe Oracle Cloud over IPv6 and 169.254.0.23
-// Tencent Cloud.
+// Cloud metadata and credential services. They are refused even with `allowPrivateNetwork`.
 const METADATA_IPV4 = [
-  '169.254.169.254',
-  '169.254.170.2',
-  '169.254.170.23',
-  '169.254.0.23',
-  '168.63.129.16',
-  '100.100.100.200',
-].map(parseIPv4)
-const METADATA_IPV6 = ['fd00:ec2::254', 'fd00:ec2::23', 'fd20:ce::254', 'fd00:c1::a9fe:a9fe'].map(
-  parseIPv6,
-)
+  '169.254.169.254', // AWS, Google Cloud, Azure, OpenStack and most others
+  '169.254.170.2', // AWS ECS task credentials
+  '169.254.170.23', // AWS EKS Pod Identity
+  '169.254.0.23', // Tencent Cloud
+  '168.63.129.16', // Azure's wire server: public space, so no range above refuses it
+  '100.100.100.200', // Alibaba Cloud
+].map(parseKnownAddress)
+const METADATA_IPV6 = [
+  'fd00:ec2::254', // AWS
+  'fd00:ec2::23', // AWS EKS Pod Identity
+  'fd20:ce::254', // Google Cloud
+  'fd00:c1::a9fe:a9fe', // Oracle Cloud
+].map(parseKnownAddress)
 
-function sameBytes(left: Bytes, right: Bytes | undefined): boolean {
-  return right !== undefined && left.length === right.length && left.every((b, i) => b === right[i])
+function sameBytes(left: Bytes, right: Bytes): boolean {
+  return left.length === right.length && left.every((b, i) => b === right[i])
 }
 
 function isZero(bytes: Bytes, from: number, to: number): boolean {
@@ -185,7 +198,7 @@ function isZero(bytes: Bytes, from: number, to: number): boolean {
 
 /**
  * The IPv4 address inside an IPv6 address that carries one, or `undefined` for any other.
- * Covers `::ffff:a.b.c.d` (mapped), `64:ff9b::a.b.c.d` (NAT64) and `2002:abcd:efgh::` (6to4).
+ * Covers `::ffff:a.b.c.d` (mapped), `64:ff9b::a.b.c.d` (NAT64) and `2002:aabb:ccdd::` (6to4).
  */
 function embeddedIPv4(bytes: Bytes): Bytes | undefined {
   const last4 = bytes.slice(12)
@@ -209,6 +222,7 @@ function classifyIPv4(bytes: Bytes): AddressClass {
 // An ISATAP interface identifier (`::5efe:a.b.c.d`, RFC 5214) makes a host tunnel to the IPv4
 // address inside it, on whatever prefix the host's tunnel interface uses.
 function isIsatap(bytes: Bytes): boolean {
+  // Byte 8 holds the universal/local bit of the interface identifier; both settings are in use.
   const isLocalOrGlobalFlag = bytes[8] === 0x00 || bytes[8] === 0x02
   return isLocalOrGlobalFlag && bytes[9] === 0 && bytes[10] === 0x5e && bytes[11] === 0xfe
 }
