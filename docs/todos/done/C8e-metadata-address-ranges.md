@@ -5,7 +5,7 @@
 | Field | Value |
 |---|---|
 | ID | `C8e` |
-| Status | `ready` |
+| Status | `done` |
 | Plan | [packmein v1](../../plans/packmein-v1.md), sections 5.4 and 9.2 (Egress, follow-up); decisions D47, D177, D178 |
 | Depends on | C8b, C8d |
 | ADRs | None |
@@ -44,12 +44,12 @@ Make `classifyAddress` return `metadata` for every address in `169.254.0.0/16`, 
 
 ## Steps
 
-- [ ] Check the dependencies: `ls docs/todos/done/C8b-*.md docs/todos/done/C8d-*.md`.
-- [ ] In `addresses.ts`, write the four ranges with `parseRange` and class `metadata`. Check them before `IPV4_RANGES` and `IPV6_RANGES`, so `169.254.0.0/16` no longer reaches the `local` row.
-- [ ] Remove from the exact lists every address that a range now holds (`169.254.169.254` among them), and say so in the commit message.
-- [ ] Update the comment above the lists: the rule is "ranges and exact addresses".
-- [ ] Add the test rows and the Chrome hosts.
-- [ ] Update `packages/node/README.md` and add the line to H1.
+- [x] Check the dependencies: `ls docs/todos/done/C8b-*.md docs/todos/done/C8d-*.md`.
+- [x] In `addresses.ts`, write the four ranges with `parseRange` and class `metadata`. Check them before `IPV4_RANGES` and `IPV6_RANGES`, so `169.254.0.0/16` no longer reaches the `local` row.
+- [x] Remove from the exact lists every address that a range now holds (`169.254.169.254` among them), and say so in the commit message.
+- [x] Update the comment above the lists: the rule is "ranges and exact addresses".
+- [x] Add the test rows and the Chrome hosts.
+- [x] Update `packages/node/README.md` and add the line to H1.
 
 ## Edge cases (must be covered)
 
@@ -92,10 +92,21 @@ make test
 
 ## Definition of done
 
-- [ ] Claimed: first commit moved this file `ready/` -> `ongoing/`
-- [ ] Follows the applicable guidelines
-- [ ] Both `/code-review` rounds run per `AGENTS.md`; findings and fixes in commit messages
-- [ ] `/write-readable-code` run if code changed; findings fixed or explained, listed in commit messages
-- [ ] Prose drafted with `/writing` and reviewed with `/writing-review`
-- [ ] `make check` and `make test` green
-- [ ] Moved `ongoing/` -> `done/` in the last work commit; plan updated; Implementation Record added
+- [x] Claimed: first commit moved this file `ready/` -> `ongoing/`
+- [x] Follows the applicable guidelines
+- [x] Both `/code-review` rounds run per `AGENTS.md`; findings and fixes in commit messages
+- [x] `/write-readable-code` run if code changed; findings fixed or explained, listed in commit messages
+- [x] Prose drafted with `/writing` and reviewed with `/writing-review`
+- [x] `make check` and `make test` green
+- [x] Moved `ongoing/` -> `done/` in the last work commit; plan updated; Implementation Record added
+
+## Implementation Record (2026-12-08)
+
+Shipped in one PR, about 330 changed lines against under 200 planned, most of them test rows.
+
+- **Built:** `classifyAddress` refuses `169.254.0.0/16`, `fd00:ec2::/32`, `fd20:ce::/32` and `fd00:c1::/32` as `metadata`, with and without `allowPrivateNetwork`, and keeps `168.63.129.16` and `100.100.100.200`. The exact addresses are now `/32` rows in the same range tables, placed first so the `local` ranges that hold them never match. The `sameBytes` lists are gone. Mapped, NAT64 and 6to4 forms follow through the inner IPv4 address.
+- **Tests:** rows for each edge in the todo's table, the first and last address of every range, neighbours with their exact class, wrapped forms, and decimal, hex and octal spellings (still `unparseable`). The resolver and proxy tests refuse range members with `allowPrivateNetwork: true`; the Chrome case in `egress-launch.test.ts` tries four more hosts and passes. Taking `169.254.0.0/16` out of the table fails four tests.
+- **Deviations:** none. `launch.ts` documentation now says that `true` still refuses all of `169.254.0.0/16`.
+- **Reviews:** Round 1 (Opus, adversarial) compared the old and new table over about 3.5 million addresses and wrappings: nothing refused before is allowed now, nothing became `public`, and the only class change is `local` to `metadata`. It also ran 20 faulty tables, and the tests caught each. It found a stale doc comment in `launch.ts` and a few missing test rows, fixed. The readability review (fresh subagent, diff only) led to comment and test tidying in a separate commit.
+- **Open:** a wrapped form of a metadata address that is not mapped, NAT64 or 6to4 (ISATAP, compatible, Teredo) is refused as `reserved`, so a log filtered on `metadata` misses it. The refusal is unchanged.
+- **make ci:** `pnpm run check-code` clean; core, browser, cdp and node suites pass on Node (1,196, 124, 312 and 217 tests); `egress-launch.test.ts` passes. CI on GitHub is the gate for the rest.

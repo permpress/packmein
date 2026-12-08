@@ -135,7 +135,7 @@ Shipped in two PRs (D169), about 2,100 lines against 380 planned. The owner must
 - **Open questions for the owner:**
   1. Should a dead public host count as `blocked`? It also ends as `ERR_SOCKS_CONNECTION_FAILED`, which D124 as written counts as `blocked`. **Answered 2026-12-08 (D177):** D124 stands as written.
   2. Are our defaults acceptable (1,024 clients, 3 lookup slots, 300 s idle)? The plan set none.
-  3. Should the metadata list cover whole /24 ranges? Today it names addresses (carried from C8b). **Answered 2026-12-08 (D178):** it covers ranges, in every mode; [C8e](../ready/C8e-metadata-address-ranges.md) builds it. Questions 2 and 4 to 7 stay open.
+  3. Should the metadata list cover whole /24 ranges? Today it names addresses (carried from C8b). **Answered 2026-12-08 (D178):** it covers ranges, in every mode; [C8e](C8e-metadata-address-ranges.md) builds it. Questions 2 and 4 to 7 stay open.
   4. Is a flooded refusal log acceptable? A local process can fill it with its own requests (D52); it keeps 1,000 entries.
   5. Should `close()` cut a connect under way? Today it ends at its own 10 s limit.
   6. Is an untested WebTransport path acceptable? `--disable-quic` is expected to cover it.
