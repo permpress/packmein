@@ -22,6 +22,7 @@ type TimelineDoubt =
   | 'function-missing'
   | 'fonts-loading'
   | 'no-entries'
+  | 'no-css-entries'
   | 'buffer-full'
   | 'read-failed'
 
@@ -41,17 +42,27 @@ const doubtful = (doubt: TimelineDoubt): FontTimeline => ({ kind: 'untrusted', d
  * `untrusted`, and every font is fetched, so none is lost.
  */
 export function fontsLoadedBy(saved: SavedGetters, document: Document): FontTimeline {
-  const { call, global, timingEntries, entryName, defaultView, documentFonts, fontSetStatus } =
-    saved
+  const {
+    call,
+    global,
+    timingEntries,
+    entryName,
+    entryInitiator,
+    defaultView,
+    documentFonts,
+    fontSetStatus,
+  } = saved
   if (
     timingEntries === undefined ||
     entryName === undefined ||
+    entryInitiator === undefined ||
     defaultView === undefined ||
     documentFonts === undefined ||
     fontSetStatus === undefined
   ) {
     return doubtful('function-missing')
   }
+  let hasCssEntry = false
   const loaded = saved.plain() as unknown as Record<string, true | undefined>
   try {
     if (call(defaultView, document) !== global) return doubtful('read-failed')
@@ -70,7 +81,11 @@ export function fontsLoadedBy(saved: SavedGetters, document: Document): FontTime
       const name = call(entryName, entries[at] as object)
       if (typeof name !== 'string') return doubtful('read-failed')
       loaded[withoutFragment(name)] = true
+      if (call(entryInitiator, entries[at] as object) === 'css') hasCssEntry = true
     }
+    // A page that used a font has an entry that CSS started. One that clears its timeline and then
+    // loads something else (a favicon, a beacon) is no longer a timeline to go by.
+    if (!hasCssEntry) return doubtful('no-css-entries')
   } catch {
     return doubtful('read-failed')
   }

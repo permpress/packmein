@@ -80,15 +80,28 @@ test(
   'a page that empties its timeline is saved with every font, and the document font still wins',
   SLOW_BROWSER_TEST,
   async () => {
-    const { report, chunks } = await checkSavedFixture('font-clash', 'new-document', WORLD, folder)
+    const { result, html, path, origins } = await capture('font-clash')
+    const expected = (await loadManifest('font-clash')).routes.page
     // The loss only says that every font was fetched, so the file is complete.
-    assert.equal(report.status, 'complete')
-    assert.deepEqual(report.losses, [{ code: 'font-timeline-untrusted', detail: 'no-entries' }])
-    const html = Buffer.from(chunks.join(''), 'base64').toString('utf8')
+    assert.equal(result.report.status, 'complete')
+    assert.deepEqual(
+      result.report.losses.map(({ code }) => code),
+      expected.losses,
+    )
+    // The page's favicon request may come before or after the clear, so the doubt is one of two.
+    const untrusted = result.report.losses.find(({ code }) => code === 'font-timeline-untrusted')
+    assert.match(untrusted?.detail ?? '', /^no-(css-)?entries$/)
+    // The fallback also embeds the font that the live page never loaded, so the resources
+    // measure is not asserted here: it would score that extra font against the file.
+    assert.deepEqual(
+      result.report.resources.map(({ url }) => url).sort(),
+      expected.resources.map((address) => fillOrigins(address, origins)).sort(),
+    )
     // The rule of the shadow root comes first, in a `style` before the document's own.
     assert.equal(countOf(html, /@font-face/g), 2)
-    assert.ok(html.indexOf('<style>@font-face') < html.indexOf('<template'))
     assert.match(html, /<style>@font-face[^<]*<\/style>\s*<style>@font-face/)
+    assert.ok(html.indexOf('<style>@font-face') < html.indexOf('<template'))
+    assert.deepEqual(await checkOffline(path, { engine: 'chromium' }), [])
   },
 )
 

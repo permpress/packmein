@@ -63,7 +63,11 @@ test(
     const { report, html } = await packFixture('font-clash')
     const { resources } = (await loadManifest('font-clash')).routes.chrome
     assert.equal(report.status, 'complete')
-    assert.deepEqual(report.losses, [])
+    // The page's script is the only loss; the timeline is not noted.
+    assert.deepEqual(
+      report.losses.map(({ code }) => code),
+      (await loadManifest('font-clash')).routes.chrome.losses,
+    )
     // Chrome never asked for the shadow root's font, so it is left out and the document's rule is alone.
     assert.deepEqual(
       report.resources.map(({ url }) => url),

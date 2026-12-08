@@ -5,7 +5,7 @@ import type { SavedGetters } from '../src/getters.ts'
 
 /** A page with a timeline of `names`; the saved functions read plain objects. */
 function pageWith(names: readonly string[], overrides: Record<string, unknown> = {}) {
-  const global = { performance: { entries: names.map((name) => ({ name })) } }
+  const global = { performance: { entries: names.map((name) => ({ name, initiator: 'css' })) } }
   const document = { view: global, fonts: { status: 'loaded' } }
   const saved = {
     global,
@@ -14,6 +14,7 @@ function pageWith(names: readonly string[], overrides: Record<string, unknown> =
       fn(self, ...args),
     timingEntries: (timeline: { entries: unknown[] }) => timeline.entries,
     entryName: (entry: { name: string }) => entry.name,
+    entryInitiator: (entry: { initiator: string }) => entry.initiator,
     defaultView: (doc: { view: unknown }) => doc.view,
     documentFonts: (doc: { fonts: unknown }) => doc.fonts,
     fontSetStatus: (set: { status: string }) => set.status,
@@ -73,6 +74,13 @@ test('a read that throws or gives a name that is no string is named', () => {
   assert.equal(doubtOf(fontsLoadedBy(throwing.saved, throwing.document)), 'read-failed')
   const odd = pageWith(['https://x.test/a'], { entryName: () => 7 })
   assert.equal(doubtOf(fontsLoadedBy(odd.saved, odd.document)), 'read-failed')
+})
+
+test('a timeline that holds nothing that CSS started is not trusted', () => {
+  const afterClear = pageWith(['https://x.test/favicon.ico'], {
+    entryInitiator: () => 'other',
+  })
+  assert.equal(doubtOf(fontsLoadedBy(afterClear.saved, afterClear.document)), 'no-css-entries')
 })
 
 test('a timeline that was cleared has no entries to trust', () => {
