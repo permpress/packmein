@@ -74,14 +74,30 @@ test('::, ::1 and every address outside 2000::/3 are refused', () => {
   }
 })
 
+test('IPv4-compatible, translated and ISATAP forms are refused whatever they hold', () => {
+  const refused = [
+    '::8.8.8.8',
+    '::808:808',
+    '::7f00:1',
+    '::ffff:0:808:808',
+    '::ffff:0:7f00:1',
+    '2600::5efe:808:808',
+    '2600::200:5efe:808:808',
+    '2a00:1450::5efe:7f00:1',
+  ]
+  for (const address of refused) assert.notEqual(classifyAddress(address), 'public', address)
+  assert.equal(classifyAddress('::'), 'local')
+  assert.equal(classifyAddress('::1'), 'local')
+  assert.equal(classifyAddress('::2'), 'reserved')
+  assert.equal(classifyAddress('2600::5efe:1'), 'public', 'only the ISATAP marker is refused')
+})
+
 test('addresses that carry an IPv4 address are judged by it', () => {
   const refused = [
     '::ffff:127.0.0.1',
     '::ffff:7f00:1',
     '::FFFF:7F00:1',
-    '::7f00:1',
     '::127.0.0.1',
-    '::ffff:0:7f00:1',
     '64:ff9b::7f00:1',
     '64:ff9b::10.0.0.1',
     '2002:7f00:1::',
@@ -198,6 +214,11 @@ test('metadata addresses are their own class, also in wrapped forms', () => {
     'FD00:EC2:0:0:0:0:0:254',
     '168.63.129.16',
     '100.100.100.200',
+    '169.254.170.2',
+    '169.254.170.23',
+    '169.254.0.23',
+    'fd00:ec2::23',
+    'fd20:ce::254',
     '::ffff:169.254.169.254',
     '::ffff:a9fe:a9fe',
     '64:ff9b::a9fe:a9fe',

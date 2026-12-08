@@ -131,11 +131,17 @@ const IPV4_RANGES: readonly Range[] = [
   parseRange('240.0.0.0/4', 'reserved'),
 ]
 
-// IPv6 special-purpose registry. Mapped, compatible, NAT64 and 6to4 addresses are judged by the
-// IPv4 address inside them, before this table. 2001::/23 holds Teredo, ORCHID and the other
+// IPv6 special-purpose registry. Mapped, NAT64 and 6to4 addresses are judged by the IPv4 address
+// inside them, before this table. 2001::/23 holds Teredo, ORCHID and the other
 // protocol assignments (2001::/32, 2001:2::/48, 2001:10::/28 and the rest); no host there is a
 // public web server. 64:ff9b:1::/48 is local-use NAT64 space.
 const IPV6_RANGES: readonly Range[] = [
+  // `::` and `::1`. The rest of `::/96` (IPv4-compatible, deprecated) and `::ffff:0:0:0/96`
+  // (translated) are not routed from a host, and the kernel may tunnel them, so they are refused
+  // whatever IPv4 address they hold.
+  parseRange('::/127', 'local'),
+  parseRange('::/96', 'reserved'),
+  parseRange('::ffff:0:0:0/96', 'reserved'),
   parseRange('fc00::/7', 'local'),
   parseRange('fe80::/10', 'local'),
   parseRange('fec0::/10', 'local'),
@@ -154,8 +160,17 @@ const GLOBAL_UNICAST = parseRange('2000::/3', 'reserved')
 // Metadata services of AWS and most clouds, Azure's wire server and Alibaba Cloud. They are
 // refused even with `allowPrivateNetwork`. 168.63.129.16 is a public address, so no range above
 // would refuse it.
-const METADATA_IPV4 = ['169.254.169.254', '168.63.129.16', '100.100.100.200'].map(parseIPv4)
-const METADATA_IPV6 = ['fd00:ec2::254'].map(parseIPv6)
+// 169.254.170.2 serves AWS ECS task credentials, 169.254.170.23 and fd00:ec2::23 EKS Pod Identity,
+// fd20:ce::254 Google Cloud over IPv6 and 169.254.0.23 Tencent Cloud.
+const METADATA_IPV4 = [
+  '169.254.169.254',
+  '169.254.170.2',
+  '169.254.170.23',
+  '169.254.0.23',
+  '168.63.129.16',
+  '100.100.100.200',
+].map(parseIPv4)
+const METADATA_IPV6 = ['fd00:ec2::254', 'fd00:ec2::23', 'fd20:ce::254'].map(parseIPv6)
 
 function sameBytes(left: Bytes, right: Bytes | undefined): boolean {
   return right !== undefined && left.length === right.length && left.every((b, i) => b === right[i])
@@ -167,22 +182,18 @@ function isZero(bytes: Bytes, from: number, to: number): boolean {
 
 /**
  * The IPv4 address inside an IPv6 address that carries one, or `undefined` for any other.
- * Covers `::ffff:a.b.c.d` (mapped), `::a.b.c.d` (compatible), `::ffff:0:a.b.c.d` (translated),
- * `64:ff9b::a.b.c.d` (NAT64) and `2002:abcd:efgh::` (6to4).
+ * Covers `::ffff:a.b.c.d` (mapped), `64:ff9b::a.b.c.d` (NAT64) and `2002:abcd:efgh::` (6to4).
  */
 function embeddedIPv4(bytes: Bytes): Bytes | undefined {
   const last4 = bytes.slice(12)
   const isMapped = isZero(bytes, 0, 10) && bytes[10] === 0xff && bytes[11] === 0xff
-  const isCompatible = isZero(bytes, 0, 12)
-  const isTranslated =
-    isZero(bytes, 0, 8) && bytes[8] === 0xff && bytes[9] === 0xff && isZero(bytes, 10, 12)
   const isNat64 =
     bytes[0] === 0 &&
     bytes[1] === 0x64 &&
     bytes[2] === 0xff &&
     bytes[3] === 0x9b &&
     isZero(bytes, 4, 12)
-  if (isMapped || isCompatible || isTranslated || isNat64) return last4
+  if (isMapped || isNat64) return last4
   const is6to4 = bytes[0] === 0x20 && bytes[1] === 0x02
   return is6to4 ? bytes.slice(2, 6) : undefined
 }
@@ -192,8 +203,16 @@ function classifyIPv4(bytes: Bytes): AddressClass {
   return classifyByRanges(bytes, IPV4_RANGES) ?? 'public'
 }
 
+// An ISATAP interface identifier (`::5efe:a.b.c.d`, RFC 5214) makes a host tunnel to the IPv4
+// address inside it, on whatever prefix the host's tunnel interface uses.
+function isIsatap(bytes: Bytes): boolean {
+  const isLocalOrGlobalFlag = bytes[8] === 0x00 || bytes[8] === 0x02
+  return isLocalOrGlobalFlag && bytes[9] === 0 && bytes[10] === 0x5e && bytes[11] === 0xfe
+}
+
 function classifyIPv6(bytes: Bytes): AddressClass {
   if (METADATA_IPV6.some((metadata) => sameBytes(bytes, metadata))) return 'metadata'
+  if (isIsatap(bytes)) return 'reserved'
   const listed = classifyByRanges(bytes, IPV6_RANGES)
   if (listed) return listed
   return inRange(bytes, GLOBAL_UNICAST) ? 'public' : 'reserved'

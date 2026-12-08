@@ -53,12 +53,20 @@ Not tested: HTTPS, HTTP/2, partitioned cookies, third-party blocking differences
 
 - An IPv6 address that holds an IPv4 address (mapped, compatible, `::ffff:0:a.b.c.d`, NAT64 `64:ff9b::/96` and 6to4) is judged by the IPv4 address inside it. `64:ff9b:1::/48` is refused whole.
 - Outside `2000::/3`, the only block of global unicast addresses today, an IPv6 address is refused, so a range missing from the table is still a refusal.
-- Metadata addresses are `169.254.169.254`, `fd00:ec2::254`, `168.63.129.16` and `100.100.100.200`. They are a rule of their own, so `168.63.129.16`, a public address, is refused too, and the rule holds in every mode and in wrapped forms.
+- Metadata addresses are `169.254.169.254`, `169.254.170.2`, `169.254.170.23`, `169.254.0.23`, `fd00:ec2::254`, `fd00:ec2::23`, `fd20:ce::254`, `168.63.129.16` and `100.100.100.200`. They are a rule of their own, so `168.63.129.16`, a public address, is refused too, and the rule holds in every mode and in wrapped forms.
+- `::/96` (apart from `::` and `::1`), `::ffff:0:0:0/96` and an ISATAP identifier (`::5efe:a.b.c.d`) are refused whatever IPv4 address they hold, because a host does not route them and may tunnel them. `0.0.0.0` is `local`: it reaches loopback.
 - The parser accepts only a plain dotted quad or a plain IPv6 address. `127.1`, `0x7f000001`, leading zeros, brackets and zone ids are `unparseable`.
 
 **The resolver.** `resolveChecked(name, lookup, policy)` returns the addresses that the caller may connect to, or the reason for a refusal. It refuses an invalid name, `localhost` and `*.localhost` (unless `allowPrivateNetwork`), and a legacy numeric form such as `2130706433`, all before any lookup. A name is lower-cased and loses one trailing dot. A literal is judged without a lookup. A name is looked up once with `{ all: true, verbatim: true }`, and one private answer refuses the whole name: a filtered answer would let a page's name resolve differently in Chrome and in the proxy. A lookup error, an empty answer and a hostile answer (not a list, not a string) are refused. The caller connects to one of the returned addresses and looks nothing up again, so a name cannot be rebound between the check and the connection.
 
-The module holds no port rule: Chrome's own list of restricted ports applies. It reads no environment variable. It has no timeout for a slow `lookup`; the caller sets one.
+The module holds no port rule: Chrome's own list of restricted ports applies. It reads no environment variable. It has no timeout and no bound on concurrent lookups: `dns.lookup` uses the libuv thread pool (4 threads by default), cannot be cancelled, and a page that names many slow hosts can fill it. The proxy that calls it must bound them.
+
+What the table cannot know, and the proxy or its caller must handle:
+
+- The capture host's own public addresses (a cloud VM without NAT) are `public` to it, so a service bound to every interface is reachable under them.
+- A network that numbers internal hosts from public space.
+- A NAT64 prefix that an operator chose inside `2000::/3` instead of `64:ff9b::/96`.
+- A resolver answer carries a `family`; the connection must use the address text only.
 
 ## The sandbox
 
