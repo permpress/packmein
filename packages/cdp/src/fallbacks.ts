@@ -56,7 +56,7 @@ type Attempt =
   | { kind: 'bytes'; bytes: Uint8Array; mediaType?: string | undefined; decodedText?: true }
   | { kind: 'oversized' }
   | { kind: 'miss' }
-  /** The network read was refused (a policy of the frame, an error, a status of 400 or more): another frame may be asked. */
+  /** The network read was refused (a content security policy of the frame): another frame may be asked. */
   | { kind: 'refused' }
 
 const MISS: Attempt = { kind: 'miss' }
