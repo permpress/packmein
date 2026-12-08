@@ -35,6 +35,17 @@ export {
   walkTopFrame,
 } from './driver.ts'
 export {
+  fromNetwork,
+  type Place,
+  type Rescued,
+  type RescueInput,
+  rescue,
+  VIA_CONTENT,
+  VIA_ISOLATED_FETCH,
+  VIA_NETWORK,
+} from './fallbacks.ts'
+export { ancestorsInOrigin } from './frame-ancestors.ts'
+export {
   type BrowserFrame,
   type ChildFrames,
   type ChildFramesOptions,
