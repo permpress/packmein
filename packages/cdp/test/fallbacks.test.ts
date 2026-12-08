@@ -382,7 +382,7 @@ test('a 206 skips the content read, and a content read that Chrome says is large
   assert.equal(large.calls.includes('Page.getResourceContent'), false)
 })
 
-test('a miss with no contentSize is read through the network and never through the content read', async () => {
+test('a resource with no reported contentSize is read through the network, not the content read', async () => {
   for (const [name, reply] of [
     ['binary', { content: base64Of('png'), base64Encoded: true }],
     ['text', { content: 'text', base64Encoded: false }],
@@ -402,7 +402,7 @@ test('a reported contentSize of 0 counts as known, so a revalidated 304 keeps th
   assert.equal(result.kind === 'bytes' && result.via, 'content')
 })
 
-test('a miss with no contentSize stays failed when the network read fails, and the content read is not tried', async () => {
+test('a resource with no contentSize stays failed when the network read fails', async () => {
   const { session, calls } = fakeSession(
     content({ content: base64Of('png'), base64Encoded: true }, undefined, null),
   )
@@ -411,7 +411,7 @@ test('a miss with no contentSize stays failed when the network read fails, and t
   assert.equal(calls.includes('Page.getResourceContent'), false)
 })
 
-test('a resource tree that Chrome cannot give leaves the size unknown, so the network read runs first', async () => {
+test('a failed Page.getResourceTree call leaves the size unknown, so the network read is used', async () => {
   const { session, calls } = fakeSession((method, params) =>
     method === 'Page.getResourceTree'
       ? Promise.reject(new CdpError('command', 'no tree'))

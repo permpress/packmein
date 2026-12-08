@@ -116,7 +116,7 @@ async function knownContentSize(place: Place, url: string): Promise<number | und
   return undefined
 }
 
-/** The most that a content read may be known to hold: text escapes to six characters per byte. A larger body is read through the network. */
+/** The largest body, in bytes, that one content-read message can carry: text may escape to six characters per byte, and 4096 characters are kept for the rest of the message. */
 function contentReadLimit(messageChars: number): number {
   return Math.floor(Math.max(0, messageChars - 4096) / 6)
 }
@@ -132,7 +132,8 @@ async function fromContent(
   // content read runs only for a body that Chrome says is small: a large body or one of unknown size goes to the network
   // read, which arrives in pieces.
   const size = await knownContentSize(place, url)
-  if (size === undefined || size > contentReadLimit(limits.messageChars)) return MISS
+  const isKnownSmall = size !== undefined && size <= contentReadLimit(limits.messageChars)
+  if (!isKnownSmall) return MISS
   const reply = await place.session.send(
     'Page.getResourceContent',
     { frameId: place.frameId, url },
@@ -416,7 +417,8 @@ function finish(attempt: Attempt, via: RescueVia): Rescued | undefined {
 
 /**
  * The methods that run after the read at load, in order, stopping at the first that answers: the
- * content read (only for a body of known, small size), then the network read, then for `blob:` an isolated-world fetch. A text answer of
+ * content read (only for a body of known, small size), then the network read, then for `blob:` an
+ * isolated-world fetch. A text answer of
  * the content read is kept aside and used only when the network read gave nothing, because Chrome
  * decoded it. There is no fetch from the host.
  */
