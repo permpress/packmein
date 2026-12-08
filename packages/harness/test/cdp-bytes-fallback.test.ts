@@ -3,9 +3,7 @@
 // so the load-time read misses them and the fallbacks have to serve them.
 import assert from 'node:assert/strict'
 import { Buffer } from 'node:buffer'
-import { randomBytes } from 'node:crypto'
 import { test } from 'node:test'
-import { crc32 } from 'node:zlib'
 import {
   ancestorsInOrigin,
   type ByteFetcher,
@@ -19,7 +17,7 @@ import {
 } from '@packmein/cdp'
 import { closeTab, openTab, type Tab, withCdpClient } from './cdp-helpers.ts'
 import { BROWSER_TEST } from './offline-helpers.ts'
-import { PIXEL, type Site, type SiteFile, startSite } from './request-site.ts'
+import { PIXEL, pngOfSize, type Site, type SiteFile, startSite } from './request-site.ts'
 import { withinLimit } from './step-limit.ts'
 
 const MEBIBYTE = 1024 * 1024
@@ -88,17 +86,6 @@ async function handedOver(fetcher: ByteFetcher, url: string) {
     header: header as Extract<CaptureItem, { kind: 'resource' }>,
     bytes: Buffer.concat(chunks.map(({ data }) => data)),
   }
-}
-
-/** A valid PNG with `extra` bytes of a private chunk before its end, so that Chrome reads the whole body. */
-function pngOfSize(extra: number): Buffer {
-  const body = Buffer.concat([Buffer.from('prVt'), randomBytes(extra)])
-  const length = Buffer.alloc(4)
-  length.writeUInt32BE(extra)
-  const checksum = Buffer.alloc(4)
-  checksum.writeUInt32BE(crc32(body) >>> 0)
-  const end = PIXEL.subarray(PIXEL.length - 12)
-  return Buffer.concat([PIXEL.subarray(0, PIXEL.length - 12), length, body, checksum, end])
 }
 
 /** With no budget for reads at load, every load is a miss and the fallbacks serve the page's resources. */

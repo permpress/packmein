@@ -279,6 +279,20 @@ test('only a same-origin frame above the request counts as an ancestor, nearest 
   )
 })
 
+type Net = Awaited<ReturnType<typeof startTable>>
+
+/** A 7-byte image whose request ended, as the table sees it. */
+function loadImage(net: Net, requestId: string, url: string, status = 200) {
+  net.send('page', requestId, url)
+  net.emit('page', 'responseReceived', {
+    requestId,
+    type: 'Image',
+    response: { status, mimeType: 'image/png' },
+  })
+  net.emit('page', 'dataReceived', { requestId, dataLength: 7 })
+  net.finish('page', requestId)
+}
+
 test('the fetcher serves a miss from the content read, names the via and does not read twice', async () => {
   let contentReads = 0
   const net = await startTable({}, ['page'], (method) => {
@@ -290,14 +304,7 @@ test('the fetcher serves a miss from the content read, names the via and does no
     return { result: {} }
   })
   const fetcher = createByteFetcher({ client: net.client, table: net.table })
-  net.send('page', '1', 'http://a.test/x.png')
-  net.emit('page', 'responseReceived', {
-    requestId: '1',
-    type: 'Image',
-    response: { status: 200, mimeType: 'image/png' },
-  })
-  net.emit('page', 'dataReceived', { requestId: '1', dataLength: 7 })
-  net.finish('page', '1')
+  loadImage(net, '1', 'http://a.test/x.png')
   const first = await fetcher.outcomeOf('http://a.test/x.png')
   const second = await fetcher.outcomeOf('http://a.test/x.png')
   assert.equal(first.kind === 'loaded' && first.via, 'content')
@@ -317,25 +324,12 @@ test('the fetcher leaves a failed rescue as the miss, and a 404 is not rescued',
     return { result: {} }
   })
   const fetcher = createByteFetcher({ client: net.client, table: net.table })
-  net.send('page', '1', 'http://a.test/x.png')
-  net.emit('page', 'responseReceived', {
-    requestId: '1',
-    type: 'Image',
-    response: { status: 200, mimeType: 'image/png' },
-  })
-  net.emit('page', 'dataReceived', { requestId: '1', dataLength: 7 })
-  net.finish('page', '1')
+  loadImage(net, '1', 'http://a.test/x.png')
   assert.deepEqual(await fetcher.outcomeOf('http://a.test/x.png'), {
     kind: 'miss',
     reason: 'read-failed',
   })
-  net.send('page', '2', 'http://a.test/gone.png')
-  net.emit('page', 'responseReceived', {
-    requestId: '2',
-    type: 'Image',
-    response: { status: 404, mimeType: 'image/png' },
-  })
-  net.finish('page', '2')
+  loadImage(net, '2', 'http://a.test/gone.png', 404)
   assert.deepEqual(await fetcher.outcomeOf('http://a.test/gone.png'), { kind: 'failed' })
   assert.equal(methods.filter((method) => method === 'Page.getResourceContent').length, 1)
   await fetcher.stop()
