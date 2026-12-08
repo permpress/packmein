@@ -5,11 +5,11 @@
 | Field | Value |
 |---|---|
 | ID | `B11j` |
-| Status | `ready` |
+| Status | `ongoing` |
 | Plan | [packmein v1](../../plans/packmein-v1.md), sections 5.1, 5.7 and 9.2 (Styles, follow-up); decisions D63, D179 |
 | Depends on | B11d, B12b, C5b |
 | ADRs | None |
-| Branch | `fix/b11j-stylesheet-follow-ups` |
+| Branch | `feat/b11j` |
 | PR title | `fix(browser): report a stylesheet the browser did not apply as informational` |
 | Size | M (200-400 changed lines); split the second half (items 2 to 8) into B11k if the diff passes 400 |
 | PR | — |
