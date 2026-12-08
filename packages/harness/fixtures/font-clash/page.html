@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Web font declared twice</title>
+    <style>
+      @font-face {
+        font-family: "Packmein Clash";
+        src: url("{{ORIGIN_B}}/font/boxes.ttf") format("truetype");
+      }
+    </style>
+  </head>
+  <body>
+    <p>The next line is in a shadow tree, which declares the same family with another font. The page ignores that rule.</p>
+    <div>
+      <template shadowrootmode="open">
+        <style>
+          @font-face {
+            font-family: "Packmein Clash";
+            src: url("{{ORIGIN_B}}/font-clash/swapped.ttf") format("truetype");
+          }
+          .boxes {
+            font: 48px "Packmein Clash", monospace;
+          }
+        </style>
+        <p class="boxes">ABC CAB</p>
+      </template>
+    </div>
+    <script>
+      // Once the font is loaded, the page empties its resource timing, as some pages do.
+      document.fonts
+        .load('48px "Packmein Clash"', "ABC")
+        .then(() => performance.clearResourceTimings());
+    </script>
+  </body>
+</html>

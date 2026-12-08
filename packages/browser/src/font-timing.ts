@@ -17,7 +17,7 @@ function withoutFragment(address: string): string {
 }
 
 /** Why the timeline cannot say which fonts the page loaded. */
-export type TimelineDoubt =
+type TimelineDoubt =
   | 'function-missing'
   | 'fonts-loading'
   | 'no-entries'
