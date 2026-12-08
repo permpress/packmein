@@ -232,13 +232,13 @@ async function startBrowser(
   profile: string,
   proxyPort: number,
   extra: { noSandbox: boolean; disabledFeatures: readonly string[] },
-  extraPreferences: Readonly<Record<string, unknown>>,
+  preferences: Readonly<Record<string, unknown>>,
 ): Promise<ChildProcess> {
   await mkdir(join(profile, 'Default'))
-  // Top-level keys of the extra preferences replace the launcher's own; they are not merged. Written before the spawn: a browser must never start without the preference that was promised.
+  // The caller has merged the launcher's own preferences in already. Written before the spawn: a browser must never start without the preference that was promised.
   await writeFile(
     join(profile, 'Default', 'Preferences'),
-    JSON.stringify({ ...PREFERENCES, ...extraPreferences }),
+    JSON.stringify(preferences),
   )
   return spawn(
     path,

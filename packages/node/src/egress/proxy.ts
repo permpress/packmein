@@ -22,7 +22,7 @@ import {
   replyTo,
 } from './socks.ts'
 
-/** Why the proxy did not serve a request. The first four are the policy saying no. */
+/** Why the proxy did not serve a request. `isPolicyRefusal` says which of these are the policy saying no. */
 type ProxyRefusalReason =
   | RefusalReason
   | 'command'
@@ -144,7 +144,7 @@ class PeerRefused extends Error {
  * Connects by address text. A `lookup` that always fails means no name can slip through to the
  * system resolver. The peer's address is judged once more as a second guard; it adds nothing when
  * the first check and the connection use the same text, and a peer that reset at once, so that
- * Chrome's socket has no address, is an ordinary connect failure.
+ * the upstream socket has no address, is an ordinary connect failure.
  */
 export function tcpConnector(policy: AddressPolicy): Connector {
   return (address, port, timeoutMs) =>
@@ -166,14 +166,14 @@ export function tcpConnector(policy: AddressPolicy): Connector {
         clearTimeout(timer)
         const peer = socket.remoteAddress
         const peerClass = classifyAddress(peer)
-        if (peer !== undefined && !policyAllows(policy, peerClass)) {
-          socket.destroy()
-          reject(new PeerRefused(peerClass))
-          return
-        }
         if (peer === undefined) {
           socket.destroy()
           reject(new Error('the peer closed at once'))
+          return
+        }
+        if (!policyAllows(policy, peerClass)) {
+          socket.destroy()
+          reject(new PeerRefused(peerClass))
           return
         }
         resolve(socket)
@@ -363,12 +363,12 @@ async function serve(
 ): Promise<void> {
   const logged = { name, port }
   if (port === 0) return refuse(context, client, 'port-zero', logged)
-  const resolved = await context.gate(() =>
+  const gated = await context.gate(() =>
     resolveChecked(name, context.lookup, context.options.policy),
   )
   if (context.isClosed() || client.destroyed) return
-  if (!resolved.ok) return refuse(context, client, resolved.reason, logged)
-  const resolution = resolved.value
+  if (!gated.ok) return refuse(context, client, gated.reason, logged)
+  const resolution = gated.value
   if (!resolution.ok) {
     const addressClass = resolution.addressClass ?? REFUSED_CLASS_FOR_NAME[resolution.reason]
     return refuse(context, client, resolution.reason, {

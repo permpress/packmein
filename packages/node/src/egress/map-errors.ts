@@ -28,7 +28,7 @@ const RANGE_NAMES: Record<NonNullable<Refusal['addressClass']>, string> = {
   unparseable: 'unreadable',
 }
 
-function withoutTrailingDot(host: string): string {
+function normalizedHost(host: string): string {
   return host.toLowerCase().replace(/\.$/, '')
 }
 
@@ -39,7 +39,7 @@ function destinationOf(url: string): { host: string; port: number } | undefined 
     const defaultPort = DEFAULT_PORTS[protocol]
     if (defaultPort === undefined) return undefined
     const host = hostname.startsWith('[') ? hostname.slice(1, -1) : hostname
-    return { host: withoutTrailingDot(host), port: port === '' ? defaultPort : Number(port) }
+    return { host: normalizedHost(host), port: port === '' ? defaultPort : Number(port) }
   } catch {
     return undefined
   }
@@ -63,7 +63,7 @@ export function blockedFrom(
     (refusal) =>
       isPolicyRefusal(refusal) &&
       refusal.port === destination.port &&
-      withoutTrailingDot(refusal.name) === host &&
+      normalizedHost(refusal.name) === host &&
       refusal.at >= failure.startedAt - WINDOW_SLACK_MS &&
       refusal.at <= failure.endedAt + WINDOW_SLACK_MS,
   )
