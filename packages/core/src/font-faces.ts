@@ -108,8 +108,8 @@ function closeLevel(level: Level, parent: Level, close: Range): void {
 
 /**
  * Takes every top-level `@font-face` rule out of a sheet, keeping the order of the rest, and with
- * it the `@media`, `@supports`, `@layer` and `@container` rules around it (whose other rules
- * stay). Text that the rewriter has written is closed, so every block ends; a sheet that does not
+ * it the `@media`, `@supports` and `@container` rules around it (whose other rules stay; an
+ * `@layer` block stays whole). Text that the rewriter has written is closed, so every block ends; a sheet that does not
  * balance is left whole, with no rule taken. A handle is one opaque token, as in the rewriter.
  */
 export function splitFontFaces(segments: readonly CssSegment[]): FontFaceSplit {
@@ -218,7 +218,7 @@ export const newFontHoist = (): FontHoist => ({
 })
 
 /** What a run of segments says, handles included, so that two copies of one rule are known as one. */
-function saying(segments: readonly CssSegment[]): string {
+function ruleKey(segments: readonly CssSegment[]): string {
   return segments
     .map((segment) =>
       typeof segment === 'string'
@@ -252,7 +252,7 @@ export function holdHoisted(
   if (media !== undefined && !hasBalancedParentheses(media)) return
   for (const rule of rules) {
     const written = media === undefined ? rule : [`@media ${media}{`, ...rule, '}']
-    const key = saying(written)
+    const key = ruleKey(written)
     if (!hoist.rules.has(key)) hoist.rules.set(key, written)
   }
 }
@@ -260,7 +260,9 @@ export function holdHoisted(
 /** The held rules in order, less those that the carrier sheet already holds word for word at its top level. */
 export function hoistedRules(hoist: FontHoist): CssSegment[] {
   const carried = new Set(
-    hoist.carrier === undefined ? [] : splitFontFaces(hoist.carrier.segments).fontFaces.map(saying),
+    hoist.carrier === undefined
+      ? []
+      : splitFontFaces(hoist.carrier.segments).fontFaces.map(ruleKey),
   )
   const rules: CssSegment[] = []
   for (const [key, rule] of hoist.rules) {

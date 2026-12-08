@@ -9,7 +9,7 @@ const TOP_FRAME: FrameId = 0
 /** `address` up to its `#`, built by index because the page may have replaced the string methods. */
 function withoutFragment(address: string): string {
   let kept = ''
-  for (let at = 0; at < address.length; at++) {
+  for (let at = 0; at < address.length; at += 1) {
     if (address[at] === '#') break
     kept += address[at]
   }
@@ -39,7 +39,7 @@ export function fontsLoadedBy(
     const entries = call(timingEntries, timeline, ['resource'])
     const count = entries.length
     if (typeof count !== 'number' || count === 0 || count >= DEFAULT_BUFFER_SIZE) return undefined
-    for (let at = 0; at < count; at++) {
+    for (let at = 0; at < count; at += 1) {
       const name = call(entryName, entries[at] as object)
       if (typeof name !== 'string') return undefined
       loaded[withoutFragment(name)] = true

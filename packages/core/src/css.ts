@@ -52,7 +52,7 @@ export interface CssRewriteOptions {
   isDeclarationList?: boolean
   /**
    * Remove every font handle from a font `src`, and a `@font-face` rule that is left with no
-   * source. Each handle, and each rule, is reported as a `font-source` part. The `fonts: 'local'` option.
+   * source. Each handle, and each rule, is reported as a `font-source` part. The `fonts` option `local` and `omit`.
    */
   omitFontSources?: boolean
 }

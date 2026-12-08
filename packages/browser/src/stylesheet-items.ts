@@ -254,9 +254,9 @@ export interface StylesheetOptions {
   /** The `fonts` option; `local` and `omit` fetch no font, and the packer takes their handles out. */
   fonts?: FontsOption | undefined
   /**
-   * The page route's knowledge of which fonts a frame loaded. A font that it says was not loaded
-   * is left out of its `src` with no loss: the page never used it. Without it every font is
-   * fetched, as `wasLoaded` is what leaves one out on the Chrome route.
+   * The page route's knowledge of which fonts a frame loaded, from its resource timing. A font that
+   * it says was not loaded is left out of its `src` with no loss: the page never used it. The
+   * Chrome route says the same through `wasLoaded`. With neither, every font is fetched.
    */
   wasFontLoaded?: ((address: string, frame: FrameId) => boolean) | undefined
 }
@@ -283,15 +283,18 @@ export function resolveStylesheets(
   // What relative references in a frame's `style` attributes resolve against; its record comes first.
   const baseOfFrame = tools.plain() as unknown as Record<FrameId, string | undefined>
   // A font of an address that the page never asked for is not a lost resource: it was not used.
-  const isUnusedFont = (address: string, frame: FrameId): boolean =>
-    !startsWith(address, 'data:') &&
-    !isKnown(requests, address) &&
-    (options.wasFontLoaded?.(address, frame) === false ||
-      (wasLoaded !== undefined && !wasLoaded(address)))
+  const isUnusedFont = (address: string, frame: FrameId): boolean => {
+    if (startsWith(address, 'data:') || isKnown(requests, address)) return false
+    const timelineSaysNo = options.wasFontLoaded?.(address, frame) === false
+    const tableSaysNo = wasLoaded !== undefined && !wasLoaded(address)
+    return timelineSaysNo || tableSaysNo
+  }
   const handlesFor = (frame: FrameId): HandleFor => {
     const handleFor = ({ address, context }: CssReference): string | 'omit' | undefined => {
+      // The `fonts` option leaves this font out: a handle that no request backs, which the packer removes and reports.
       if (context === 'font' && fonts !== 'embed') return claimOmittedFont(requests, address)
       if (!isFetchable(address)) return undefined
+      // The page never used this font: `'omit'` drops its `src` entry, with no loss and no request.
       if (context === 'font' && isUnusedFont(address, frame)) return 'omit'
       // An address that no image named and the page never asked for has no bytes: it is left out, not failed.
       if (wasLoaded !== undefined && !isKnown(requests, address) && !wasLoaded(address)) {
