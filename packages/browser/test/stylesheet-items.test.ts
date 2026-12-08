@@ -329,6 +329,15 @@ test('an untrusted timeline fetches every font and notes the doubt once', () => 
   assert.deepEqual(result.losses, [{ code: 'font-timeline-untrusted', detail: 'buffer-full' }])
 })
 
+test('an untrusted timeline of the top frame says nothing about the fonts of another frame', () => {
+  const frame = sheet(FONT_RULES, BASE, 2)
+  const result = resolveStylesheets(tools, [frame], [], undefined, {
+    fontTimeline: { untrusted: 'no-entries' },
+  })
+  assert.equal(result.resourceRequests.length, 3)
+  assert.deepEqual(result.losses, [])
+})
+
 test('an untrusted timeline notes nothing when no font reference was decided by it', () => {
   const result = resolveStylesheets(tools, [sheet('p{color:red}', BASE)], [], undefined, {
     fontTimeline: { untrusted: 'no-entries' },

@@ -12,7 +12,7 @@ import {
   rewriteCss,
   type StylesheetRecord,
 } from '@packmein/core'
-import type { FontTimeline } from './font-timing.ts'
+import { type FontTimeline, TOP_FRAME } from './font-timing.ts'
 import type { SavedGetters } from './getters.ts'
 import {
   claimCssResource,
@@ -290,7 +290,13 @@ export function resolveStylesheets(
   const isUnusedFont = (address: string, frame: FrameId): boolean => {
     if (startsWith(address, 'data:') || isKnown(requests, address)) return false
     const timeline = options.fontTimeline
-    if (timeline !== undefined && 'untrusted' in timeline && !hasNotedTimeline) {
+    // Only the top frame has a timeline to doubt: the fonts of another frame are always fetched.
+    if (
+      timeline !== undefined &&
+      'untrusted' in timeline &&
+      frame === TOP_FRAME &&
+      !hasNotedTimeline
+    ) {
       hasNotedTimeline = true
       tools.append(notes, { code: 'font-timeline-untrusted', detail: timeline.untrusted })
     }

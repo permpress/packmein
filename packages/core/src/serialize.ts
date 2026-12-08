@@ -536,13 +536,12 @@ function writeHoistedFonts(writer: Writer): void {
   const { firstSheet, head } = writer.hoist
   const pending = hoistedRules(writer.hoist)
   if (pending.length === 0) return
+  const sheetAt =
+    firstSheet === undefined ? -1 : nodesOf(firstSheet.parent).indexOf(firstSheet.style)
   const place =
-    firstSheet === undefined
-      ? head && { siblings: nodesOf(head.element), at: head.scaffoldLength }
-      : {
-          siblings: nodesOf(firstSheet.parent),
-          at: nodesOf(firstSheet.parent).indexOf(firstSheet.style),
-        }
+    firstSheet !== undefined && sheetAt >= 0
+      ? { siblings: nodesOf(firstSheet.parent), at: sheetAt }
+      : head && { siblings: nodesOf(head.element), at: head.scaffoldLength }
   if (place === undefined) return
   const style = openElement(writer, 'style', [])
   place.siblings.splice(place.at, 0, style)

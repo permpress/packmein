@@ -4,7 +4,7 @@ import type { SavedGetters } from './getters.ts'
 /** A page's resource timing buffer holds 250 entries unless it asked for more; a full one has dropped the later loads. */
 const DEFAULT_BUFFER_SIZE = 250
 
-const TOP_FRAME: FrameId = 0
+export const TOP_FRAME: FrameId = 0
 
 /** `address` up to its `#`, built by index because the page may have replaced the string methods. */
 function withoutFragment(address: string): string {

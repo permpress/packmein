@@ -31,6 +31,8 @@
       document.fonts
         .load('48px "Packmein Clash"', "ABC")
         .then(() => performance.clearResourceTimings());
+      // And again at the load event, in case the font settled before the timeline had its entry.
+      addEventListener("load", () => document.fonts.ready.then(() => performance.clearResourceTimings()));
     </script>
   </body>
 </html>

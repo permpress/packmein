@@ -107,6 +107,9 @@ test('a document sheet that ends open is left as copied and does not swallow the
     ['@layer a, b', '@layer a, b'],
     ['p{} q;', 'p{} q;'],
     ['a{color:red', 'a{color:red}'],
+    ['@media x{a{', '@media x{a{}}'],
+    ['a{content:"x', 'a{content:"x"}'],
+    ['a{}/*x', 'a{}/*x*/'],
   ] as const) {
     const result = serialize(shadowPage(), [
       sheet([open]),

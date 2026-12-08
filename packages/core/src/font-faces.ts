@@ -261,6 +261,8 @@ export function holdHoisted(
 
 /** The held rules in order, less those that a document sheet already holds word for word at its top level. */
 export function hoistedRules(hoist: FontHoist): CssSegment[] {
+  // Most pages hold no shadow font rule, and then no document sheet needs to be read again.
+  if (hoist.rules.size === 0) return []
   const carried = new Set(
     hoist.documentSheets.flatMap((sheet) => splitFontFaces(sheet).fontFaces.map(ruleKey)),
   )
