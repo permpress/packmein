@@ -28,11 +28,10 @@ async function navigateRaw(tab: Tab, url: string) {
   return { url, errorText: answer.errorText ?? '', startedAt, endedAt: Date.now() }
 }
 
-async function until(what: string, ready: () => boolean, ms = 20_000) {
-  const deadline = Date.now() + ms
-  while (!ready()) {
-    if (Date.now() > deadline) throw new Error(`gave up waiting for ${what}`)
-    await sleep(50)
+async function until(what: string, isReady: () => boolean) {
+  const giveUpAt = Date.now() + 20_000
+  for (; !isReady(); await sleep(50)) {
+    if (Date.now() > giveUpAt) throw new Error(`gave up waiting for ${what}`)
   }
 }
 
