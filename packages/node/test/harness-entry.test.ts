@@ -25,3 +25,15 @@ test('no package but the harness imports @packmein/node/harness', async () => {
   }
   assert.deepEqual(importers, [])
 })
+
+// Inside the package, only the entry file itself may name the harness module.
+test('nothing in @packmein/node but its harness entry imports ./harness', async () => {
+  const importers: string[] = []
+  for (const file of await sourceFiles(join(PACKAGES, 'node', 'src'))) {
+    if (file.endsWith('/harness.ts')) continue
+    if (/from ['"]\.{1,2}\/(?:.*\/)?harness(?:\.js)?['"]/.test(await readFile(file, 'utf8'))) {
+      importers.push(file)
+    }
+  }
+  assert.deepEqual(importers, [])
+})

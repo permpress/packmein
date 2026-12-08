@@ -438,7 +438,7 @@ export async function launchChromeVia(
  * Starts an installed Chromium browser, headless, in a new temporary profile, behind a proxy that
  * refuses private addresses (see `allowPrivateNetwork`), and returns a connection to it over its
  * pipes. When the caller's process is killed, Chrome leaves because its pipes close, but the
- * profile is not removed then. Every failure to start is `NO_BROWSER`.
+ * profile is not removed then. Every failure to start is `NO_BROWSER`, except a proxy port that is not a port (`INVALID_INPUT`, a caller's mistake).
  */
 export async function launchChrome(options: LaunchChromeOptions = {}): Promise<LaunchedChrome> {
   requireValidOptions(options)

@@ -183,30 +183,57 @@ export function tcpConnector(policy: AddressPolicy): Connector {
 
 type Limited<T> = { ok: true; value: T } | { ok: false; reason: 'busy' | 'timeout' }
 
+/** A place in a line for a slot. `give` hands the place back, whether or not it was granted yet. */
+type Place = { granted: Promise<void>; give(): void }
+
+/** A counted limit with a bounded line of waiters. A waiter that gives up leaves the line at once. */
+class Slots {
+  private running = 0
+  private readonly waiting: Array<() => void> = []
+
+  /** Returns `undefined` when the line is full. */
+  take(max: number, maxQueued: number): Place | undefined {
+    let isGiven = false
+    const give = () => {
+      if (isGiven) return
+      isGiven = true
+      const waiter = this.waiting.indexOf(grant)
+      if (waiter >= 0) this.waiting.splice(waiter, 1)
+      else this.release()
+    }
+    let grant: () => void = () => {}
+    if (this.running < max) {
+      this.running += 1
+      return { granted: Promise.resolve(), give }
+    }
+    if (this.waiting.length >= maxQueued) return undefined
+    const granted = new Promise<void>((resolve) => {
+      grant = resolve
+    })
+    this.waiting.push(grant)
+    return { granted, give }
+  }
+
+  private release(): void {
+    const next = this.waiting.shift()
+    if (next) next()
+    else this.running -= 1
+  }
+}
+
 // Shared by every proxy of the process: they all draw on the one thread pool that `dns.lookup`
 // uses, which the host's own file reads, compression and hashing use too.
-const lookupQueue = { running: 0, waiting: [] as Array<() => void> }
+const processSlots = new Slots()
 
 /**
- * Bounds name lookups across the process. A lookup that outlives its caller's wait keeps its slot
- * until it settles, because it still holds a thread. `lookupMs` and the two bounds are the
- * caller's, so a proxy with smaller limits is held to them.
+ * Bounds name lookups: each proxy may hold all but one of the process's slots, so one page's
+ * hung names cannot starve another capture's proxy. A lookup that outlives its caller's wait
+ * keeps its slots until it settles, because it still holds a thread. A caller that gives up
+ * while waiting leaves the line at once.
  */
 function lookupGate(limits: ProxyLimits) {
-  const release = () => {
-    const next = lookupQueue.waiting.shift()
-    if (next) next()
-    else lookupQueue.running -= 1
-  }
-  const takeSlot = async (): Promise<boolean> => {
-    if (lookupQueue.running < limits.maxLookups) {
-      lookupQueue.running += 1
-      return true
-    }
-    if (lookupQueue.waiting.length >= limits.maxQueuedLookups) return false
-    await new Promise<void>((resolve) => lookupQueue.waiting.push(resolve))
-    return true
-  }
+  const ownSlots = new Slots()
+  const ownMax = Math.max(1, limits.maxLookups - 1)
   return async function run<T>(work: () => Promise<T>): Promise<Limited<T>> {
     let timer: NodeJS.Timeout | undefined
     const timeout = new Promise<'timeout'>((resolve) => {
@@ -214,19 +241,32 @@ function lookupGate(limits: ProxyLimits) {
       // A hung lookup must not keep the host's process alive.
       timer.unref()
     })
+    const held: Place[] = []
+    let isWorking = false
     try {
-      const slot = takeSlot()
-      const got = await Promise.race([slot, timeout])
-      if (got === 'timeout') {
-        // The slot may still arrive, after the wait is over; whoever takes it must give it back.
-        void slot.then((late) => late && release())
-        return { ok: false, reason: 'timeout' }
+      for (const slots of [
+        { pool: ownSlots, max: ownMax },
+        { pool: processSlots, max: limits.maxLookups },
+      ]) {
+        const place = slots.pool.take(slots.max, limits.maxQueuedLookups)
+        if (!place) return { ok: false, reason: 'busy' }
+        held.push(place)
+        if ((await Promise.race([place.granted, timeout])) === 'timeout') {
+          return { ok: false, reason: 'timeout' }
+        }
       }
-      if (!got) return { ok: false, reason: 'busy' }
-      const value = await Promise.race([work().finally(release), timeout])
+      const running = work()
+      isWorking = true
+      // The places go back when the lookup settles, not when the caller stops waiting.
+      void running.then(
+        () => held.forEach((place) => place.give()),
+        () => held.forEach((place) => place.give()),
+      )
+      const value = await Promise.race([running, timeout])
       return value === 'timeout' ? { ok: false, reason: 'timeout' } : { ok: true, value }
     } finally {
       clearTimeout(timer)
+      if (!isWorking) for (const place of held) place.give()
     }
   }
 }
@@ -336,8 +376,10 @@ async function serve(
       ...(addressClass && { addressClass }),
     })
   }
+  if (early.seen) return refuse(context, client, 'early-data', logged)
   const upstream = await connectToChecked(context, resolution.addresses, port, client)
   if (upstream instanceof PeerRefused) {
+    if (client.destroyed) return
     return refuse(context, client, 'blocked-address', {
       ...logged,
       addressClass: upstream.addressClass,
@@ -429,6 +471,9 @@ export async function startEgressProxy(options: EgressProxyOptions): Promise<Egr
     },
     track(socket) {
       sockets.add(socket)
+      // A tunnel puts a handful of `close` listeners on a socket (the count, this set, the
+      // deadlines and two pipelines); Node's default of ten would warn on every tunnel.
+      socket.setMaxListeners(20)
       socket.once('close', () => sockets.delete(socket))
       // A reset from a killed browser must not become an unhandled error.
       socket.on('error', () => socket.destroy())

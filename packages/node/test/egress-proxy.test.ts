@@ -320,7 +320,8 @@ test('lookups in flight never exceed the limit, and the rest queue, time out or 
     inFlight -= 1
     return [{ address: PUBLIC_A }]
   }
-  const limits = { maxLookups: 2, maxQueuedLookups: 2, lookupMs: 300 }
+  // A proxy may hold all but one of the process's slots, so three slots let it run two.
+  const limits = { maxLookups: 3, maxQueuedLookups: 2, lookupMs: 300 }
   await withProxy({ lookup: hung, limits }, async (proxy) => {
     const answers = await Promise.all(
       Array.from({ length: 6 }, (_, index) => ask(proxy.port, request(`h${index}.test`, 80))),
@@ -457,20 +458,39 @@ test('the TCP connector connects to an address text only, and refuses a peer the
   }
 })
 
-test('the default connector refuses a loopback peer that a lookup answered', async () => {
-  const echo = await startEcho()
-  try {
-    // The resolver says public; the connection really goes to loopback, so the peer check refuses.
-    const rerouting: Lookup = async () => [{ address: '127.0.0.1' }]
-    const proxy = await startEgressProxy({ policy: OPEN, lookup: rerouting })
-    try {
-      assert.equal((await ask(proxy.port, request('fixture.test', echo.port))).code, 0)
-    } finally {
-      await proxy.close()
-    }
-  } finally {
-    await echo.close()
+test('hung lookups of one proxy leave the other proxy a slot, and a timed-out waiter leaves the line', async () => {
+  const release: Array<() => void> = []
+  const hung: Lookup = async () => {
+    await new Promise<void>((resolve) => release.push(resolve))
+    return [{ address: PUBLIC_A }]
   }
+  const limits = { maxLookups: 3, maxQueuedLookups: 10, lookupMs: 200 }
+  await withProxy({ lookup: hung, limits }, async (hungProxy) => {
+    const flood = Promise.all(
+      Array.from({ length: 8 }, (_, index) => ask(hungProxy.port, request(`h${index}.test`, 80))),
+    )
+    await sleep(100)
+    await withProxy({ lookup: tableLookup({ 'fine.test': [PUBLIC_A] }), limits }, async (proxy) => {
+      assert.equal((await ask(proxy.port, request('fine.test', 80))).code, 0)
+    })
+    await flood
+    // The flood has timed out; its waiters are gone, and the slots free once the lookups end.
+    for (const resolve of release) resolve()
+    await sleep(50)
+    await withProxy({ lookup: tableLookup({ 'after.test': [PUBLIC_A] }), limits }, async (proxy) => {
+      assert.equal((await ask(proxy.port, request('after.test', 80))).code, 0)
+    })
+  })
+})
+
+test('the connector judges the peer, so a lookup cannot reroute a public name to loopback', async () => {
+  // Through the proxy the peer check and the first check judge the same text; this shows the
+  // refusal of a rerouted public name (the connector test above judges the peer alone).
+  const rerouting: Lookup = async () => [{ address: '127.0.0.1' }]
+  await withProxy({ lookup: rerouting }, async (proxy) => {
+    assert.equal((await ask(proxy.port, request('fixture.test', 80))).code, NOT_ALLOWED)
+    assert.equal(proxy.refused().at(-1)?.reason, 'blocked-address')
+  })
 })
 
 // A Chrome-free guard that the greeting alone is not an answer to a request.
