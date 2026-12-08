@@ -160,7 +160,7 @@ make ci
 
 - D122: 'Acceptable until C13 (Recommended)'. The charset comes from the header only, until C13.
 - D123: 'Keep four (Recommended)'. Four parallel reads and the 1 GiB eager budget (D82) stay until C14.
-- D124: 'Yes, map to blocked (Recommended)'. [C8d](../ready/C8d-egress-proxy-and-launcher.md) maps the proxy's refusal signal to `blocked`.
+- D124: 'Yes, map to blocked (Recommended)'. [C8d](../ongoing/C8d-egress-proxy-and-launcher.md) maps the proxy's refusal signal to `blocked`.
 - D125: 'Keep, C6b rescues (Recommended)'. A cache answer with no data events stays `size-unknown`; [C6b](../done/C6b-cdp-byte-fallbacks.md) rescues it.
 - D126: 'Yes (Recommended)'. For one address requested twice, any request that gave bytes serves.
 - D127: 'Internal, carried by losses (Recommended)'. The miss reasons stay internal; [C9b](../ready/C9b-node-capture.md) writes the losses.

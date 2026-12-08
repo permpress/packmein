@@ -7,6 +7,8 @@ export {
   isPublicAddress,
   policyAllows,
 } from './egress/addresses.ts'
+export { blockedFrom, type RequestFailure } from './egress/map-errors.ts'
+export { isPolicyRefusal, type Refusal } from './egress/proxy.ts'
 export {
   type Lookup,
   type LookupAnswer,

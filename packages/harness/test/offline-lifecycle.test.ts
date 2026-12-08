@@ -94,7 +94,7 @@ async function killInBrowser(
 }
 
 const DEATHS = {
-  'the browser dies': { matches: isMain, reason: /Chrome exited early/ },
+  'the browser dies': { matches: isMain, reason: /Chrome exited/ },
   'the page crashes': {
     matches: ({ command }: RunningProcess) => command.includes('--type=renderer'),
     reason: /the page crashed/,
@@ -146,7 +146,7 @@ test('the check fails at once when the browser dies before the load', BROWSER_TE
   await leavesNothingBehind(async (tempRoot) => {
     const rejected = assert.rejects(
       check(endless, { tempRoot, timeLimitMs: 90_000 }),
-      /Chrome exited early/,
+      /Chrome exited/,
     )
     await killInBrowser(tempRoot, isMain)
     await rejected

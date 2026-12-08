@@ -150,26 +150,22 @@ test(
         files: { 'sandboxed.html': `<!doctype html><title>unset</title>${READ_FLAG}` },
       },
       async (server, url) => {
-        await withCdpClient(
-          server.origins,
-          async (client) => {
-            const { page, tree } = await startCapture(client, plantFlag)
-            await page.session.send('Page.navigate', { url })
-            await until('the sandboxed frame', () => tree.targets().length === 2)
-            await tree.settled()
-            const frame = byUrl(tree, '/sandboxed.html')
-            assert.equal(frame?.kind, 'frame')
-            await until(
-              'the document',
-              async () =>
-                (await evaluate(frame as Target, 'document.title'))
-                  ?.toString()
-                  .startsWith('flag:') === true,
-            )
-            assert.equal(await evaluate(frame as Target, 'document.title'), 'flag:setup of a frame')
-          },
-          { isolateSandboxedIframes: true },
-        )
+        await withCdpClient(server.origins, async (client) => {
+          const { page, tree } = await startCapture(client, plantFlag)
+          await page.session.send('Page.navigate', { url })
+          await until('the sandboxed frame', () => tree.targets().length === 2)
+          await tree.settled()
+          const frame = byUrl(tree, '/sandboxed.html')
+          assert.equal(frame?.kind, 'frame')
+          await until(
+            'the document',
+            async () =>
+              (await evaluate(frame as Target, 'document.title'))
+                ?.toString()
+                .startsWith('flag:') === true,
+          )
+          assert.equal(await evaluate(frame as Target, 'document.title'), 'flag:setup of a frame')
+        })
       },
     )
   },
@@ -185,14 +181,20 @@ test(
         files: { 'sandboxed.html': '<!doctype html><title>x</title>' },
       },
       async (server, url) => {
-        await withCdpClient(server.origins, async (client) => {
-          const { page, tree } = await startCapture(client, plantFlag)
-          await page.session.send('Page.navigate', { url })
-          await until('the local frame', () =>
-            tree.localFrames().some((frame) => frame.url.endsWith('/sandboxed.html')),
-          )
-          assert.equal(tree.targets().length, 1)
-        })
+        await withCdpClient(
+          server.origins,
+          async (client) => {
+            const { page, tree } = await startCapture(client, plantFlag)
+            await page.session.send('Page.navigate', { url })
+            await until('the local frame', () =>
+              tree.localFrames().some((frame) => frame.url.endsWith('/sandboxed.html')),
+            )
+            assert.equal(tree.targets().length, 1)
+            // Test only: the product runs with isolation on. This case needs a browser unlike it, as
+            // a supplied Chrome that its owner started with the feature off would be.
+          },
+          { disabledFeatures: ['IsolateSandboxedIframes'] },
+        )
       },
     )
   },
@@ -252,6 +254,7 @@ test('a popup and a shared worker are not attached through the page', BROWSER_TE
         assert.deepEqual(
           tree.targets().map(({ kind }) => kind),
           ['page'],
+          'the tree attaches a popup or a shared worker now; the reasoning of D88 (the proxy covers them, the tree ignores them) needs a second look',
         )
         assert.equal(await evaluate(tree.targets()[0] as Target, '1 + 1'), 2)
       })
@@ -335,7 +338,8 @@ for (const isolateSandboxedIframes of [false, true]) {
               const [root, frame] = tree.targets()
               assert.equal(seenBy, (isolateSandboxedIframes ? frame : root)?.sessionId)
             },
-            { isolateSandboxedIframes },
+            // The product runs with isolation on; only the 'off' case switches the feature off, to see the other way.
+            { disabledFeatures: isolateSandboxedIframes ? [] : ['IsolateSandboxedIframes'] },
           )
         },
       )

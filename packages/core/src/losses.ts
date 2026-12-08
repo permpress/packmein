@@ -66,6 +66,9 @@ export const LOSS_DROPS_CONTENT: Readonly<Record<LossCode, boolean>> = {
   // Cookies off also turns off page storage, the Cache API and service workers. The page may have
   // rendered differently, and that is the option's stated cost, so it only informs.
   'storage-disabled': false,
+  // The capture ran with `allowPrivateNetwork`, so a saved file may hold content from a private or
+  // local address. Nothing is missing; the report says that the policy was off.
+  'private-network-allowed': false,
 }
 
 function isKnownCode(code: string): code is LossCode {

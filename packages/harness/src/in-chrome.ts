@@ -3,7 +3,12 @@
 // local origins it was given makes the session fail.
 import { parseTree, verifyWith } from '@packmein/browser'
 import type { TreeDocument, Verifier } from '@packmein/core'
-import { type DevTools, withCleanUp, withIsolatedChrome } from './chrome.ts'
+import {
+  type DevTools,
+  FRAMES_ON_THE_PAGE_SESSION,
+  withCleanUp,
+  withIsolatedChrome,
+} from './chrome.ts'
 import { attachNewPage, pageFailure, TIME_LIMIT_MS } from './open-offline.ts'
 import { fallQuiet, unlessAborted } from './quiet.ts'
 import { type Sinkhole, startSinkhole } from './sinkhole.ts'
@@ -240,7 +245,12 @@ export async function openChromeSession(options: InChromeOptions = {}): Promise<
   // `ended` is the browser's whole run, which `close()` waits for.
   const ready = Promise.withResolvers<ChromeSession>()
   const closing = Promise.withResolvers<void>()
-  const chromeOptions = { proxyPort: sinkhole.port, timeLimitMs, tempRoot }
+  const chromeOptions = {
+    proxyPort: sinkhole.port,
+    timeLimitMs,
+    tempRoot,
+    disabledFeatures: FRAMES_ON_THE_PAGE_SESSION,
+  }
   const ended = withIsolatedChrome(chromeOptions, async (devTools) => {
     const sessionId = await attachNewPage(devTools)
     const pageLost = new AbortController()

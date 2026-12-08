@@ -2,10 +2,11 @@ import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import fsPromises, { readdir, readFile } from 'node:fs/promises'
 import { syncBuiltinESMExports } from 'node:module'
+import { connect } from 'node:net'
 import { mock, test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { launchChrome, MIN_CHROME_MAJOR } from '../src/index.ts'
-import { requireSandboxableUser } from '../src/launch.ts'
+import { launchChromeVia, requireSandboxableUser } from '../src/launch.ts'
 import { fakeChrome, isAlive, readInfo, withScratch } from './fake-chrome.ts'
 
 const NO_BROWSER = { code: 'NO_BROWSER' }
@@ -79,6 +80,8 @@ test('bad options are INVALID_INPUT', async () => {
     null,
     { maxMessageBytes: -1 },
     { noSandbox: 'yes' },
+    { allowPrivateNetwork: 'yes' },
+    { allowPrivateNetwork: 1 },
   ]) {
     await assert.rejects(launchChrome(options as never), { code: 'INVALID_INPUT' })
   }
@@ -240,5 +243,136 @@ test('two close calls at once end the browser once and both settle', async () =>
     assert.equal(isAlive(pid), false)
     assert.equal(isAlive(helper), false)
     assert.deepEqual(await readdir(profileHome), [])
+  })
+})
+
+async function acceptsConnections(port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = connect(port, '127.0.0.1')
+    socket.once('connect', () => {
+      socket.destroy()
+      resolve(true)
+    })
+    socket.once('error', () => resolve(false))
+  })
+}
+
+function proxyPortOf(args: string[]): number {
+  const flag = args.find((arg) => arg.startsWith('--proxy-server='))
+  return Number(/^--proxy-server=socks5:\/\/127\.0\.0\.1:(\d+)$/.exec(flag ?? '')?.[1])
+}
+
+test('Chrome is pointed at a proxy that lives as long as the browser', async () => {
+  await withScratch(async ({ scratch, profileHome }) => {
+    const chrome = await fakeChrome(scratch)
+    const launched = await launchChrome({ browser: chrome.path })
+    const { args } = await readInfo(profileHome)
+    const port = proxyPortOf(args)
+    assert.ok(port > 0)
+    assert.equal(await acceptsConnections(port), true)
+    for (const wanted of [
+      '--proxy-bypass-list=<-loopback>',
+      '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
+      '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
+    ]) {
+      assert.ok(args.includes(wanted), wanted)
+    }
+    assert.deepEqual(launched.refused(), [])
+    await launched.close()
+    assert.equal(await acceptsConnections(port), false)
+  })
+})
+
+test("the browser keeps Chrome's sandboxed-frame isolation on", async () => {
+  await withScratch(async ({ scratch, profileHome }) => {
+    const chrome = await fakeChrome(scratch)
+    const launched = await launchChrome({ browser: chrome.path })
+    const { args } = await readInfo(profileHome)
+    const disabled = args.find((arg) => arg.startsWith('--disable-features='))
+    assert.ok(disabled)
+    assert.doesNotMatch(disabled, /IsolateSandboxedIframes/)
+    await launched.close()
+  })
+})
+
+test('the proxy of a launch that fails stops with it, and none starts for a browser below the floor', async () => {
+  await withScratch(async ({ scratch }) => {
+    let started = 0
+    let stopped = 0
+    const route = async () => {
+      started += 1
+      return {
+        proxyPort: 9,
+        refused: () => [],
+        stop: async () => {
+          stopped += 1
+        },
+      }
+    }
+    const old = await fakeChrome(scratch, { versionOutput: 'Chromium 120.0.6099.109' })
+    await assert.rejects(launchChromeVia({ browser: old.path }, route), NO_BROWSER)
+    assert.equal(started, 0)
+    const broken = await fakeChrome(scratch, { behaviour: 'exit-at-once' })
+    await assert.rejects(launchChromeVia({ browser: broken.path }, route), NO_BROWSER)
+    assert.deepEqual([started, stopped], [1, 1])
+    const fine = await fakeChrome(scratch)
+    const launched = await launchChromeVia({ browser: fine.path }, route, {
+      disabledFeatures: ['IsolateSandboxedIframes'],
+    })
+    assert.equal(stopped, 1)
+    await launched.close()
+    await launched.close()
+    assert.deepEqual([started, stopped], [2, 2])
+  })
+})
+
+test('a route that cannot start leaves no profile and no browser', async () => {
+  await withScratch(async ({ scratch, profileHome }) => {
+    const chrome = await fakeChrome(scratch)
+    const failing = async () => {
+      throw new Error('no proxy today')
+    }
+    await assert.rejects(launchChromeVia({ browser: chrome.path }, failing), /no proxy today/)
+    assert.equal(existsSync(chrome.startedMarker), false)
+    assert.deepEqual(await readdir(profileHome), [])
+  })
+})
+
+test('the proxy stops when Chrome crashes, before close is called', async () => {
+  await withScratch(async ({ scratch, profileHome }) => {
+    const chrome = await fakeChrome(scratch, { behaviour: 'answer-then-crash' })
+    const launched = await launchChrome({ browser: chrome.path })
+    const port = proxyPortOf((await readInfo(profileHome)).args)
+    await untilDead(Number(await readFile(chrome.pidFile, 'utf8')))
+    for (let tries = 0; tries < 100 && (await acceptsConnections(port)); tries += 1) await sleep(50)
+    assert.equal(await acceptsConnections(port), false)
+    await launched.close()
+  })
+})
+
+test('a route with an unusable port is refused before Chrome starts, and a test may switch off only frame isolation', async () => {
+  await withScratch(async ({ scratch }) => {
+    const chrome = await fakeChrome(scratch)
+    let stopped = 0
+    const route = (proxyPort: number) => async () => ({
+      proxyPort,
+      refused: () => [],
+      stop: async () => {
+        stopped += 1
+      },
+    })
+    for (const port of [0, 70_000, 1.5, Number.NaN]) {
+      await assert.rejects(launchChromeVia({ browser: chrome.path }, route(port)), {
+        code: 'INVALID_INPUT',
+      })
+    }
+    assert.equal(stopped, 4)
+    assert.equal(existsSync(chrome.startedMarker), false)
+    await assert.rejects(
+      launchChromeVia({ browser: chrome.path }, route(9), {
+        disabledFeatures: ['SitePerProcess'] as never,
+      }),
+      { code: 'INVALID_INPUT' },
+    )
   })
 })

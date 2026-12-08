@@ -38,7 +38,7 @@ The client keeps one entry per waiting command, and each entry is removed on rep
 - `onPrerenderShown(target)` runs once when a prerendered page becomes the shown page, which Chrome reports by dropping the `prerender` subtype from the target's info. The tree set the target up as a frame, so it already has page scripts off and the user agent. It still lacks the viewport, so call `applyViewport` here. Chrome 158 does not prerender while a debugger is attached (`PrerenderingDisabledByDevTools`), so only a fake connection tests this.
 - When the connection ends, every target is marked gone. The tree holds at most `maxTargets` targets and as many local frames (1,000 by default); a page that starts more fails the capture with `INVALID_INPUT`.
 
-What the tests rely on: the harness's sealed Chrome (headless, a temporary profile, a proxy that refuses every address but the local fixture servers) with Chrome's own `IsolateSandboxedIframes` on for the sandboxed-frame test and off for the others. The product keeps the feature on and relies on sessions for sandboxed frames (D87, 2026-12-06); the tests that turn it off are an older setup that C8d removes when the harness starts Chrome through the launcher of `@packmein/node`. Chrome 158 attaches frames and dedicated workers through a page's auto-attach, but not popups or shared workers; service workers attach only from the browser session. The tree therefore lists the frames and workers of its page, and a popup stays outside it.
+What the tests rely on: the harness's sealed Chrome, started by the launcher of `@packmein/node` (headless, a temporary profile, a proxy that refuses every address but the local fixture servers) with Chrome's own `IsolateSandboxedIframes` on, as the product runs it (D87, 2026-12-06): a sandboxed frame is a target with a session of its own. Only a test that needs the other setup switches the feature off by name, and says so. Chrome 158 attaches frames and dedicated workers through a page's auto-attach, but not popups or shared workers; service workers attach only from the browser session. The tree therefore lists the frames and workers of its page, and a popup stays outside it.
 
 ## Requests
 
@@ -130,13 +130,13 @@ Create it before the page loads, so that it sees every request end. Call `stop()
 
 The hook finds the request by its address, which may be the final one or any step of a redirect, in any frame. The hook's frame number is the packer's, not Chrome's, so frames are not told apart. It answers with a `resource` record and chunks of at most 256 KiB, exactly one with `last: true`. The record carries `via: 'load'`, Chrome's `mimeType` and the byte count. It carries no `sha256`, and its type is not checked: the packer hashes and sniffs every resource itself. `outcomeOf(url)` and `outcomeOfRecord(record)` give the outcome without handing the bytes on. Later methods start from these outcomes.
 
-| Outcome                    | When                                                                                                                                  |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| bytes, `status: 'loaded'`  | Chrome gave the body and it passed the checks in the bullets below                                                                    |
-| `oversized`                | the body is over `resourceBytes`, by its decoded size (the sum of `dataReceived.dataLength`) before the read or by its bytes after it |
-| `blocked`                  | the request failed with a `blockedReason` or `ERR_BLOCKED_BY_*`                                                                       |
-| `failed`                   | the request failed, or its last answer was not a 2xx, 206 or 304 (an error page, an unfollowed redirect)                              |
-| a miss, `status: 'failed'` | no bytes; `outcomeOf` gives the reason, and a later method may still find the bytes                                                   |
+| Outcome                    | When                                                                                                                                                                           |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| bytes, `status: 'loaded'`  | Chrome gave the body and it passed the checks in the bullets below                                                                                                             |
+| `oversized`                | the body is over `resourceBytes`, by its decoded size (the sum of `dataReceived.dataLength`) before the read or by its bytes after it                                          |
+| `blocked`                  | the request failed with a `blockedReason`, `ERR_BLOCKED_BY_*` or `ERR_SOCKS_CONNECTION_FAILED` (the egress proxy refused the tunnel; a host that is down gives the same error) |
+| `failed`                   | the request failed, or its last answer was not a 2xx, 206 or 304 (an error page, an unfollowed redirect)                                                                       |
+| a miss, `status: 'failed'` | no bytes; `outcomeOf` gives the reason, and a later method may still find the bytes                                                                                            |
 
 | Reason                                                  | Meaning                                                                                  |
 | ------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
