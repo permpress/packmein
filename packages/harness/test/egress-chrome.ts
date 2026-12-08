@@ -10,8 +10,8 @@ import { type Site, type SiteFile, startSite } from './request-site.ts'
 import { withinLimit } from './step-limit.ts'
 
 /** A public address that no connection ever reaches: the connector sends it to the site. */
-export const PUBLIC_ADDRESS = '93.184.216.34'
-export const PUBLIC_NAME = 'public.test'
+const PUBLIC_ADDRESS = '93.184.216.34'
+const PUBLIC_NAME = 'public.test'
 const STEP_LIMIT_MS = 100_000
 
 export interface EgressSession {
