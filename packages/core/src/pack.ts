@@ -21,12 +21,8 @@ import type {
   ResourceOutcome,
   ShadowRootsSource,
 } from './report.ts'
-import {
-  chooseTokenPrefix,
-  createTokenCounter,
-  type SerializedFrame,
-  serializeFrame,
-} from './serialize.ts'
+import { type SerializedFrame, serializeFrame } from './serialize.ts'
+import { chooseTokenPrefix, createTokenCounter } from './serialize-tokens.ts'
 import { checkTokens, writeSkeleton } from './skeleton.ts'
 import { memorySpool, type Sink, type Spool } from './spool.ts'
 import { type Capture, type PackLimits, readCapture, readFonts, readLimits } from './stream.ts'
