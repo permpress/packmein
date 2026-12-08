@@ -236,10 +236,7 @@ async function startBrowser(
 ): Promise<ChildProcess> {
   await mkdir(join(profile, 'Default'))
   // The caller has merged the launcher's own preferences in already. Written before the spawn: a browser must never start without the preference that was promised.
-  await writeFile(
-    join(profile, 'Default', 'Preferences'),
-    JSON.stringify(preferences),
-  )
+  await writeFile(join(profile, 'Default', 'Preferences'), JSON.stringify(preferences))
   return spawn(
     path,
     ['--remote-debugging-pipe', ...chromeSwitches(profile, proxyPort, extra), 'about:blank'],
