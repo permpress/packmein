@@ -295,3 +295,88 @@ test('an address that an image named is kept whatever the page loaded', () => {
   assert.equal(handles(first(result).segments).length, 1)
   assert.deepEqual(result.losses, [])
 })
+
+const FONT_RULES =
+  '@font-face{font-family:a;src:url(a.woff2) format("woff2"),url(a.ttf)}@font-face{font-family:b;src:url(b.woff2)}'
+const BASE = 'https://x.test/'
+
+test('a font that the page loaded is fetched and one that it never loaded is left out with no loss', () => {
+  const result = resolveStylesheets(tools, [sheet(FONT_RULES, BASE)], [], undefined, {
+    wasFontLoaded: (address) => address.endsWith('a.woff2'),
+  })
+  assert.deepEqual(
+    result.resourceRequests.map((request) => [request.url, request.kind]),
+    [['https://x.test/a.woff2', 'font']],
+  )
+  assert.deepEqual(first(result).segments, [
+    '@font-face{font-family:a;src:',
+    { resource: 'https://x.test/a.woff2', context: 'font' },
+    ' format("woff2")}@font-face{font-family:b;}',
+  ])
+  assert.deepEqual(result.losses, [])
+})
+
+test('every font is fetched when nothing says which were loaded', () => {
+  const result = resolveStylesheets(tools, [sheet(FONT_RULES, BASE)], [])
+  assert.equal(result.resourceRequests.length, 3)
+})
+
+test('a font data address is kept whether or not the page is said to have loaded it', () => {
+  const rules = '@font-face{font-family:a;src:url(data:font/woff2;base64,AAAA)}'
+  const result = resolveStylesheets(tools, [sheet(rules, BASE)], [], undefined, {
+    wasFontLoaded: () => false,
+  })
+  assert.equal(result.resourceRequests.length, 1)
+})
+
+test('a font that an image request already names is kept', () => {
+  const known: PageResourceRequest = {
+    handle: 'https://x.test/b.woff2',
+    url: 'https://x.test/b.woff2',
+    frame: 0,
+    kind: 'image',
+    loaded: true,
+  }
+  const result = resolveStylesheets(tools, [sheet(FONT_RULES, BASE)], [known], undefined, {
+    wasFontLoaded: () => false,
+  })
+  assert.deepEqual(
+    result.resourceRequests.map((request) => request.url),
+    ['https://x.test/b.woff2'],
+  )
+})
+
+test('the Chrome route leaves out a font that the page never asked for, with no loss', () => {
+  const result = resolveStylesheets(tools, [sheet(FONT_RULES, BASE)], [], (address) =>
+    address.endsWith('b.woff2'),
+  )
+  assert.deepEqual(
+    result.resourceRequests.map((request) => request.url),
+    ['https://x.test/b.woff2'],
+  )
+  assert.deepEqual(result.losses, [])
+})
+
+for (const fonts of ['local', 'omit'] as const) {
+  test(`fonts: '${fonts}' lists no request and leaves a handle for each font to the packer`, () => {
+    const result = resolveStylesheets(tools, [sheet(FONT_RULES, BASE)], [], () => false, { fonts })
+    assert.deepEqual(result.resourceRequests, [])
+    assert.equal(handles(first(result).segments).length, 3)
+    assert.deepEqual(result.losses, [])
+  })
+}
+
+test("fonts: 'local' keeps a font that is not an http address out of the reference-dropped loss", () => {
+  const rules = '@font-face{font-family:a;src:url(blob:https://x.test/1)}'
+  const result = resolveStylesheets(tools, [sheet(rules, BASE)], [], undefined, { fonts: 'local' })
+  assert.deepEqual(result.losses, [])
+})
+
+test('the same font address in two rules is two handles, none of them requested', () => {
+  const rules = '@font-face{src:url(a.woff2)}@font-face{src:url(a.woff2)}'
+  const result = resolveStylesheets(tools, [sheet(rules, BASE)], [], undefined, { fonts: 'omit' })
+  const names = handles(first(result).segments).map(
+    (segment) => (segment as { resource: string }).resource,
+  )
+  assert.equal(new Set(names).size, 2)
+})
