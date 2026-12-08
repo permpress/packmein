@@ -30,6 +30,7 @@ export { matchTrees } from './match.ts'
 export {
   type AbortSignalLike,
   type CaptureOptions,
+  type FontsOption,
   OPTION_DEFAULTS,
 } from './options.ts'
 export { type PackOptions, pack } from './pack.ts'
@@ -83,14 +84,13 @@ export {
 } from './report.ts'
 export { type FieldFacts, isSecretField, isTypedText } from './rules.ts'
 export {
-  chooseTokenPrefix,
-  createTokenCounter,
   type FrameInput,
   type ResourceUse,
   type SerializeContext,
   type SerializedFrame,
   serializeFrame,
 } from './serialize.ts'
+export { chooseTokenPrefix, createTokenCounter } from './serialize-tokens.ts'
 export { memorySpool, type Sink, type Spool } from './spool.ts'
 export type {
   TreeComment,

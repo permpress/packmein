@@ -240,3 +240,49 @@ test('a sheet whose handles would pass the size limit once written is refused wh
     { code: 'INVALID_INPUT' },
   )
 })
+
+const fontPage = (): CaptureItem[] => [
+  ...pageItems(pageOf(h('style'), h('p', {}, 'x'))),
+  sheet(
+    ['@font-face{font-family:f;src:local(F),', { resource: 'f', context: 'font' }, '}p{color:red}'],
+    {
+      owner: STYLE_ID,
+    },
+  ),
+  ...resourceItems('f', FONT, undefined, { mediaType: 'font/woff2' }),
+]
+
+test("fonts: 'local' packs a file with no font bytes, a complete report and the font's resource discarded", async () => {
+  const out = collectingSink()
+  const report = await pack(fontPage(), setupFor(out.sink, { options: { fonts: 'local' } }))
+  const html = text(out.bytes())
+  assert.ok(html.includes('src:local(F)}p{color:red}'))
+  assert.doesNotMatch(html, /data:font/)
+  assert.equal(report.status, 'complete')
+  assert.deepEqual(report.losses, [{ code: 'font-omitted', detail: 'local (1)' }])
+  assert.deepEqual(report.resources, [])
+})
+
+test("fonts: 'omit' writes no font rule and no font bytes", async () => {
+  const out = collectingSink()
+  const report = await pack(fontPage(), setupFor(out.sink, { options: { fonts: 'omit' } }))
+  assert.doesNotMatch(text(out.bytes()), /font-face|data:font/)
+  assert.equal(report.status, 'complete')
+  assert.deepEqual(report.losses, [{ code: 'font-omitted', detail: 'omit (1)' }])
+})
+
+test('a fonts option that is not embed, local or omit is refused, and so is one that cannot be read', async () => {
+  for (const options of [
+    { fonts: 'all' },
+    {
+      get fonts(): string {
+        throw new Error('hostile')
+      },
+    },
+  ]) {
+    await assert.rejects(
+      pack(fontPage(), setupFor(collectingSink().sink, { options: options as never })),
+      { code: 'INVALID_INPUT' },
+    )
+  }
+})

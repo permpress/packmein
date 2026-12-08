@@ -4,6 +4,7 @@ import {
   type CssReference,
   type CssSegment,
   type ElementOp,
+  type FontsOption,
   type FrameId,
   type Loss,
   type NodeOp,
@@ -14,6 +15,7 @@ import {
 import type { SavedGetters } from './getters.ts'
 import {
   claimCssResource,
+  claimOmittedFont,
   type PageResourceRequest,
   type ResourceRequests,
   requestsFrom,
@@ -247,6 +249,18 @@ function resolvedElement(
   return attributes === undefined ? op : { ...op, attributes }
 }
 
+/** What decides which fonts a route fetches. */
+export interface StylesheetOptions {
+  /** The `fonts` option; `local` and `omit` fetch no font, and the packer takes their handles out. */
+  fonts?: FontsOption | undefined
+  /**
+   * The page route's knowledge of which fonts a frame loaded, from its resource timing. A font that
+   * it says was not loaded is left out of its `src` with no loss: the page never used it. The
+   * Chrome route says the same through `wasLoaded`. With neither, every font is fetched.
+   */
+  wasFontLoaded?: ((address: string, frame: FrameId) => boolean) | undefined
+}
+
 /**
  * Turns the text of each stylesheet record that the walk produced into segments. A `url()` whose
  * address a fetch can read becomes a handle, named from the absolute address and listed with the
@@ -260,15 +274,28 @@ export function resolveStylesheets(
   records: readonly CaptureRecord[],
   resourceRequests: readonly PageResourceRequest[],
   wasLoaded?: (address: string) => boolean,
+  options: StylesheetOptions = {},
 ): ResolvedStylesheets {
+  const fonts = options.fonts ?? 'embed'
   const requests: ResourceRequests = requestsFrom(tools, resourceRequests)
   const notes: Loss[] = []
   const resolved: CaptureRecord[] = []
   // What relative references in a frame's `style` attributes resolve against; its record comes first.
   const baseOfFrame = tools.plain() as unknown as Record<FrameId, string | undefined>
+  // A font of an address that the page never asked for is not a lost resource: it was not used.
+  const isUnusedFont = (address: string, frame: FrameId): boolean => {
+    if (startsWith(address, 'data:') || isKnown(requests, address)) return false
+    const timelineSaysNo = options.wasFontLoaded?.(address, frame) === false
+    const tableSaysNo = wasLoaded !== undefined && !wasLoaded(address)
+    return timelineSaysNo || tableSaysNo
+  }
   const handlesFor = (frame: FrameId): HandleFor => {
-    const handleFor = ({ address, context }: CssReference): string | undefined => {
+    const handleFor = ({ address, context }: CssReference): string | 'omit' | undefined => {
+      // The `fonts` option leaves this font out: a handle that no request backs, which the packer removes and reports.
+      if (context === 'font' && fonts !== 'embed') return claimOmittedFont(requests, address)
       if (!isFetchable(address)) return undefined
+      // The page never used this font: `'omit'` drops its `src` entry, with no loss and no request.
+      if (context === 'font' && isUnusedFont(address, frame)) return 'omit'
       // An address that no image named and the page never asked for has no bytes: it is left out, not failed.
       if (wasLoaded !== undefined && !isKnown(requests, address) && !wasLoaded(address)) {
         if (!startsWith(address, 'data:')) {

@@ -77,7 +77,19 @@ interface StyleTools {
   readonly baseURI: SavedFunction<string> | undefined
 }
 
-export interface SavedGetters extends FrameTools, FetchTools, ImageTools, StyleTools {
+/** What the page route reads the loaded resources with; a page that lacks one has every font fetched. */
+interface TimingTools {
+  /** `performance.getEntriesByType`; call it with the page's `performance`. */
+  readonly timingEntries: SavedFunction<readonly unknown[]> | undefined
+  readonly entryName: SavedFunction<string> | undefined
+  /** The window that a document belongs to, which tells a page's own document from another's. */
+  readonly defaultView: SavedFunction<unknown> | undefined
+  /** The document's font set, and its `status`: `loading` while a font is still being fetched. */
+  readonly documentFonts: SavedFunction<object> | undefined
+  readonly fontSetStatus: SavedFunction<string> | undefined
+}
+
+export interface SavedGetters extends FrameTools, FetchTools, ImageTools, StyleTools, TimingTools {
   /** The global object that these functions were saved from. */
   readonly global: object
   /** `Reflect.apply(fn, self, args)`, with the saved `Reflect.apply`. Without `args`, none are passed. */
@@ -197,6 +209,15 @@ const STYLE_SOURCES: readonly Source[] = [
   ['baseURI', 'Node', 'baseURI', 'getter'],
 ]
 
+/** Needed to tell which fonts the page loaded: a page that lacks one has every font fetched. */
+const TIMING_SOURCES: readonly Source[] = [
+  ['timingEntries', 'Performance', 'getEntriesByType', 'method'],
+  ['entryName', 'PerformanceEntry', 'name', 'getter'],
+  ['defaultView', 'Document', 'defaultView', 'getter'],
+  ['documentFonts', 'Document', 'fonts', 'getter'],
+  ['fontSetStatus', 'FontFaceSet', 'status', 'getter'],
+]
+
 /** The owner of a function that sits on the global object itself, not on a prototype. */
 const GLOBAL_OWNER = '(global)'
 
@@ -211,8 +232,13 @@ const FETCH_SOURCES: readonly Source[] = [
   ['readerCancel', 'ReadableStreamDefaultReader', 'cancel', 'method'],
 ]
 
-/** None of these sets is needed to walk: a page that lacks a function gets failed images, none fetched, or no stylesheets. */
-const OPTIONAL_SOURCES: readonly Source[] = [...IMAGE_SOURCES, ...FETCH_SOURCES, ...STYLE_SOURCES]
+/** None of these sets is needed to walk: a page that lacks a function gets failed images, none fetched, no stylesheets, or every font fetched. */
+const OPTIONAL_SOURCES: readonly Source[] = [
+  ...IMAGE_SOURCES,
+  ...FETCH_SOURCES,
+  ...STYLE_SOURCES,
+  ...TIMING_SOURCES,
+]
 
 const FRAME_SOURCES: readonly Source[] = [
   ['createElement', 'Document', 'createElement', 'method'],

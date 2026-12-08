@@ -3,7 +3,7 @@ import { cleanAddress, cleanReference, type TokenNames, tokenNames } from './add
 import { PackmeinError } from './errors.ts'
 import { DEFAULT_FRAME_DEPTH } from './limits.ts'
 import { createLossLog, dropsContent, type LossLog } from './losses.ts'
-import type { AbortSignalLike, CaptureOptions } from './options.ts'
+import type { AbortSignalLike, CaptureOptions, FontsOption } from './options.ts'
 import type {
   CaptureItem,
   CssSegment,
@@ -21,15 +21,11 @@ import type {
   ResourceOutcome,
   ShadowRootsSource,
 } from './report.ts'
-import {
-  chooseTokenPrefix,
-  createTokenCounter,
-  type SerializedFrame,
-  serializeFrame,
-} from './serialize.ts'
+import { type SerializedFrame, serializeFrame } from './serialize.ts'
+import { chooseTokenPrefix, createTokenCounter } from './serialize-tokens.ts'
 import { checkTokens, writeSkeleton } from './skeleton.ts'
 import { memorySpool, type Sink, type Spool } from './spool.ts'
-import { type Capture, type PackLimits, readCapture, readLimits } from './stream.ts'
+import { type Capture, type PackLimits, readCapture, readFonts, readLimits } from './stream.ts'
 import { shown } from './text.ts'
 import type { Verifier, VerifyResult } from './tree.ts'
 
@@ -61,7 +57,7 @@ export interface PackOptions {
    * after percent-decoding.
    */
   tokenParameters?: readonly string[]
-  /** Only `limits` and `signal` are read. */
+  /** Only `limits`, `signal` and `fonts` are read. */
   options?: CaptureOptions
   /** For tests. */
   now?: () => Date
@@ -151,6 +147,7 @@ function readFormText(options: CaptureOptions | undefined): boolean {
 function serializeTop(
   capture: Capture,
   limits: PackLimits,
+  fonts: FontsOption,
   formText: boolean,
   cleaning: AddressCleaning,
   randomHex?: PackOptions['randomHex'],
@@ -169,6 +166,7 @@ function serializeTop(
       nextToken: createTokenCounter(),
       frames: capture.frames,
       frameDepth: limits.frameDepth ?? DEFAULT_FRAME_DEPTH,
+      fonts,
       formText,
       tokenNames: cleaning.names,
       log: cleaning.log,
@@ -333,6 +331,7 @@ async function packThroughSpool(
   abort: AbortGuard,
 ): Promise<Report> {
   const limits = readLimits(setup.options)
+  const fonts = readFonts(setup.options)
   const cleaning: AddressCleaning = {
     names: tokenNames(setup.tokenParameters),
     log: createLossLog(),
@@ -343,6 +342,7 @@ async function packThroughSpool(
   const skeleton = serializeTop(
     capture,
     limits,
+    fonts,
     readFormText(setup.options),
     cleaning,
     setup.randomHex,

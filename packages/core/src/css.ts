@@ -50,6 +50,11 @@ export interface CssRewriteOptions {
    * loader there is removed as it is inside a rule.
    */
   isDeclarationList?: boolean
+  /**
+   * Remove every font handle from a font `src`, and a `@font-face` rule that is left with no
+   * source. Each handle, and each rule, is reported as a `font-source` part. The `fonts` option `local` and `omit`.
+   */
+  omitFontSources?: boolean
 }
 
 /** The eight-byte PNG signature. It loads nothing, keeps a declaration valid and names an allowed type. */
@@ -71,6 +76,9 @@ const LEGACY_LOADER_PROPERTIES: ReadonlySet<string> = new Set([
   '-ms-behavior',
   '-moz-binding',
 ])
+/** What a `font-source` part is called when it is a whole `@font-face` rule. */
+export const FONT_FACE_RULE = '@font-face rule'
+
 /** The most code units of an address or at-rule that a `NeutralizedPart` names. */
 const MAX_REPORTED_NAME_LENGTH = 200
 
@@ -139,6 +147,14 @@ class Rewriter {
   /** The token being read is the first of a statement, which is where an at-rule or `<!--` may stand. */
   private startsStatement = true
   private declaration: Declaration | undefined
+  /** Where the `@font-face` rule being read began, so that a rule left with no source can be removed whole. */
+  private fontFaceStart: Mark | undefined
+  /** Where `@font-face` stood when it began a statement; the rule's own mark once its block opens. */
+  private fontFaceKeywordAt: Mark | undefined
+  /** A font `src` of the `@font-face` rule being read was removed with no entry left. */
+  private fontFaceLostSource = false
+  /** How many `src` declarations of the `@font-face` rule being read still hold an entry. */
+  private fontFaceSources = 0
 
   constructor(
     tokens: Tokens,
@@ -241,6 +257,12 @@ class Rewriter {
     if (raw !== HANDLE_MARK) return this.copy(index)
     const handle = this.handles.get(this.tokens.starts[index] ?? -1)
     if (!handle) return index + 1
+    if (handle.context === 'font' && this.options.omitFontSources === true) {
+      if (this.canOmitEntry()) return this.omitFontEntry(index + 1)
+      // A font handle where no entry can be removed (inside a function, say) is written as the neutral address: the option asked for no font.
+      this.out.text(NEUTRAL_URL)
+      return index + 1
+    }
     if (handle.context === this.context) {
       this.out.resource(handle)
       return index + 1
@@ -276,6 +298,11 @@ class Rewriter {
   private openBlock(index: number): number {
     const isNested = this.isInsideGroup
     const isFontFace = !isNested && this.atRuleName === 'font-face'
+    if (isFontFace) {
+      this.fontFaceLostSource = false
+      this.fontFaceSources = 0
+      this.fontFaceStart = this.fontFaceKeywordAt
+    }
     this.stack.push(isFontFace ? 'font-face' : 'curly')
     this.out.text('{')
     this.atRuleName = undefined
@@ -285,7 +312,11 @@ class Rewriter {
   }
 
   private closeBlock(index: number): number {
-    if (isRuleBlock(this.stack.at(-1))) {
+    const closing = this.stack.at(-1)
+    const removesRule =
+      closing === 'font-face' && this.fontFaceLostSource && this.fontFaceStart !== undefined
+    if (removesRule) this.removeFontFaceRule()
+    if (isRuleBlock(closing)) {
       this.stack.pop()
       this.atRuleName = undefined
       if (this.declaration && this.stack.length < this.declaration.height) {
@@ -293,7 +324,15 @@ class Rewriter {
       }
       this.atDeclarationStart = this.declaration === undefined && !this.isInsideGroup
     }
-    return this.copy(index)
+    return removesRule ? index + 1 : this.copy(index)
+  }
+
+  /** Forgets the rule written so far, and what was reported for its sources, and reports the rule instead. */
+  private removeFontFaceRule(): void {
+    if (this.fontFaceStart === undefined) return
+    this.out.rewind(this.fontFaceStart)
+    this.out.neutralize({ what: 'font-source', name: FONT_FACE_RULE })
+    this.fontFaceLostSource = false
   }
 
   /** A statement ends or starts: no at-rule is being read and the next token may begin a declaration. */
@@ -354,6 +393,7 @@ class Rewriter {
       entryStart: undefined,
       lastComma: undefined,
     }
+    if (this.declaration.isFontSrc) this.fontFaceSources += 1
     if (!LEGACY_LOADER_PROPERTIES.has(property)) return undefined
     return this.dropDeclaration(index, { what: 'removed', name: property })
   }
@@ -381,6 +421,10 @@ class Rewriter {
   private atKeyword(index: number): number {
     const name = decodeEscapes(this.tokens.raw(index).slice(1)).toLowerCase()
     if (!REMOVED_AT_RULES.has(name)) {
+      // A keyword that does not begin its statement (`a @font-face{}`) is no rule that can be removed whole.
+      if (name === 'font-face') {
+        this.fontFaceKeywordAt = this.startsStatement ? this.out.mark() : undefined
+      }
       this.atRuleName ??= name
       return this.copy(index)
     }
@@ -484,6 +528,18 @@ class Rewriter {
     )
   }
 
+  /** `omitEntry` for a font source that the `fonts` option leaves out, reported as such. */
+  private omitFontEntry(from: number): number {
+    const next = this.omitEntry(from)
+    this.out.neutralize({ what: 'font-source', name: 'font src' })
+    // The declaration is gone when no entry was left; the rule is gone with its last `src`.
+    if (this.declaration === undefined) {
+      this.fontFaceSources -= 1
+      this.fontFaceLostSource = this.fontFaceSources === 0
+    }
+    return next
+  }
+
   /** Removes the font `src` entry that is being written, with its `format()` and the comma that joined it. */
   private omitEntry(from: number): number {
     const declaration = this.declaration
@@ -525,7 +581,10 @@ function checkTextLength(length: number): void {
 
 function checkOptions(options: unknown): CssRewriteOptions {
   if (typeof options !== 'object' || options === null) refuse('the CSS options are not an object')
-  const { baseUrl, handleFor, isDeclarationList } = options as Record<string, unknown>
+  const { baseUrl, handleFor, isDeclarationList, omitFontSources } = options as Record<
+    string,
+    unknown
+  >
   const checked: CssRewriteOptions = {}
   if (baseUrl !== undefined) {
     if (typeof baseUrl !== 'string' || resolveAddress(baseUrl, baseUrl) === undefined) {
@@ -538,6 +597,7 @@ function checkOptions(options: unknown): CssRewriteOptions {
     checked.handleFor = handleFor as NonNullable<CssRewriteOptions['handleFor']>
   }
   if (isDeclarationList === true) checked.isDeclarationList = true
+  if (omitFontSources === true) checked.omitFontSources = true
   return checked
 }
 
@@ -560,7 +620,7 @@ export function rewriteCss(css: string, options: CssRewriteOptions = {}): CssRew
  */
 export function rewriteSegments(
   segments: readonly CssSegment[],
-  options: Pick<CssRewriteOptions, 'isDeclarationList'> = {},
+  options: Pick<CssRewriteOptions, 'isDeclarationList' | 'omitFontSources'> = {},
 ): CssRewrite {
   if (!Array.isArray(segments)) refuse('the stylesheet segments are not a list')
   const count = segments.length
@@ -587,9 +647,8 @@ export function rewriteSegments(
     handles.set(text.length, { resource, context: context as CssContext })
     text += HANDLE_MARK
   }
-  return rewriteText(
-    text,
-    handles,
-    options.isDeclarationList === true ? { isDeclarationList: true } : {},
-  )
+  return rewriteText(text, handles, {
+    ...(options.isDeclarationList === true ? { isDeclarationList: true } : {}),
+    ...(options.omitFontSources === true ? { omitFontSources: true } : {}),
+  })
 }

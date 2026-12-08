@@ -5,11 +5,11 @@
 | Field | Value |
 |---|---|
 | ID | `B12d` |
-| Status | `ready` |
+| Status | `ongoing` |
 | Plan | [packmein v1](../../plans/packmein-v1.md), sections 5.3, 5.7, 7.2 and 9.2 (row 11 onward, resources); decisions D12, D16 and D27 |
 | Depends on | B11d, B12a |
 | ADRs | None |
-| Branch | `feat/b12d-fonts` |
+| Branch | `feat/b12d` |
 | PR title | `feat(core): embed fonts by option and hoist font-face rules out of shadow trees` |
 | Size | M planned (about 300 lines of source, 450 of tests); expect L |
 | PR | — |
@@ -120,3 +120,7 @@ Plan sections 5.3 and 5.7 and 9.2; `docs/agents/layout.md`; the CLI text of plan
 - [ ] Prose drafted with `/writing` and reviewed with `/writing-review`
 - [ ] `make check` and `make test` green
 - [ ] Moved `ongoing/` -> `done/` in the last work commit; plan updated; Implementation Record added
+
+## Progress (2026-12-08)
+
+D169 splits this todo in two pull requests. The first holds the engine: the `fonts` option, the hoist, the used-font filter and their unit tests in core, browser and cdp. The second holds the fixtures `font-shadow` and `font-modes` and the Chrome end-to-end tests, and then moves this todo to `done/` with its Implementation Record.

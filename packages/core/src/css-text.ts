@@ -1,8 +1,10 @@
-import { rewriteSegments } from './css.ts'
+import { FONT_FACE_RULE, rewriteSegments } from './css.ts'
 import { cssViolation } from './css-check.ts'
 import { CssTooLongError } from './css-output.ts'
+import { PackmeinError } from './errors.ts'
 import { RECORD_LIMITS } from './limits.ts'
 import type { LossLog } from './losses.ts'
+import type { FontsOption } from './options.ts'
 import type { AttributeValue, CssResourceSegment, CssSegment } from './records.ts'
 import { cleanCss, HANDLE_WRITTEN_LENGTH } from './sheets.ts'
 
@@ -44,18 +46,24 @@ function isTooLongOnceWritten(segments: readonly CssSegment[]): boolean {
   return length > RECORD_LIMITS.textLength
 }
 
+/** Under `local` each removed source counts; under `omit` only each removed rule does, so that a count is a count of rules. */
+function noteFontSource(log: LossLog, name: string, fonts: FontsOption): void {
+  if (fonts === 'local' || name === FONT_FACE_RULE) log.note('font-omitted', fonts)
+}
+
 /**
- * The text of a sheet or a `style` attribute after the rewriter has neutralized what the file may
- * not load, noting each loss, or `''` when it is too long once written. Text is cleaned before it
- * is read, so that the rewriter reads exactly what is written: a control character is a delimiter
- * in CSS, and the replacement that follows it is part of a name.
+ * The segments of a sheet or a `style` attribute after the rewriter has neutralized what the file
+ * may not load, noting each loss, or `undefined` when it is too long once written. Text is cleaned
+ * before it is read, so that the rewriter reads exactly what is written: a control character is a
+ * delimiter in CSS, and the replacement that follows it is part of a name. `fonts` other than
+ * `embed` removes the font handles, each noted as `font-omitted`.
  */
-export function rewrittenCss(
+export function rewrittenSegments(
   log: LossLog,
   segments: readonly CssSegment[],
   site: RewriteSite,
-  urlFor: UrlFor,
-): string {
+  fonts: FontsOption = 'embed',
+): CssSegment[] | undefined {
   let hadControlCharacter = false
   const cleaned = segments.map((segment) => {
     if (typeof segment !== 'string') return segment
@@ -64,19 +72,47 @@ export function rewrittenCss(
     return clean.text
   })
   if (hadControlCharacter) log.note('control-character-replaced', site.place)
-  const rewritten = rewriteSegments(cleaned, { isDeclarationList: site.isDeclarationList })
+  const rewritten = rewriteSegments(cleaned, {
+    isDeclarationList: site.isDeclarationList,
+    omitFontSources: fonts !== 'embed',
+  })
   for (const part of rewritten.neutralized) {
     if (part.what === 'reference') log.note('reference-dropped', site.reference)
+    else if (part.what === 'font-source') noteFontSource(log, part.name, fonts)
     else log.note('style-dropped', part.name)
   }
   if (isTooLongOnceWritten(rewritten.segments)) {
     // Escapes and neutral values make text longer, so a value within the limit can pass it here.
     log.note('style-dropped', site.tooLong)
-    return ''
+    return undefined
   }
   return rewritten.segments
+}
+
+/** Written text holds no `<`: the rewriter writes every one as an escape and a data address holds none. Raw text ends at `</style`. */
+export function checkedSheetText(text: string): string {
+  if (text.includes('<')) {
+    throw new PackmeinError('UNSAFE_OUTPUT', 'the rewritten stylesheet holds a "<"')
+  }
+  return text
+}
+
+/** The segments as text, each handle written as `urlFor` says. */
+export function cssText(segments: readonly CssSegment[], urlFor: UrlFor): string {
+  return segments
     .map((segment) => (typeof segment === 'string' ? segment : urlFor(segment)))
     .join('')
+}
+
+/** `rewrittenSegments` as text, or `''` when the value is too long once written. */
+function rewrittenCss(
+  log: LossLog,
+  segments: readonly CssSegment[],
+  site: RewriteSite,
+  urlFor: UrlFor,
+): string {
+  const rewritten = rewrittenSegments(log, segments, site)
+  return rewritten === undefined ? '' : cssText(rewritten, urlFor)
 }
 
 /**

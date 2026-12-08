@@ -69,6 +69,9 @@ export const LOSS_DROPS_CONTENT: Readonly<Record<LossCode, boolean>> = {
   // The capture ran with `allowPrivateNetwork`, so a saved file may hold content from a private or
   // local address. Nothing is missing; the report says that the policy was off.
   'private-network-allowed': false,
+  // The `fonts` option asked for no font files: `local` keeps `local()` sources and `omit` writes no
+  // `@font-face`. The reader's device falls back to other fonts, which is the option's stated cost (D27).
+  'font-omitted': false,
 }
 
 function isKnownCode(code: string): code is LossCode {

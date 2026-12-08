@@ -1,13 +1,28 @@
 import { cleanReference, type TokenNames } from './address.ts'
 import { NEUTRAL_URL } from './css.ts'
-import { rewrittenCss, SHEET_SITE, styleAttributeText } from './css-text.ts'
+import {
+  checkedSheetText,
+  cssText,
+  rewrittenSegments,
+  SHEET_SITE,
+  styleAttributeText,
+} from './css-text.ts'
 import { PackmeinError } from './errors.ts'
-import { copyItem } from './items.ts'
+import {
+  type FontHoist,
+  hoistedRules,
+  holdHoisted,
+  newFontHoist,
+  OMIT_WRAPPERS,
+  splitFontFaces,
+} from './font-faces.ts'
 import { MAX_FRAME_DEPTH, MAX_SKELETON_LENGTH, RECORD_LIMITS } from './limits.ts'
 import { createLossLog, type LossCode, type LossLog } from './losses.ts'
+import type { FontsOption } from './options.ts'
 import type {
   Attribute,
   CssResourceSegment,
+  CssSegment,
   ElementOp,
   FrameId,
   FrameRecord,
@@ -50,7 +65,8 @@ import {
   removedWhole,
   removeFormAttributes,
 } from './serialize-form.ts'
-import { DOCUMENT_SCOPE, FrameSheets, isKeptMedia } from './sheets.ts'
+import { COUNTER_WIDTH, TOKEN_COUNTER, TOKEN_PREFIX } from './serialize-tokens.ts'
+import { copiedSheets, DOCUMENT_SCOPE, FrameSheets, isKeptMedia } from './sheets.ts'
 import {
   buildSource,
   invalidInput,
@@ -109,6 +125,8 @@ export interface SerializeContext {
   formText: boolean
   /** The most UTF-16 code units all frames of one call may write, nested copies included; `DEFAULT_SKELETON_LENGTH` if absent. */
   maxSkeletonLength?: number
+  /** What to do with the font files and `@font-face` rules; `'embed'` if absent. */
+  fonts?: FontsOption
   /** The names of parameters to remove from kept links; `BUILT_IN_TOKEN_NAMES` if absent. */
   tokenNames?: TokenNames
   /**
@@ -128,68 +146,7 @@ export interface FrameInput {
 }
 
 const DEFAULT_SKELETON_LENGTH = MAX_SKELETON_LENGTH
-const NONCE_BYTES = 16
-const NONCE_HEX_LENGTH = NONCE_BYTES * 2
-const NONCE_PATTERN = new RegExp(`^[0-9a-f]{${NONCE_HEX_LENGTH}}$`)
-const NONCE_ATTEMPTS = 4
-const COUNTER_WIDTH = 8
-const TOKEN_COUNTER = new RegExp(`^[a-z0-9]{${COUNTER_WIDTH}}$`)
-const COUNTER_BASE = 36
-const COUNTER_LIMIT = COUNTER_BASE ** COUNTER_WIDTH
-/** Lowercase letters and digits are base64 characters that no escaping or case folding changes. */
-const TOKEN_PREFIX = /^[a-z0-9]+$/
 const WHITESPACE_ONLY = /^[\t\n\f\r ]*$/
-
-/** Core names no `crypto` type, so the one global it needs is described here. */
-interface SecureRandom {
-  getRandomValues: (bytes: Uint8Array) => Uint8Array
-}
-
-function secureRandomHex(byteCount: number): string {
-  const secureRandom = (globalThis as { crypto?: SecureRandom }).crypto
-  if (!secureRandom) {
-    throw new PackmeinError(
-      'UNSAFE_OUTPUT',
-      'no secure random source to draw the token prefix from',
-    )
-  }
-  const bytes = secureRandom.getRandomValues(new Uint8Array(byteCount))
-  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
-}
-
-/**
- * Draws `pm` and 32 random hex characters, again if any string holds them. `randomHex` is a
- * parameter so that tests can supply a fixed source. A page cannot guess a
- * nonce, so it cannot forge a token by splitting the prefix around an element that is dropped.
- */
-export function chooseTokenPrefix(
-  strings: Iterable<string>,
-  randomHex: (bytes: number) => string = secureRandomHex,
-): string {
-  const pageStrings = [...strings]
-  for (let attempt = 0; attempt < NONCE_ATTEMPTS; attempt += 1) {
-    const nonce = randomHex(NONCE_BYTES)
-    if (!NONCE_PATTERN.test(nonce)) {
-      throw new PackmeinError('UNSAFE_OUTPUT', 'the random source did not give 32 hex characters')
-    }
-    const prefix = `pm${nonce}`
-    if (!pageStrings.some((text) => text.includes(prefix))) return prefix
-  }
-  throw new PackmeinError('UNSAFE_OUTPUT', 'the random source keeps repeating a prefix')
-}
-
-/** Counts from 0 in base 36, padded to 8 characters, so no token is the start of another. */
-export function createTokenCounter(): () => string {
-  let count = 0
-  return () => {
-    if (count >= COUNTER_LIMIT) {
-      throw new PackmeinError('INVALID_INPUT', 'too many tokens in one capture')
-    }
-    const counter = count.toString(COUNTER_BASE).padStart(COUNTER_WIDTH, '0')
-    count += 1
-    return counter
-  }
-}
 
 /** What every document of one `serializeFrame` call shares: nested frames write into the same log, uses and counters. */
 interface Shared {
@@ -215,6 +172,7 @@ interface Writer extends Shared {
   depth: number
   /** The stylesheet records of this document, which no other document writes. */
   sheets: FrameSheets
+  hoist: FontHoist
   /** What the elements being written say about the text and options below them; set and restored around each element. */
   form: FormState
 }
@@ -518,16 +476,29 @@ function sheetUrl(writer: Writer, { resource, context }: CssResourceSegment): st
   return address === undefined ? NEUTRAL_URL : `url("${address}")`
 }
 
-function sheetText(writer: Writer, sheet: StylesheetRecord): string {
-  const text = rewrittenCss(writer.log, sheet.segments, SHEET_SITE, (segment) =>
-    sheetUrl(writer, segment),
-  )
-  // An invariant, not a loss: the rewriter writes every `<` as an escape and a data address holds
-  // none. Raw text ends at `</style`, so one that got here would end the sheet early.
-  if (text.includes('<')) {
-    throw new PackmeinError('UNSAFE_OUTPUT', 'the rewritten stylesheet holds a "<"')
+/** The text of rewritten segments, each handle claiming its token. */
+function writtenSheetText(writer: Writer, segments: readonly CssSegment[]): string {
+  return checkedSheetText(cssText(segments, (segment) => sheetUrl(writer, segment)))
+}
+
+/**
+ * The segments of a sheet as the file keeps them, after the `fonts` option. `omit` removes every
+ * `@font-face` rule. A sheet of a shadow root hands its rules to `writer.hoist`, because a font
+ * declared only in a shadow root fails in every engine.
+ */
+function sheetSegments(writer: Writer, sheet: StylesheetRecord): CssSegment[] | undefined {
+  const fonts = writer.context.fonts ?? 'embed'
+  const segments = rewrittenSegments(writer.log, sheet.segments, SHEET_SITE, fonts)
+  const isInShadowRoot = sheet.scope !== DOCUMENT_SCOPE
+  if (segments === undefined || (fonts !== 'omit' && !isInShadowRoot)) return segments
+  const split = splitFontFaces(segments, fonts === 'omit' ? OMIT_WRAPPERS : undefined)
+  // Under `omit` the rewriter has already removed the rules that held a font handle; the split finds the rest.
+  if (fonts === 'omit') {
+    for (let rule = 0; rule < split.count; rule += 1) writer.log.note('font-omitted', 'omit')
+  } else {
+    holdHoisted(writer.hoist, split.fontFaces, sheet.media)
   }
-  return text
+  return split.rest
 }
 
 /** Writes one stylesheet record as a `style` element, or nothing when its text is empty or its `media` cannot be kept. */
@@ -537,7 +508,9 @@ function writeSheet(writer: Writer, parent: TreeElement, sheet: StylesheetRecord
     writer.log.note('style-dropped', 'media')
     return
   }
-  const text = sheetText(writer, sheet)
+  const segments = sheetSegments(writer, sheet)
+  if (segments === undefined) return
+  const text = writtenSheetText(writer, segments)
   if (text === '') return
   const style = appendElement(
     writer,
@@ -547,6 +520,32 @@ function writeSheet(writer: Writer, parent: TreeElement, sheet: StylesheetRecord
   )
   appendText(writer, style, text)
   closeElement(writer, style)
+  if (sheet.scope === DOCUMENT_SCOPE && media === undefined) {
+    writer.hoist.carrier ??= { style, segments }
+  }
+}
+
+/**
+ * Appends the rules that left shadow roots to the first document sheet with no condition, after
+ * whatever the sheet left open (a rule prelude that never got its block would take the first
+ * rule as its block). With no such sheet they get a `style` of their own after the head scaffold.
+ */
+function writeHoistedFonts(writer: Writer): void {
+  const { carrier, head } = writer.hoist
+  const pending = hoistedRules(writer.hoist)
+  if (pending.length === 0) return
+  if (carrier !== undefined) {
+    appendText(
+      writer,
+      carrier.style,
+      splitFontFaces(carrier.segments).closing + writtenSheetText(writer, pending),
+    )
+  } else if (head !== undefined) {
+    const style = openElement(writer, 'style', [])
+    nodesOf(head.element).splice(head.scaffoldLength, 0, style)
+    appendText(writer, style, writtenSheetText(writer, pending))
+    closeElement(writer, style)
+  }
 }
 
 function writeChild(writer: Writer, child: SourceChild, parent: TreeElement): void {
@@ -843,6 +842,7 @@ function writeHead(writer: Writer, html: TreeElement, source: SourceElement | un
   for (const attribute of source?.op.attributes ?? []) {
     writer.log.note('attribute-dropped-by-policy', attribute.name)
   }
+  writer.hoist.head = { element: head, scaffoldLength: nodesOf(head).length }
   if (source) writeContent(writer, source, head)
   closeElement(writer, head)
 }
@@ -891,30 +891,6 @@ function countIgnored(frame: FrameId, ignored: unknown): number {
   return ignored.length
 }
 
-/**
- * Plain copies of a frame's stylesheet records, in their order. A caller outside the packer may
- * hand over getters that throw, or a segment of the wrong shape, so each record is copied and judged again.
- */
-function copiedSheets(frame: FrameId, stylesheets: unknown): FrameSheets {
-  if (stylesheets === undefined) return new FrameSheets([])
-  if (!Array.isArray(stylesheets)) {
-    throw invalidInput(frame, 'the stylesheet records are not a list')
-  }
-  const count = stylesheets.length
-  if (count > RECORD_LIMITS.nodes) {
-    throw invalidInput(frame, `${count} stylesheet records, over ${RECORD_LIMITS.nodes}`)
-  }
-  const copies: StylesheetRecord[] = []
-  for (let index = 0; index < count; index += 1) {
-    const copy = copyItem(stylesheets[index])
-    if (copy.kind !== 'stylesheet') throw invalidInput(frame, `record ${index} is not a stylesheet`)
-    if (copy.frame !== frame)
-      throw invalidInput(frame, `record ${index} belongs to frame ${copy.frame}`)
-    copies.push(copy)
-  }
-  return new FrameSheets(copies)
-}
-
 /** What one document is written from; no `source` writes the empty scaffold. */
 interface DocumentSource {
   compatMode: 'standards' | 'quirks'
@@ -930,7 +906,13 @@ function writeDocument(shared: Shared, document: DocumentSource, depth: number):
   const rootForm = document.source
     ? enterElement(INITIAL_FORM_STATE, document.source.op, shared.context.formText)
     : INITIAL_FORM_STATE
-  const writer: Writer = { ...shared, depth, sheets: document.sheets, form: rootForm }
+  const writer: Writer = {
+    ...shared,
+    depth,
+    sheets: document.sheets,
+    hoist: newFontHoist(),
+    form: rootForm,
+  }
   const { source } = document
   charge(writer, doctypeTag('html'))
   if (document.compatMode === 'quirks') writer.log.note('quirks-mode-changed', 'quirks')
@@ -946,6 +928,7 @@ function writeDocument(shared: Shared, document: DocumentSource, depth: number):
   writeHead(writer, html, head)
   writeBody(writer, html, body)
   if (source) writeStrays(writer, html, source, head, body)
+  writeHoistedFonts(writer)
   closeElement(writer, html)
   // A sheet that no element or scope of the written tree took was not written.
   for (let count = 0; count < writer.sheets.unclaimed; count += 1) {
