@@ -1,0 +1,94 @@
+// What the serializer leaves out of form fields, editable text and token-like attributes, so that
+// no route can leak a secret by forgetting to remove it (plan 5.6). Every removal is noted as
+// `state-dropped`, by element or attribute name and never by value.
+
+import type { LossLog } from './losses.ts'
+import type { Attribute, ElementOp } from './records.ts'
+import {
+  isEditableAfter,
+  isForgeryMetaName,
+  isHiddenInputType,
+  isSecretDataAttribute,
+  isSecretField,
+  isTypedText,
+} from './rules.ts'
+
+/** What the elements above the one being written say about its text and its options. */
+export interface FormState {
+  /** Inside an element whose `contenteditable` makes its text typed text. */
+  editable: boolean
+  /** Set when the text nodes written now are typed text that the options leave out. */
+  droppedText?: 'textarea' | 'contenteditable'
+  /** Inside a `select` that a secret `autocomplete` marks: no option keeps `selected`. */
+  secretSelect: boolean
+}
+
+export const INITIAL_FORM_STATE: FormState = { editable: false, secretSelect: false }
+
+/** The text of the first attribute of this name, as a parser keeps the first of two; `undefined` if absent or not text. */
+function firstText(attributes: readonly Attribute[], name: string): string | undefined {
+  const first = attributes.find((attribute) => attribute.name === name && !attribute.namespace)
+  return typeof first?.value === 'string' ? first.value : undefined
+}
+
+function fieldFacts(attributes: readonly Attribute[]) {
+  return {
+    type: firstText(attributes, 'type'),
+    autocomplete: firstText(attributes, 'autocomplete'),
+    name: firstText(attributes, 'name'),
+  }
+}
+
+/** The name an element is removed under when it is removed whole (a hidden input, a forgery-token `meta`), or `undefined`. */
+export function removedWhole(op: ElementOp): string | undefined {
+  if (op.name === 'input' && isHiddenInputType(firstText(op.attributes, 'type'))) return 'input'
+  const metaName = op.name === 'meta' ? firstText(op.attributes, 'name') : undefined
+  return metaName !== undefined && isForgeryMetaName(metaName) ? 'meta' : undefined
+}
+
+/** The state for the children of an element that is written, from the state around it. */
+export function enterElement(state: FormState, op: ElementOp, formText: boolean): FormState {
+  const { attributes } = op
+  if (op.name === 'textarea') {
+    const next: FormState = { editable: state.editable, secretSelect: state.secretSelect }
+    if (!formText || isSecretField(fieldFacts(attributes))) next.droppedText = 'textarea'
+    return next
+  }
+  const editable = isEditableAfter(state.editable, firstText(attributes, 'contenteditable'))
+  const secretSelect =
+    op.name === 'select' ? isSecretField(fieldFacts(attributes)) : state.secretSelect
+  const next: FormState = { editable, secretSelect }
+  if (editable && !formText) next.droppedText = 'contenteditable'
+  return next
+}
+
+/** True for a text node that the state removes; the removal is noted when the text is not empty. */
+export function dropsText(log: LossLog, state: FormState, text: string): boolean {
+  if (state.droppedText === undefined) return false
+  if (text !== '') log.note('state-dropped', state.droppedText)
+  return true
+}
+
+/** Whether `input`'s `value` goes: a secret field's always, typed text unless `formText` is true. */
+function dropsInputValue(attributes: readonly Attribute[], formText: boolean): boolean {
+  const facts = fieldFacts(attributes)
+  return isSecretField(facts) || (!formText && isTypedText(facts.type))
+}
+
+/** The attributes of an element that stay, after noting each removal. `state` is the state around the element. */
+export function removeFormAttributes(
+  log: LossLog,
+  state: FormState,
+  op: ElementOp,
+  formText: boolean,
+): Attribute[] {
+  const removesValue = op.name === 'input' && dropsInputValue(op.attributes, formText)
+  return op.attributes.filter(({ name, namespace }) => {
+    const isRemoved =
+      isSecretDataAttribute(name) ||
+      (namespace === undefined && name === 'value' && removesValue) ||
+      (namespace === undefined && name === 'selected' && op.name === 'option' && state.secretSelect)
+    if (isRemoved) log.note('state-dropped', isSecretDataAttribute(name) ? name : op.name)
+    return !isRemoved
+  })
+}

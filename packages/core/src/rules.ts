@@ -338,3 +338,123 @@ export function isKeptLinkAddress(address: string): boolean {
   const scheme = linkScheme(address)
   return scheme !== undefined && LINK_SCHEMES.has(scheme)
 }
+
+/** The `input` types whose value is never kept. A `hidden` input shows nothing, so it is removed whole. */
+export const SECRET_INPUT_TYPES: ReadonlySet<string> = new Set(['password', 'hidden', 'file'])
+
+/** HTML standard, autofill field names: a one-time code. A token of `autocomplete` that equals one of these marks a secret. */
+export const SECRET_AUTOCOMPLETE: ReadonlySet<string> = new Set(['one-time-code'])
+
+/** HTML standard, autofill field names: every payment-card field starts with `cc-`. */
+const PAYMENT_AUTOCOMPLETE_PREFIX = 'cc-'
+
+/**
+ * The input types whose `value` is a label that the page shows, not text that someone typed.
+ * Any other type, a misspelt one included, reads as a text field in a browser, so it is typed text.
+ */
+export const LABEL_INPUT_TYPES: ReadonlySet<string> = new Set([
+  'checkbox',
+  'radio',
+  'button',
+  'submit',
+  'reset',
+  'image',
+])
+
+/**
+ * Ours, from framework documentation (checked 2026-12-08): Rails `authenticity_token`, Django
+ * `csrfmiddlewaretoken`, Laravel `_token`, ASP.NET Core `__RequestVerificationToken`, Spring
+ * Security `_csrf`, Flask-WTF `csrf_token` and Tornado `_xsrf`. Lower case; compared in lower case.
+ */
+export const FORGERY_TOKEN_NAMES: ReadonlySet<string> = new Set([
+  'authenticity_token',
+  'csrfmiddlewaretoken',
+  '_token',
+  '__requestverificationtoken',
+  '_csrf',
+  'csrf_token',
+  '_xsrf',
+])
+
+/** Ours, from framework documentation (checked 2026-12-08): Rails and Laravel `csrf-token` and `csrf-param`, Spring Security `_csrf`. */
+export const FORGERY_META_NAMES: ReadonlySet<string> = new Set([
+  'csrf-token',
+  'csrf-param',
+  '_csrf',
+])
+
+/** Ours (D56): a `data-*` attribute whose name, split at hyphens, holds one of these words is removed. */
+export const SECRET_DATA_WORDS: ReadonlySet<string> = new Set([
+  'token',
+  'csrf',
+  'xsrf',
+  'secret',
+  'password',
+  'passwd',
+  'auth',
+  'apikey',
+  'credential',
+  'session',
+])
+
+const ASCII_WHITESPACE = /[\t\n\f\r ]+/
+
+/** The `type` of an input as a browser reads it, lower case; an invalid one is trimmed first, which fails closed. */
+function inputTypeOf(type: string | null | undefined): string {
+  return (type ?? '').trim().toLowerCase()
+}
+
+/** What `isSecretField` reads of a field. A walker passes the properties it reads; each may be absent. */
+export interface FieldFacts {
+  type?: string | null | undefined
+  autocomplete?: string | null | undefined
+  name?: string | null | undefined
+}
+
+/** True for a field whose typed value or selection is a secret, whatever the `formText` option says. */
+export function isSecretField({ type, autocomplete, name }: FieldFacts): boolean {
+  if (SECRET_INPUT_TYPES.has(inputTypeOf(type))) return true
+  const tokens = (autocomplete ?? '').toLowerCase().split(ASCII_WHITESPACE)
+  const hasSecretToken = tokens.some(
+    (token) => SECRET_AUTOCOMPLETE.has(token) || token.startsWith(PAYMENT_AUTOCOMPLETE_PREFIX),
+  )
+  return hasSecretToken || FORGERY_TOKEN_NAMES.has((name ?? '').toLowerCase())
+}
+
+/** True for an input type that holds text someone typed, so `formText` decides whether its value is kept. */
+export function isTypedText(type: string | null | undefined): boolean {
+  const inputType = inputTypeOf(type)
+  return !LABEL_INPUT_TYPES.has(inputType) && !SECRET_INPUT_TYPES.has(inputType)
+}
+
+/** True for a `meta` name that carries a request-forgery token. */
+export const isForgeryMetaName = (name: string): boolean =>
+  FORGERY_META_NAMES.has(name.trim().toLowerCase())
+
+/** True for an input of the `hidden` type, which is removed whole. */
+export const isHiddenInputType = (type: string | null | undefined): boolean =>
+  inputTypeOf(type) === 'hidden'
+
+/** True for a `data-*` attribute whose name holds a secret word, or the two words `api` and `key`. Whole words only. */
+export function isSecretDataAttribute(name: string): boolean {
+  const words = name.toLowerCase().split('-')
+  if (words[0] !== 'data') return false
+  const hasSecretWord = words.some((word) => SECRET_DATA_WORDS.has(word))
+  return hasSecretWord || (words.includes('api') && words.includes('key'))
+}
+
+/** True when a `contenteditable` value makes an element's text typed text: empty, `true` or `plaintext-only`. */
+export function isEditableText(contenteditable: string): boolean {
+  const value = contenteditable.trim().toLowerCase()
+  return value === '' || value === 'true' || value === 'plaintext-only'
+}
+
+/**
+ * Whether an element's text is editable, from whether its parent's is and its own `contenteditable`
+ * (`undefined` if it has none). `false` ends editing, and any other value inherits, as in a browser.
+ */
+export function isEditableAfter(inherited: boolean, contenteditable: string | undefined): boolean {
+  if (contenteditable === undefined) return inherited
+  if (isEditableText(contenteditable)) return true
+  return contenteditable.trim().toLowerCase() === 'false' ? false : inherited
+}

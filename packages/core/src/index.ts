@@ -81,6 +81,7 @@ export {
   SHADOW_ROOTS_SOURCES,
   type ShadowRootsSource,
 } from './report.ts'
+export { type FieldFacts, isSecretField, isTypedText } from './rules.ts'
 export {
   chooseTokenPrefix,
   createTokenCounter,
