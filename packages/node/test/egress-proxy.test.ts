@@ -477,9 +477,12 @@ test('hung lookups of one proxy leave the other proxy a slot, and a timed-out wa
     // The flood has timed out; its waiters are gone, and the slots free once the lookups end.
     for (const resolve of release) resolve()
     await sleep(50)
-    await withProxy({ lookup: tableLookup({ 'after.test': [PUBLIC_A] }), limits }, async (proxy) => {
-      assert.equal((await ask(proxy.port, request('after.test', 80))).code, 0)
-    })
+    await withProxy(
+      { lookup: tableLookup({ 'after.test': [PUBLIC_A] }), limits },
+      async (proxy) => {
+        assert.equal((await ask(proxy.port, request('after.test', 80))).code, 0)
+      },
+    )
   })
 })
 

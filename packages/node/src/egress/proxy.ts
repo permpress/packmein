@@ -258,10 +258,10 @@ function lookupGate(limits: ProxyLimits) {
       const running = work()
       isWorking = true
       // The places go back when the lookup settles, not when the caller stops waiting.
-      void running.then(
-        () => held.forEach((place) => place.give()),
-        () => held.forEach((place) => place.give()),
-      )
+      const giveAll = () => {
+        for (const place of held) place.give()
+      }
+      void running.then(giveAll, giveAll)
       const value = await Promise.race([running, timeout])
       return value === 'timeout' ? { ok: false, reason: 'timeout' } : { ok: true, value }
     } finally {
