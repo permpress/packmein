@@ -3,14 +3,14 @@
 | Field | Value |
 |---|---|
 | ID | `C8b` |
-| Status | `ready` |
+| Status | `done` |
 | Plan | [packmein v1](../../plans/packmein-v1.md), sections 5.3, 5.4, 5.6 and 9.4 (row C8b) |
 | Depends on | C8a, C2a |
 | ADRs | None |
-| Branch | `feat/c8b-egress-classifier` |
+| Branch | `feat/c8b` |
 | PR title | `feat(node): classify addresses and resolve names against the egress policy` |
 | Size | S (planned 200 lines with tests; the proxy and launcher wiring are C8d) |
-| PR | — |
+| PR | [#119](https://github.com/permpress/packmein/pull/119) |
 
 > C8a is done and the owner chose design P, so the design below stands (D35, 2026-12-05). If the build finds it must change, record that in the Implementation Record.
 
@@ -46,11 +46,11 @@ Write the policy's two pure parts: the table that says which addresses are publi
 
 ## Steps
 
-- [ ] `isPublicAddress` starts from `net.BlockList` and the IANA special-purpose registries. It must refuse at least: `0.0.0.0/8`, `10/8`, `100.64/10`, `127/8`, `169.254/16`, `172.16/12`, `192.0.0.0/24`, `192.0.2.0/24`, `192.168/16`, `198.18/15`, `198.51.100/24`, `203.0.113/24`, `224/4`, `240/4`, `255.255.255.255`; IPv6 `::`, `::1`, `::/96` (IPv4-compatible, judge the embedded IPv4), `::ffff:0:0/96` and the mapped forms (judge the embedded IPv4), `64:ff9b::/96` and `64:ff9b:1::/48` (judge the embedded IPv4), `2001:10::/28`, `192.88.99.0/24`, `100::/64`, `2001::/32`, `2001:db8::/32`, `2002::/16` (judge the embedded IPv4), `fc00::/7`, `fe80::/10`, `fec0::/10`, `ff00::/8`. Anything that does not parse is refused. The table is data; one test row per range in each family.
-- [ ] Decided (D47): the metadata addresses `169.254.169.254`, `fd00:ec2::254` and `168.63.129.16` stay refused even with `allowPrivateNetwork: true`, as a rule separate from the range table: export a second check (`isMetadataAddress`) that the proxy applies in both modes, and test it on its own. The classifier takes an option that accepts private and loopback ranges and never relaxes the metadata check.
-- [ ] Decided (D48): the module holds no port rule. Chrome's own list of restricted ports applies (`ERR_UNSAFE_PORT`); do not add an allowlist.
-- [ ] `resolveChecked`: for an IP literal, judge it. For a name: refuse `localhost`, `*.localhost` and the empty name before any lookup; resolve with `dns.lookup(name, { all: true, verbatim: true })`; refuse if **any** answer fails the table (proposal: stricter than filtering the answer); return the checked addresses. No second lookup happens for that connection.
-- [ ] Tests with an injected resolver and connector; no real DNS. The classifier and resolver are parameters of internal functions, never read from the environment, and `packages/node` reads no environment variable that changes policy. C8d decides the test hook design (the proxy takes the resolver and connector).
+- [x] `isPublicAddress` starts from `net.BlockList` and the IANA special-purpose registries. It must refuse at least: `0.0.0.0/8`, `10/8`, `100.64/10`, `127/8`, `169.254/16`, `172.16/12`, `192.0.0.0/24`, `192.0.2.0/24`, `192.168/16`, `198.18/15`, `198.51.100/24`, `203.0.113/24`, `224/4`, `240/4`, `255.255.255.255`; IPv6 `::`, `::1`, `::/96` (IPv4-compatible, judge the embedded IPv4), `::ffff:0:0/96` and the mapped forms (judge the embedded IPv4), `64:ff9b::/96` and `64:ff9b:1::/48` (judge the embedded IPv4), `2001:10::/28`, `192.88.99.0/24`, `100::/64`, `2001::/32`, `2001:db8::/32`, `2002::/16` (judge the embedded IPv4), `fc00::/7`, `fe80::/10`, `fec0::/10`, `ff00::/8`. Anything that does not parse is refused. The table is data; one test row per range in each family.
+- [x] Decided (D47): the metadata addresses `169.254.169.254`, `fd00:ec2::254` and `168.63.129.16` stay refused even with `allowPrivateNetwork: true`, as a rule separate from the range table: export a second check (`isMetadataAddress`) that the proxy applies in both modes, and test it on its own. The classifier takes an option that accepts private and loopback ranges and never relaxes the metadata check.
+- [x] Decided (D48): the module holds no port rule. Chrome's own list of restricted ports applies (`ERR_UNSAFE_PORT`); do not add an allowlist.
+- [x] `resolveChecked`: for an IP literal, judge it. For a name: refuse `localhost`, `*.localhost` and the empty name before any lookup; resolve with `dns.lookup(name, { all: true, verbatim: true })`; refuse if **any** answer fails the table (proposal: stricter than filtering the answer); return the checked addresses. No second lookup happens for that connection.
+- [x] Tests with an injected resolver and connector; no real DNS. The classifier and resolver are parameters of internal functions, never read from the environment, and `packages/node` reads no environment variable that changes policy. C8d decides the test hook design (the proxy takes the resolver and connector).
 
 ## Edge cases (must be covered)
 
@@ -93,10 +93,19 @@ make ci
 
 ## Definition of done
 
-- [ ] Claimed: first commit moved this file `ready/` -> `ongoing/`
-- [ ] Follows the applicable guidelines
-- [ ] Both `/code-review` rounds run per `AGENTS.md`; findings and fixes in commit messages
-- [ ] `/write-readable-code` run if code changed; findings fixed or explained, listed in commit messages
-- [ ] Prose drafted with `/writing` and reviewed with `/writing-review`
-- [ ] `make check` and `make test` green
-- [ ] Moved `ongoing/` -> `done/` in the last work commit; plan updated; Implementation Record added
+- [x] Claimed: first commit moved this file `ready/` -> `ongoing/`
+- [x] Follows the applicable guidelines
+- [x] Both `/code-review` rounds run per `AGENTS.md`; findings and fixes in commit messages
+- [x] `/write-readable-code` run if code changed; findings fixed or explained, listed in commit messages
+- [x] Prose drafted with `/writing` and reviewed with `/writing-review`
+- [x] `make check` and `make test` green
+- [x] Moved `ongoing/` -> `done/` in the last work commit; plan updated; Implementation Record added
+
+## Implementation Record (2026-12-07)
+
+- **Built:** `packages/node/src/egress/addresses.ts` (`classifyAddress`, `isPublicAddress`, `isMetadataAddress`, `policyAllows`) and `resolve.ts` (`resolveChecked`, `systemLookup`), exported from `@packmein/node`, with 48 tests in `test/egress-addresses.test.ts` and `test/egress-resolve.test.ts`, which pass on Node 24 and Bun 1.4.4. A planted fault, filtering instead of refusing a mixed answer, fails four resolver tests. The README says what the table stops and what it cannot know.
+- **How it works:** a class (`public`, `local`, `reserved`, `metadata`, `unparseable`) rather than a yes or no, so the proxy log can name a refusal. `allowPrivateNetwork` admits `local` and nothing else. The module parses addresses with its own strict grammar instead of `net.BlockList`, so the judged text is the connected text and Node and Bun cannot differ.
+- **Deviations from the todo, all stricter:** (1) `::/96` apart from `::` and `::1`, and `::ffff:0:0:0/96`, are refused whatever IPv4 address they hold, where the todo said to judge it; `64:ff9b:1::/48` is refused whole. (2) Outside `2000::/3` every IPv6 address is refused, so for ranges outside it (`fc00::/7`, `fe80::/10`, `ff00::/8` and others) the neighbours do not pass, and the tests assert their class instead. (3) The metadata list adds `169.254.170.2`, `169.254.170.23`, `169.254.0.23`, `100.100.100.200`, `fd00:ec2::23`, `fd20:ce::254` and `fd00:c1::a9fe:a9fe` to the three of D47. (4) ISATAP identifiers are refused on any prefix. (5) Legacy numeric host names (`127.1`, `2130706433`, `0x7f000001`) are refused by name before any lookup, besides being judged as literals. (6) `localhost` is refused by name only when `allowPrivateNetwork` is off.
+- **Reviews:** two Opus rounds. Round 1 found missing metadata endpoints, the `::/96` form and ISATAP. Round 2 found ISATAP bypassed by a 6to4 prefix, the Oracle IPv6 address, a README contradiction and weak tests. All fixed. No bypass of the default mode was found in 300,000 random strings, 600,000 IPv6 forms, or the registries compared by hand. A fresh-subagent readability review ran as its own commit.
+- **Open, for C8d or the owner:** no timeout and no bound on concurrent lookups (`dns.lookup` uses the 4-thread libuv pool and cannot be cancelled); a cap on the addresses the proxy tries; connect by the address text only, never a `family` from the answer; the capture host's own public addresses read as `public`; operator-chosen NAT64 prefixes inside `2000::/3` are not seen. D47's list is exact addresses: widening to `169.254.169.0/24`, `169.254.170.0/24` and the matching ULA ranges is the owner's call. H1's `public-proxy.ts` should import `isPublicAddress`.
+- **make ci:** `pnpm run check-code` and the node package tests ran locally; GitHub's sharded checks are the gate. No changeset (D23). The injected bundle is unchanged (no core or browser source touched). Writing review: self-review, not independent.

@@ -745,7 +745,7 @@ Written on 2026-12-05, before any of them started. Section 8 guessed 6 to 9 pull
 | C6b | [C6b](../todos/ready/C6b-cdp-byte-fallbacks.md): content and network fallbacks, possibly-different flag | E3's miss cases |
 | C7a | [C7a](../todos/done/C7a-cookies-isolated-and-off.md): cookies `isolated` and `off` | Server sees no cookie with `off` |
 | C8a | [C8a](../todos/done/C8a-egress-policy-research.md): research, proxy or interception (a result page) | Table of cases per design |
-| C8b | [C8b](../todos/ready/C8b-egress-proxy.md): egress address table and checked resolver (design P, D35) | Table and resolver tests |
+| C8b | [C8b](../todos/done/C8b-egress-proxy.md): egress address table and checked resolver (design P, D35) | Table and resolver tests |
 | C8d | [C8d](../todos/ready/C8d-egress-proxy-and-launcher.md): the proxy, launcher flags and `BLOCKED_ADDRESS` mapping | Proxy tests; `frames` loads only with the option |
 | C9a | [C9a](../todos/done/C9a-node-spool-and-sinks.md): file spool and sinks | 200 MiB page, no file on failed verification |
 | C9b | [C9b](../todos/ready/C9b-node-capture.md): `capture(url, options)` | Fixtures through the route |

@@ -23,7 +23,7 @@ Prove, through `capture()` and in real Chrome, that the policy of C8b and C8d ho
 ## Context
 
 - Plan section 5.6 and section 8: "Fixtures on Node 24, 26 and Bun with nested cross-origin frames; egress tests; ...". Plan section 7.1: "Hand-written correct files must pass every gate. Each planted fault must fail its gate." That rule applies here: each test has a planted fault.
-- [C8a](../done/C8a-egress-policy-research.md): the case list and the residual cases. [C8b](C8b-egress-proxy.md) and [C8d](C8d-egress-proxy-and-launcher.md): the policy and the proxy. [C9b](C9b-node-capture.md): `capture()`.
+- [C8a](../done/C8a-egress-policy-research.md): the case list and the residual cases. [C8b](../done/C8b-egress-proxy.md) and [C8d](C8d-egress-proxy-and-launcher.md): the policy and the proxy. [C9b](C9b-node-capture.md): `capture()`.
 - `packages/harness/src/sinkhole.ts`: records connections that the page tried and nobody allowed. The target server for these tests is a plain loopback server that records every connection it receives. It stands for a private address; if it ever receives a connection under a blocking policy, the test fails.
 - No test here reaches a public host or a real private network. The resolver and connector are injected: a name such as `public.test` resolves to an unreserved public address (the test names one and says why it is not in the block table; it never receives a real connection because the connector reroutes it), and the injected connector routes that address to the fixture server on loopback. `rebind.test` flips its answer. So the allowed cases pass under the policy, not under `allowPrivateNetwork: true`.
 

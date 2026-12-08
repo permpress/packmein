@@ -24,12 +24,12 @@
 
 ## Goal
 
-Make the plan's network rule true for a Chrome that packmein starts. Every request, from every frame, worker and socket, passes the policy of [C8b](C8b-egress-proxy.md), also after redirects and name re-resolution. `allowPrivateNetwork: true` turns the blocking off. A refused top-level navigation is the error `BLOCKED_ADDRESS`. This todo is the proxy, the launcher flags and the error mapping.
+Make the plan's network rule true for a Chrome that packmein starts. Every request, from every frame, worker and socket, passes the policy of [C8b](../done/C8b-egress-proxy.md), also after redirects and name re-resolution. `allowPrivateNetwork: true` turns the blocking off. A refused top-level navigation is the error `BLOCKED_ADDRESS`. This todo is the proxy, the launcher flags and the error mapping.
 
 ## Context
 
 - Plan section 5.6: "Server network access: every request from Chrome or the packer, including frames and sockets, passes a policy that blocks private and local addresses, also after redirects and name re-resolution." Section 5.4: `BLOCKED_ADDRESS`. Section 5.3: `allowPrivateNetwork?: boolean // false`. Section 5.6, Conduct: no impersonation; honour robots for automated capture (the runner of H1 does this outside the route).
-- [C8a](../done/C8a-egress-policy-research.md): the experiment that picks the mechanism and lists residual cases. This todo builds what it recommends. [C8b](C8b-egress-proxy.md) holds the address table and the resolver.
+- [C8a](../done/C8a-egress-policy-research.md): the experiment that picks the mechanism and lists residual cases. This todo builds what it recommends. [C8b](../done/C8b-egress-proxy.md) holds the address table and the resolver.
 - `packages/harness/src/sinkhole.ts`: parses SOCKS5 requests that carry names. `packages/harness/src/chrome.ts`: `--proxy-server`, `--proxy-bypass-list=<-loopback>`, `--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1`, `--disable-quic`, and the WebRTC preference. They show the flags that keep Chrome from resolving or sending anything itself.
 - [H1](H1-real-page-runner.md) proposes its own `public-proxy.ts` with an `isPublicAddress` and a list of ranges. Two address tables would drift. 
 
