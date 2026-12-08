@@ -45,6 +45,21 @@ The check sees only cookies that exist when it runs. A cookie that Chrome sets a
 
 Not tested: HTTPS, HTTP/2, partitioned cookies, third-party blocking differences and Chrome versions other than 158.
 
+## Which addresses a page may reach
+
+`classifyAddress`, `isPublicAddress`, `isMetadataAddress`, `policyAllows` and `resolveChecked` are the two parts of the egress policy that need no network: the table that says which addresses are public, and a resolver that checks every answer for a name. They are in `src/egress/`. The proxy that applies them to Chrome's traffic, and the launcher flags, come later. Until then no capture is stopped by them.
+
+**The table.** `classifyAddress` returns `public`, `local`, `reserved`, `metadata` or `unparseable`. Only `public` is allowed by default. With `allowPrivateNetwork` (`policyAllows`), `local` is allowed too: loopback, `0.0.0.0/8`, private, shared (`100.64.0.0/10`), link-local, `fc00::/7`, `fe80::/10` and `fec0::/10`. `reserved` (multicast, documentation, benchmarking, `240.0.0.0/4`, `2001::/23`, `3fff::/20` and the other ranges in the table) and `metadata` are never allowed. The ranges come from the IANA special-purpose registries for [IPv4](https://www.iana.org/assignments/iana-ipv4-special-registry) and [IPv6](https://www.iana.org/assignments/iana-ipv6-special-registry).
+
+- An IPv6 address that holds an IPv4 address (mapped, compatible, `::ffff:0:a.b.c.d`, NAT64 `64:ff9b::/96` and 6to4) is judged by the IPv4 address inside it. `64:ff9b:1::/48` is refused whole.
+- Outside `2000::/3`, the only block of global unicast addresses today, an IPv6 address is refused, so a range missing from the table is still a refusal.
+- Metadata addresses are `169.254.169.254`, `fd00:ec2::254`, `168.63.129.16` and `100.100.100.200`. They are a rule of their own, so `168.63.129.16`, a public address, is refused too, and the rule holds in every mode and in wrapped forms.
+- The parser accepts only a plain dotted quad or a plain IPv6 address. `127.1`, `0x7f000001`, leading zeros, brackets and zone ids are `unparseable`.
+
+**The resolver.** `resolveChecked(name, lookup, policy)` returns the addresses that the caller may connect to, or the reason for a refusal. It refuses an invalid name, `localhost` and `*.localhost` (unless `allowPrivateNetwork`), and a legacy numeric form such as `2130706433`, all before any lookup. A name is lower-cased and loses one trailing dot. A literal is judged without a lookup. A name is looked up once with `{ all: true, verbatim: true }`, and one private answer refuses the whole name: a filtered answer would let a page's name resolve differently in Chrome and in the proxy. A lookup error, an empty answer and a hostile answer (not a list, not a string) are refused. The caller connects to one of the returned addresses and looks nothing up again, so a name cannot be rebound between the check and the connection.
+
+The module holds no port rule: Chrome's own list of restricted ports applies. It reads no environment variable. It has no timeout for a slow `lookup`; the caller sets one.
+
 ## The sandbox
 
 A Chrome that runs as root on Linux cannot start its sandbox. `launchChrome` does not turn the sandbox off for you: it raises `NO_BROWSER` and names the option. `noSandbox: true` adds `--no-sandbox`. It removes the protection between a hostile page and the machine, so set it only inside a container or a machine that is itself the boundary. It is never a default.
