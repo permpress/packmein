@@ -31,7 +31,6 @@ Todos that can be claimed once everything in their `Depends on` is in `done/`. C
 | [C3a](C3a-scripts-off-empty-shell-note.md) | Chrome step: report a scripts-off page that shows an empty shell (D111) |
 | [C5c](C5c-cdp-closed-shadow-roots.md) | On hold: closed shadow roots resolved with the protocol |
 | [C7b](C7b-cookie-file-and-profile.md) | Chrome step: cookie file and dedicated profile |
-| [C8d](C8d-egress-proxy-and-launcher.md) | Chrome step: egress proxy and launcher wiring |
 | [C8c](C8c-egress-tests.md) | Chrome step: egress tests through the route |
 | [C9b](C9b-node-capture.md) | Chrome step: `capture(url, options)` |
 | [C10](C10-chrome-verification-of-large-output.md) | Chrome step: large output verified in Chrome in pieces |

@@ -20,7 +20,7 @@
 
 ## Goal
 
-Write the policy's two pure parts: the table that says which addresses are public, and the resolver that checks every answer for a name and returns only checked addresses. [C8d](../ongoing/C8d-egress-proxy-and-launcher.md) runs them inside a proxy and wires the proxy into Chrome. Splitting them keeps the security table reviewable on its own.
+Write the policy's two pure parts: the table that says which addresses are public, and the resolver that checks every answer for a name and returns only checked addresses. [C8d](../done/C8d-egress-proxy-and-launcher.md) runs them inside a proxy and wires the proxy into Chrome. Splitting them keeps the security table reviewable on its own.
 
 ## Context
 
