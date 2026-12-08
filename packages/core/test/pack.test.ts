@@ -392,6 +392,7 @@ test('adding a code that keeps a report complete needs this list updated', () =>
     'element-dropped-by-policy',
     'getters-unverified',
     'nesting-repaired',
+    'private-network-allowed',
     'quirks-mode-changed',
     'storage-disabled',
     'style-dropped',

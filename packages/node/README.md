@@ -25,7 +25,7 @@ The promise is Chrome 158 (the version CI runs) and newer. `MIN_CHROME_MAJOR` ho
 
 - It makes a profile folder with `mkdtemp` under `TMPDIR`, so each launch has a profile of its own. It never uses a person's own profile.
 - It starts Chrome in a process group of its own, with an environment of `PATH`, `HOME`, `TMPDIR` and `LANG` only. A proxy variable or a token in the caller's environment does not reach Chrome.
-- The switches and the profile preferences stop Chrome's own calls to Google. They are in `src/launch.ts`, each with its reason.
+- The switches and the profile preferences stop Chrome's own calls to Google and send its traffic through the egress proxy (next section). They are in `src/launch.ts`, each with its reason. The launcher never switches off `IsolateSandboxedIframes`.
 - It asks `Browser.getVersion` and waits `launchMs` (30,000 by default) for the answer. A browser that exits, stays silent, or answers without a product is killed, its profile is removed, and the call raises `NO_BROWSER` with the end of its error output (at most 4,000 characters).
 - `close()` sends `Browser.close`, waits up to 2 seconds, kills the whole process group, then removes the profile. It is safe to call twice and after a crash. It rejects once when the profile could not be removed.
 - When the caller's process is killed, Chrome leaves because its pipes close. The profile is not removed then.
@@ -47,7 +47,7 @@ Not tested: HTTPS, HTTP/2, partitioned cookies, third-party blocking differences
 
 ## Which addresses a page may reach
 
-`classifyAddress`, `isPublicAddress`, `isMetadataAddress`, `policyAllows` and `resolveChecked` are the two parts of the egress policy that need no network: the table that says which addresses are public, and a resolver that checks every answer for a name. They are in `src/egress/`. The proxy that applies them to Chrome's traffic, and the launcher flags, come later. Until then no capture is stopped by them.
+`classifyAddress`, `isPublicAddress`, `isMetadataAddress`, `policyAllows` and `resolveChecked` are the two parts of the egress policy that need no network: the table that says which addresses are public, and a resolver that checks every answer for a name. They are in `src/egress/`. The proxy that applies them to Chrome's traffic is described in the next section.
 
 **The table.** `classifyAddress` returns `public`, `local`, `reserved`, `metadata` or `unparseable`. Only `public` is allowed by default. With `allowPrivateNetwork` (`policyAllows`), `local` is allowed too: loopback, `0.0.0.0/8`, private, shared (`100.64.0.0/10`), link-local, `fc00::/7`, `fe80::/10` and `fec0::/10`. `reserved` (multicast, documentation, benchmarking, `240.0.0.0/4`, `2001::/23`, `3fff::/20` and the other ranges in the table) and `metadata` are never allowed. The ranges come from the IANA special-purpose registries for [IPv4](https://www.iana.org/assignments/iana-ipv4-special-registry) and [IPv6](https://www.iana.org/assignments/iana-ipv6-special-registry).
 
@@ -59,14 +59,47 @@ Not tested: HTTPS, HTTP/2, partitioned cookies, third-party blocking differences
 
 **The resolver.** `resolveChecked(name, lookup, policy)` returns the addresses that the caller may connect to, or the reason for a refusal. It refuses an invalid name, `localhost` and `*.localhost` (unless `allowPrivateNetwork`), and a legacy numeric form such as `2130706433`, all before any lookup. A name is lower-cased and loses one trailing dot. A literal is judged without a lookup. A name is looked up once with `{ all: true, verbatim: true }`, and one private answer refuses the whole name: a filtered answer would let a page's name resolve differently in Chrome and in the proxy. A lookup error, an empty answer and a hostile answer (not a list, not a string) are refused. The caller connects to one of the returned addresses and looks nothing up again, so a name cannot be rebound between the check and the connection.
 
-The module holds no port rule: Chrome's own list of restricted ports applies. It reads no environment variable. It has no timeout and no bound on concurrent lookups: `dns.lookup` uses the libuv thread pool (4 threads by default), cannot be cancelled, and a page that names many slow hosts can fill it. The proxy that calls it must bound them.
+The module holds no port rule: Chrome's own list of restricted ports applies. It reads no environment variable. It has no timeout and no bound on concurrent lookups: `dns.lookup` uses the libuv thread pool (4 threads by default) and cannot be cancelled. The proxy bounds them.
 
 What the table cannot know, and the proxy or its caller must handle:
 
 - The capture host's own public addresses (a cloud VM without NAT) are `public` to it, so a service bound to every interface is reachable under them.
 - A network that numbers internal hosts from public space.
 - A NAT64 prefix that an operator chose inside `2000::/3` instead of `64:ff9b::/96`.
-- A resolver answer carries a `family`; the connection must use the address text only.
+- A resolver answer carries a `family`; the proxy connects by the address text only and never reads it.
+
+## The proxy that holds Chrome to the policy
+
+`launchChrome` starts a SOCKS5 proxy (`startEgressProxy`, `src/egress/proxy.ts`) before it starts Chrome, points Chrome at it, and stops it when the browser is closed, or when the launch fails. `--proxy-server=socks5://127.0.0.1:<port>`, `--proxy-bypass-list=<-loopback>` and `--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1` send every connection, those to loopback too, to the proxy and leave Chrome no name to resolve. `--disable-quic` and the WebRTC preference `disable_non_proxied_udp` (also as `--force-webrtc-ip-handling-policy`) close the paths that carry UDP.
+
+**What the proxy does.** It reads the greeting and a CONNECT request for a name. Chrome sends every destination as a name, address literals included. It refuses a request for any other command or address type, for port 0, for bytes sent before its answer, and for a handshake that is not SOCKS5 or runs over 519 bytes. It looks the name up once with `resolveChecked`, refuses it when any answer breaks the policy, and connects to the first of at most three checked addresses that answers, by address text, so a name cannot be rebound between check and connect. After the connection is made it judges the peer's address again. Each refusal is logged as `{ name, port, reason, addressClass?, at }`; `launchChrome(...).refused()` returns the latest 1,000. The name in the log is cut to 253 characters of letters, digits and `_.:-`.
+
+**Limits.** The defaults are at the top of `src/egress/proxy.ts`:
+
+| What                                      | Limit                                                     |
+| ----------------------------------------- | --------------------------------------------------------- |
+| From the first byte to a complete request | 10 s                                                      |
+| A name lookup, queue time included        | 10 s; at most 3 at once; at most 256 waiting, then `busy` |
+| One connect                               | 10 s                                                      |
+| A tunnel with no traffic                  | 300 s                                                     |
+| Clients at once                           | 1,024; one more is closed without an answer               |
+
+A lookup that outlives its wait keeps its place until it ends, because it still holds a thread of the process's pool, which the host's own file reads share.
+
+**What a refusal looks like to Chrome.** The proxy answers "not allowed" for the policy and "host unreachable" for a dead name, and Chrome reports `net::ERR_SOCKS_CONNECTION_FAILED` for both. A navigation can also end as `ERR_ABORTED`. `blockedFrom(refused, { url, errorText, startedAt, endedAt })` therefore decides from the log: the policy must have refused the same host and port within the request's window. It returns a `BLOCKED_ADDRESS` error whose message names the host and the kind of range (`private or local`, `reserved`, `metadata`, `numeric form`), never the whole address. `@packmein/cdp` counts a subresource that fails with `ERR_SOCKS_CONNECTION_FAILED` as `blocked`; it cannot read the log, so a host that is down is `blocked` there too.
+
+**`allowPrivateNetwork: true`.** The proxy still runs. It admits loopback and private ranges and refuses cloud metadata addresses. The proxy has no credentials, because Chrome rejects SOCKS5 passwords. While a capture runs, any process on the machine can use it: with the option off it can fetch public pages and nothing more, and with the option on it is a relay into the private network. It listens on `127.0.0.1` only. The report of such a capture carries the informational loss `private-network-allowed` (a code of `@packmein/core`; the capture route that writes it is not built yet).
+
+**What it does not stop.**
+
+- Chrome's own restricted ports (`ERR_UNSAFE_PORT`): the proxy sees no request and adds no port rule.
+- A popup or a shared worker. The target tree does not attach them (`cdp-targets.test.ts` fails if Chrome starts to), and the proxy refuses private addresses whatever opens the connection.
+- A supplied Chrome (`connectEndpoint`): it has no proxy of ours.
+- The capture host's own public addresses, and a resolver that answers differently for the proxy than for the host.
+- A page's public requests: the proxy applies an address policy, not a per-address one, and it sees only the name and port of an HTTPS request.
+- Hints (preconnect, DNS prefetch) sent nothing in the tests, with `--disable-background-networking` on. Without it, a preconnect would reach the proxy and be judged like any connection.
+
+**For the test harness.** `@packmein/node/harness` is a second entry that `index.ts` does not re-export: `launchChromeVia` (the launcher with a route of its own, a temporary folder and test-only feature switches), `startEgressProxy` with an injected resolver and connector, and `chromeSwitches`. The harness starts every Chrome through it, so the switch list exists once. No environment variable changes the policy.
 
 ## The sandbox
 

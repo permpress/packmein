@@ -9,7 +9,12 @@
 import { readFile, stat } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { type DevTools, type DevToolsEvent, withIsolatedChrome } from './chrome.ts'
+import {
+  type DevTools,
+  type DevToolsEvent,
+  FRAMES_ON_THE_PAGE_SESSION,
+  withIsolatedChrome,
+} from './chrome.ts'
 import { type FrameFollower, followFrames, isTargetGoneError, WATCHED_DOMAINS } from './frames.ts'
 import { checkInEngine, type PlaywrightEngine } from './open-offline-engines.ts'
 import { fallQuiet, unlessAborted } from './quiet.ts'
@@ -596,7 +601,12 @@ export async function watchIsolated(
 ): Promise<{ page: PageReport; notPassedOn: string[]; silentConnections: string[] }> {
   const sinkhole = await startSinkhole(localOrigins)
   try {
-    const chromeOptions = { proxyPort: sinkhole.port, timeLimitMs, tempRoot }
+    const chromeOptions = {
+      proxyPort: sinkhole.port,
+      timeLimitMs,
+      tempRoot,
+      disabledFeatures: FRAMES_ON_THE_PAGE_SESSION,
+    }
     const page = await withIsolatedChrome(chromeOptions, async (devTools) => {
       if (listen) devTools.listen(listen)
       const report = await watchPage(devTools, url, sinkhole.arrivals, {

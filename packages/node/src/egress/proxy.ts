@@ -23,7 +23,7 @@ import {
 } from './socks.ts'
 
 /** Why the proxy did not serve a request. The first four are the policy saying no. */
-export type ProxyRefusalReason =
+type ProxyRefusalReason =
   | RefusalReason
   | 'command'
   | 'address-type'
@@ -58,7 +58,7 @@ export function isPolicyRefusal(refusal: Refusal): boolean {
 }
 
 /** An open, connected stream to the destination. */
-export type Upstream = Socket
+type Upstream = Socket
 
 /**
  * Opens a connection to `address` and `port`, and rejects after `timeoutMs`. It is given an address
@@ -66,7 +66,7 @@ export type Upstream = Socket
  */
 export type Connector = (address: string, port: number, timeoutMs: number) => Promise<Upstream>
 
-export interface ProxyLimits {
+interface ProxyLimits {
   /** From the first byte to a complete request. */
   handshakeMs: number
   /** From a complete request to the end of its name lookup. Queue time counts. */
@@ -87,7 +87,7 @@ export interface ProxyLimits {
   maxRefusalsKept: number
 }
 
-export const DEFAULT_PROXY_LIMITS: ProxyLimits = {
+const DEFAULT_PROXY_LIMITS: ProxyLimits = {
   handshakeMs: 10_000,
   lookupMs: 10_000,
   connectMs: 10_000,

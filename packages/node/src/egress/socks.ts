@@ -26,8 +26,8 @@ export const REPLY = {
  */
 export const MAX_HANDSHAKE_BYTES = 2 + 255 + REQUEST_HEAD_BYTES + 1 + 255 + PORT_BYTES
 
-export type Unreadable = { kind: 'unreadable'; why: string }
-export type Incomplete = { kind: 'incomplete' }
+type Unreadable = { kind: 'unreadable'; why: string }
+type Incomplete = { kind: 'incomplete' }
 
 export type Greeting = Incomplete | Unreadable | { kind: 'greeting'; length: number }
 
@@ -44,7 +44,7 @@ export function readGreeting(bytes: Uint8Array): Greeting {
   return { kind: 'greeting', length: 2 + count }
 }
 
-export type UnsupportedRequest = { kind: 'unsupported'; reason: 'command' | 'address-type' }
+type UnsupportedRequest = { kind: 'unsupported'; reason: 'command' | 'address-type' }
 
 export type Request =
   | Incomplete

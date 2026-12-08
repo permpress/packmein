@@ -35,7 +35,7 @@ test('a navigation that the proxy refused is BLOCKED_ADDRESS naming the host and
 })
 
 test('each class of range is named, and a metadata refusal says so', () => {
-  const named = (addressClass: Refusal['addressClass']) =>
+  const named = (addressClass: NonNullable<Refusal['addressClass']>) =>
     blockedFrom([refusal({ addressClass })], failure())?.message
   assert.match(named('metadata') ?? '', /\(metadata\)/)
   assert.match(named('reserved') ?? '', /\(reserved\)/)

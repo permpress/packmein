@@ -160,7 +160,7 @@ const withChrome = <T>(use: (client: CdpClient) => Promise<T>) =>
       slowOrigin,
     ],
     use,
-    { timeLimitMs: TIME_LIMIT_MS, isolateSandboxedIframes: true },
+    { timeLimitMs: TIME_LIMIT_MS },
   )
 
 /** The capture of `url` with its records and losses, in a new tab. */

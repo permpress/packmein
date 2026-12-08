@@ -1,37 +1,46 @@
 import assert from 'node:assert/strict'
-import type { ChildProcess } from 'node:child_process'
-import { EventEmitter } from 'node:events'
-import { PassThrough } from 'node:stream'
 import { test } from 'node:test'
-import { connect } from '../src/chrome.ts'
+import type { CdpConnection } from '@packmein/cdp'
+import { devToolsOver } from '../src/chrome.ts'
 import { assertFound, leavesNothingBehind, page, scratchPages } from './offline-helpers.ts'
 
 const { check } = scratchPages()
 
-/** Stands in for a browser process, so that a test can write what it answers. */
-function fakeBrowser() {
-  const commands = new PassThrough()
-  const answers = new PassThrough()
-  const browser = Object.assign(new EventEmitter(), {
-    stdio: [null, null, null, commands, answers],
-  })
-  return { browser: browser as unknown as ChildProcess, answers }
+/** Stands in for a connection to a browser, so that a test can write what it answers. */
+function fakeConnection() {
+  const messageListeners: Array<(message: string) => void> = []
+  const closeListeners: Array<(reason?: Error) => void> = []
+  const connection: CdpConnection = {
+    send() {},
+    onMessage: (listener) => messageListeners.push(listener),
+    onClose: (listener) => closeListeners.push(listener),
+    close() {},
+  }
+  return {
+    connection,
+    answer: (text: string) => {
+      for (const listener of messageListeners) listener(text)
+    },
+    close: (reason?: Error) => {
+      for (const listener of closeListeners) listener(reason)
+    },
+  }
 }
 
 for (const message of ['not JSON', 'null']) {
   test(`an answer that is ${message} fails the commands that wait`, async () => {
-    const { browser, answers } = fakeBrowser()
-    const devTools = connect(browser)
+    const { connection, answer } = fakeConnection()
+    const devTools = devToolsOver(connection)
     const rejected = assert.rejects(devTools.send('Browser.getVersion'), /cannot be read/)
-    answers.write(`${message}\0`)
+    answer(message)
     await rejected
     await assert.rejects(devTools.send('Browser.getVersion'), /cannot be read/)
   })
 }
 
 test('a listener that throws fails the commands with its own error', async () => {
-  const { browser, answers } = fakeBrowser()
-  const devTools = connect(browser)
+  const { connection, answer } = fakeConnection()
+  const devTools = devToolsOver(connection)
   devTools.listen(() => {
     throw new Error('the listener broke')
   })
@@ -39,18 +48,15 @@ test('a listener that throws fails the commands with its own error', async () =>
     devTools.send('Browser.getVersion'),
     /could not handle a message from Chrome: Error: the listener broke/,
   )
-  answers.write(`${JSON.stringify({ method: 'Page.loadEventFired', params: {} })}\0`)
+  answer(JSON.stringify({ method: 'Page.loadEventFired', params: {} }))
   await rejected
 })
 
-test('a browser that exits fails the commands that wait, though its pipes stay open', {
-  timeout: 5000,
-}, async () => {
-  const { browser } = fakeBrowser()
-  const devTools = connect(browser)
+test('a browser that exits fails the commands that wait', { timeout: 5000 }, async () => {
+  const { connection, close } = fakeConnection()
+  const devTools = devToolsOver(connection)
   const rejected = assert.rejects(devTools.send('Browser.getVersion'), /Chrome exited early/)
-  // A real process says "close" only once its pipes have ended, which this one never does.
-  browser.emit('exit', null, 'SIGKILL')
+  close(new Error('Chrome exited (SIGKILL)'))
   await rejected
 })
 

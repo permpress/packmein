@@ -1,77 +1,13 @@
-// Starts the installed Google Chrome, headless, with a temporary profile and no way past a local
-// proxy, and drives it over the DevTools Protocol through two pipes. Chrome leaves when the pipes
-// close, so it does not outlive a harness process that dies.
-import { type ChildProcess, spawn } from 'node:child_process'
-import { existsSync } from 'node:fs'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+// Starts the product's launcher with the harness's own proxy in front of it, so that a test sees
+// what the browser tried to reach and nothing else, and hands the browser to the test as `DevTools`.
+// Chrome leaves when its pipes close, so it does not outlive a harness process that dies.
+import type { ChildProcess } from 'node:child_process'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import type { Readable, Writable } from 'node:stream'
 import { setTimeout as sleep } from 'node:timers/promises'
+import type { CdpConnection } from '@packmein/cdp'
+import { launchChromeVia, type Route } from '@packmein/node/harness'
 
-// Only a Chrome that is already installed is used; the harness downloads none.
-export const CHROME_PATHS = [
-  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-  '/usr/bin/google-chrome',
-]
 const STOP_TIME_LIMIT_MS = 10_000
-// Enough of the end of Chrome's error output to name why it left.
-const KEPT_ERROR_OUTPUT_CHARS = 4000
-// A helper process that outlives the browser holds the end of that output back.
-const ERROR_OUTPUT_WAIT_MS = 500
-
-// Without these, WebRTC sends UDP packets past the proxy, the browser's own safety check connects
-// to a Google server, and on Linux it fetches a spelling dictionary from one.
-export const PREFERENCES = {
-  browser: { enable_spellchecking: false },
-  safebrowsing: { enabled: false },
-  spellcheck: { dictionaries: [] },
-  webrtc: { ip_handling_policy: 'disable_non_proxied_udp' },
-}
-
-// Chrome connects to Google on its own, even on an empty page. These features and switches stop
-// that, so that every connection left is one the opened page caused. Each one, removed alone,
-// brought a connection back in Chrome 158. The autofill one did so on a served page with a form.
-export const OWN_TRAFFIC_FEATURES = [
-  'AimEnabled',
-  'AutofillServerCommunication',
-  'NetworkTimeServiceQuerying',
-  'OptimizationHints',
-  'PreconnectToSearch',
-]
-export const OWN_TRAFFIC_SWITCHES = [
-  '--disable-background-networking',
-  '--disable-component-update',
-  // Chrome refuses to connect to port 9, so its account check goes nowhere.
-  '--gaia-url=http://127.0.0.1:9',
-]
-
-function switches(profile: string, proxyPort: number, isolateSandboxedIframes: boolean): string[] {
-  const disabledFeatures = [...OWN_TRAFFIC_FEATURES]
-  // With frames in the page's own process, one session sees what they request.
-  if (!isolateSandboxedIframes) disabledFeatures.push('IsolateSandboxedIframes')
-  return [
-    '--headless=new',
-    '--remote-debugging-pipe',
-    `--user-data-dir=${profile}`,
-    '--no-first-run',
-    '--no-default-browser-check',
-    '--use-mock-keychain',
-    '--password-store=basic',
-    '--disable-breakpad',
-    '--disable-crash-reporter',
-    '--disable-extensions',
-    // Every connection goes to the proxy, those to loopback addresses too, and the browser itself
-    // resolves no name. QUIC runs over UDP, which the proxy does not carry.
-    `--proxy-server=socks5://127.0.0.1:${proxyPort}`,
-    '--proxy-bypass-list=<-loopback>',
-    '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
-    '--disable-quic',
-    `--disable-features=${disabledFeatures.join(',')}`,
-    ...OWN_TRAFFIC_SWITCHES,
-    'about:blank',
-  ]
-}
 
 export interface DevToolsEvent {
   method: string
@@ -106,15 +42,11 @@ function readMessage(text: string): Message {
   return message as Message
 }
 
-/** Speaks the DevTools Protocol over the pipes of a started browser. */
-export function connect(browser: ChildProcess): DevTools {
-  // Chrome reads commands from file descriptor 3 and writes answers to 4, each ending in a zero.
-  const commands = browser.stdio[3] as Writable
-  const answers = browser.stdio[4] as Readable
+/** Speaks the DevTools Protocol over a connection to a started browser. */
+export function devToolsOver(connection: CdpConnection): DevTools {
   const waiting = new Map<number, Waiting>()
   const listeners: ((event: DevToolsEvent) => void)[] = []
   let sent = 0
-  let unfinished = ''
   const closed = new AbortController()
 
   const fail = (error: Error) => {
@@ -123,23 +55,9 @@ export function connect(browser: ChildProcess): DevTools {
     for (const command of waiting.values()) command.reject(closed.signal.reason)
     waiting.clear()
   }
-  browser.on('error', fail)
-  let errorOutput = ''
-  browser.stderr?.setEncoding('utf8').on('data', (chunk: string) => {
-    errorOutput = (errorOutput + chunk).slice(-KEPT_ERROR_OUTPUT_CHARS)
-  })
-  browser.on('exit', (code, signal) => {
-    const left = () => fail(new Error(`Chrome exited early (${signal ?? code}): ${errorOutput}`))
-    // "close" follows once the error output has been read to its end.
-    const timer = setTimeout(left, ERROR_OUTPUT_WAIT_MS)
-    browser.once('close', () => {
-      clearTimeout(timer)
-      left()
-    })
-  })
-  // A pipe breaks when the browser leaves, and "close" then reports why.
-  commands.on('error', () => {})
-  answers.on('error', () => {})
+  connection.onClose((reason) =>
+    fail(new Error(`Chrome exited early: ${reason?.message ?? 'closed'}`)),
+  )
 
   const receive = (message: Message) => {
     if (message.id === undefined) {
@@ -152,7 +70,7 @@ export function connect(browser: ChildProcess): DevTools {
     else command?.resolve(message.result)
   }
   // Nothing here may throw: the error would end the whole process.
-  const take = (text: string) => {
+  connection.onMessage((text) => {
     let message: Message
     try {
       message = readMessage(text)
@@ -165,11 +83,6 @@ export function connect(browser: ChildProcess): DevTools {
     } catch (cause) {
       fail(new Error(`could not handle a message from Chrome: ${cause}`, { cause }))
     }
-  }
-  answers.setEncoding('utf8').on('data', (chunk: string) => {
-    const messages = (unfinished + chunk).split('\0')
-    unfinished = messages.pop() ?? ''
-    for (const text of messages) take(text)
   })
 
   return {
@@ -179,7 +92,12 @@ export function connect(browser: ChildProcess): DevTools {
       const id = sent
       return new Promise<Result>((resolve, reject) => {
         waiting.set(id, { resolve: (result) => resolve(result as Result), reject })
-        commands.write(`${JSON.stringify({ id, method, params, sessionId })}\0`)
+        try {
+          connection.send(JSON.stringify({ id, method, params, sessionId }))
+        } catch (error) {
+          waiting.delete(id)
+          reject(error as Error)
+        }
       })
     },
     listen: (listener) => {
@@ -204,6 +122,7 @@ function killGroup(leader: number): boolean {
 }
 
 // Chrome's helper processes can outlast its main process, so wait until the whole group is gone.
+// Only for a browser that the harness started itself, such as the one that a supplied endpoint stands for.
 export async function stop(browser: ChildProcess): Promise<void> {
   if (browser.pid === undefined) return
   const deadline = Date.now() + STOP_TIME_LIMIT_MS
@@ -211,28 +130,6 @@ export async function stop(browser: ChildProcess): Promise<void> {
     if (Date.now() > deadline) throw new Error(`Chrome's process group ${browser.pid} did not end`)
     await sleep(50)
   }
-}
-
-async function launch(
-  profile: string,
-  proxyPort: number,
-  isolateSandboxedIframes: boolean,
-  extraPreferences: Readonly<Record<string, unknown>>,
-): Promise<ChildProcess> {
-  const path = CHROME_PATHS.find((candidate) => existsSync(candidate))
-  if (!path) throw new Error(`Google Chrome is not installed at ${CHROME_PATHS.join(' or ')}`)
-  await mkdir(join(profile, 'Default'))
-  await writeFile(
-    join(profile, 'Default', 'Preferences'),
-    JSON.stringify({ ...PREFERENCES, ...extraPreferences }),
-  )
-  return spawn(path, switches(profile, proxyPort, isolateSandboxedIframes), {
-    // A process group of its own, so that all of it can be killed at once.
-    detached: true,
-    stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'],
-    // Nothing of the caller's environment, which may hold credentials.
-    env: { PATH: '/usr/bin:/bin', HOME: profile, TMPDIR: profile, LANG: 'en_US.UTF-8' },
-  })
 }
 
 async function withTimeLimit<T>(timeLimitMs: number, work: Promise<T>): Promise<T> {
@@ -269,24 +166,37 @@ export async function withCleanUp<T>(
   return result
 }
 
+/**
+ * What the harness's own readers of a page switch off. The product runs with frame isolation on and
+ * reads a sandboxed frame through the frame's own session. The readers of the harness take every
+ * frame's requests and text from the page's session, which Chrome gives them only with it off.
+ */
+export const FRAMES_ON_THE_PAGE_SESSION = ['IsolateSandboxedIframes'] as const
+
 export interface IsolatedChromeOptions {
   proxyPort: number
   timeLimitMs: number
   /** The folder that holds the temporary profile; the system's temporary folder if left out. */
   tempRoot?: string | undefined
-  /**
-   * Leaves Chrome's own setting on, so that a sandboxed frame gets a process and a session of its
-   * own. Off by default: one session then sees what such a frame requests.
-   */
-  isolateSandboxedIframes?: boolean | undefined
-  /** Top-level keys written into the profile's `Default/Preferences`; one that the harness also sets replaces it, subtree and all. */
+  /** Top-level keys written into the profile's `Default/Preferences`; one that the launcher also sets replaces it, subtree and all. */
   preferences?: Readonly<Record<string, unknown>> | undefined
+  /**
+   * Chrome features to switch off, by name, for a test that needs a browser unlike the product's.
+   * The product keeps `IsolateSandboxedIframes` on; a test that reads a sandboxed frame on the
+   * page's own session names it here and says so.
+   */
+  disabledFeatures?: readonly string[] | undefined
+}
+
+/** A route whose proxy is the caller's own, and which has nothing to stop. */
+function routeTo(proxyPort: number): () => Promise<Route> {
+  return async () => ({ proxyPort, refused: () => [], stop: async () => {} })
 }
 
 /**
  * Runs `use` against a new browser that can connect only to the proxy at `proxyPort`. The browser,
  * its processes and its profile are gone when this settles, also after an error or the time limit;
- * if one of them cannot be removed, this throws. The time limit covers `use`. Writing the profile
+ * if one of them cannot be removed, this throws. The time limit covers `use`. Starting the browser
  * comes before it, and ending the processes afterwards has a limit of its own, 10 seconds.
  */
 export async function withIsolatedChrome<T>(
@@ -294,22 +204,18 @@ export async function withIsolatedChrome<T>(
     proxyPort,
     timeLimitMs,
     tempRoot = tmpdir(),
-    isolateSandboxedIframes = false,
     preferences = {},
+    disabledFeatures = [],
   }: IsolatedChromeOptions,
   use: (devTools: DevTools) => Promise<T>,
 ): Promise<T> {
-  const profile = await mkdtemp(join(tempRoot, 'packmein-chrome-'))
-  let browser: ChildProcess | undefined
-  const run = async () => {
-    browser = await launch(profile, proxyPort, isolateSandboxedIframes, preferences)
-    return withTimeLimit(timeLimitMs, use(connect(browser)))
-  }
-  const endProcesses = async () => {
-    if (browser) await stop(browser)
-  }
-  const removeProfile = () =>
-    rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
-  // The profile is removed even when a process would not end.
-  return withCleanUp(run, () => withCleanUp(endProcesses, removeProfile))
+  const launched = await launchChromeVia({}, routeTo(proxyPort), {
+    tempRoot,
+    preferences,
+    disabledFeatures,
+  })
+  return withCleanUp(
+    () => withTimeLimit(timeLimitMs, use(devToolsOver(launched.connection))),
+    () => launched.close(),
+  )
 }
