@@ -226,13 +226,85 @@ test('metadata addresses are their own class, also in wrapped forms', () => {
     assert.equal(classifyAddress(address), 'metadata', address)
   }
   for (const address of [
-    '169.254.169.253',
+    '169.253.255.255',
+    '169.255.0.0',
     '168.63.129.17',
-    'fd00:ec2::255',
+    'fd00:ec3::1',
+    'fd00:c2::1',
     '8.8.8.8',
     '10.0.0.1',
   ]) {
     assert.equal(isMetadataAddress(address), false, address)
+  }
+})
+
+test('every address of a metadata range is metadata, also in wrapped forms', () => {
+  const inside = [
+    '169.254.0.0',
+    '169.254.0.1',
+    '169.254.1.1',
+    '169.254.7.7',
+    '169.254.255.254',
+    '169.254.255.255',
+    'fd00:ec2::',
+    'fd00:ec2::1',
+    'fd00:ec2:ffff:ffff:ffff:ffff:ffff:ffff',
+    'fd20:ce::1',
+    'fd20:ce:ffff::1',
+    'fd00:c1::1',
+    'fd00:c1:ffff::1',
+    'fd20:ce::',
+    'fd20:ce:ffff:ffff:ffff:ffff:ffff:ffff',
+    'fd00:c1::',
+    'fd00:c1:ffff:ffff:ffff:ffff:ffff:ffff',
+    'FD20:CE::1',
+    'fd00:ec2:0:0:0:0:0:0',
+    '::ffff:100.100.100.200',
+    '2002:a83f:8110::',
+    '64:ff9b::6464:64c8',
+    '::ffff:169.254.1.1',
+    '::ffff:a9fe:0101',
+    '64:ff9b::169.254.1.1',
+    '64:ff9b::a9fe:0101',
+    '2002:a9fe:0101::',
+    '2002:a9fe:ffff::',
+  ]
+  for (const address of inside) assert.equal(classifyAddress(address), 'metadata', address)
+})
+
+test('shortened, decimal, hex and octal spellings of a metadata address are unparseable', () => {
+  for (const address of [
+    '169.254.1',
+    '2852039166',
+    '0xa9fea9fe',
+    '0251.0376.0251.0376',
+    '169.254.01.1',
+  ]) {
+    assert.equal(classifyAddress(address), 'unparseable', address)
+  }
+})
+
+test('the neighbours of a metadata range keep their class', () => {
+  const neighbours: [string, string][] = [
+    ['169.253.255.255', 'public'],
+    ['169.255.0.0', 'public'],
+    ['::ffff:169.255.0.0', 'public'],
+    ['2002:a9ff::', 'public'],
+    ['168.63.129.15', 'public'],
+    ['168.63.129.17', 'public'],
+    ['100.100.100.199', 'local'],
+    ['100.100.100.201', 'local'],
+    ['fd00:ec3::1', 'local'],
+    ['fd00:ec1:ffff::1', 'local'],
+    ['fd00:c2::1', 'local'],
+    ['fd00:c0:ffff::1', 'local'],
+    ['fd20:cf::1', 'local'],
+    ['fd20:cd:ffff::1', 'local'],
+    ['fd00::1', 'local'],
+    ['fd21:ce::1', 'local'],
+  ]
+  for (const [address, expected] of neighbours) {
+    assert.equal(classifyAddress(address), expected, address)
   }
 })
 
@@ -246,7 +318,16 @@ test('allowPrivateNetwork admits local ranges and never metadata, reserved or un
     ['::1', false, true],
     ['10.1.2.3', false, true],
     ['100.64.0.1', false, true],
-    ['169.254.1.1', false, true],
+    ['169.254.1.1', false, false],
+    ['169.254.255.254', false, false],
+    ['fd00:ec2::1', false, false],
+    ['fd20:ce::1', false, false],
+    ['fd00:c1::1', false, false],
+    ['::ffff:169.254.1.1', false, false],
+    ['64:ff9b::169.254.1.1', false, false],
+    ['2002:a9fe:0101::', false, false],
+    ['169.253.255.255', true, true],
+    ['fd00:ec3::1', false, true],
     ['fd12::1', false, true],
     ['fe80::1', false, true],
     ['::ffff:192.168.0.1', false, true],

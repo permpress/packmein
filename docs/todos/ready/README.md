@@ -41,7 +41,6 @@ Todos that can be claimed once everything in their `Depends on` is in `done/`. C
 | [C2c](C2c-node-launcher-follow-ups.md) | Launcher follow-ups: write backpressure and a piece cap, the next Chrome candidate, a deliberate close (D92). Sequenced after C14; ready to claim |
 | [H3](H3-scorecard-and-hand-written-fixtures.md) | Score all hand-written fixtures on every measure, scroll the `lazy` reference, add `srcset/saved.html` and a manual scorecard script (D175) |
 | [B17a](B17a-address-cleaning-follow-ups.md) | Adds four token names, cleans nested addresses and stream-fault handles, and tests a base URL with credentials in Chrome (D176) |
-| [C8e](C8e-metadata-address-ranges.md) | The metadata refusal covers `169.254.0.0/16` and three cloud ranges in every mode (D178) |
 | [B11j](B11j-stylesheet-follow-ups.md) | A stylesheet the browser did not apply gets its own informational loss, and seven open items of B11d (D179) |
 | [C6d](C6d-network-read-first-without-content-size.md) | A cache answer with no `contentSize` goes to the network read first (D180) |
 | [B12i](B12i-font-hoist-follow-ups.md) | Hoisted fonts go before every document sheet, never-loaded fonts are dropped, and an untrusted Resource Timing buffer is noted as an informational loss (D181 to D183) |
