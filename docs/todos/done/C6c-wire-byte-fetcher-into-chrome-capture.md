@@ -25,7 +25,7 @@ Make `packTopFrame` hand a C6a byte fetcher to `pack`, so the Chrome route embed
 - [C6a](C6a-cdp-bytes-at-load.md): the fetcher and its reasons for a miss. [C6b](../done/C6b-cdp-byte-fallbacks.md): content and network fallbacks for a miss; not this todo.
 - The request table of the tab (`CaptureTab`) already watches every session, C5b's frames included.
 - [C5d](../ready/C5d-frame-capture-follow-ups.md) also edits `driver.ts`. Merge whichever lands second with care.
-- Fonts score 0 on both the page and Chrome routes in the same scorecard. [B12d](../ready/B12d-fonts.md) owns that, not this todo.
+- Fonts score 0 on both the page and Chrome routes in the same scorecard. [B12d](../done/B12d-fonts.md) owns that, not this todo.
 
 ## Scope
 

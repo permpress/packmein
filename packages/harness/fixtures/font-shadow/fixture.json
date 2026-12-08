@@ -1,0 +1,20 @@
+{
+  "entry": "page.html",
+  "routes": {
+    "page": {
+      "text": ["The next line is in a shadow tree, which declares the font again.", "ABC CAB"],
+      "resources": ["{{ORIGIN_B}}/font/boxes.ttf"],
+      "losses": []
+    },
+    "chrome": {
+      "text": ["The next line is in a shadow tree, which declares the font again.", "ABC CAB"],
+      "resources": ["{{ORIGIN_B}}/font/boxes.ttf"],
+      "losses": []
+    },
+    "static": {
+      "text": ["The next line is in a shadow tree, which declares the font again.", "ABC CAB"],
+      "resources": ["{{ORIGIN_B}}/font/boxes.ttf"],
+      "losses": []
+    }
+  }
+}
