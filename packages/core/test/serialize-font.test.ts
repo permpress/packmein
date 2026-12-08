@@ -268,7 +268,7 @@ test('splitFontFaces does not read a rule inside a keyframes, style or page bloc
 
 test('splitFontFaces keeps a handle in a taken rule as a handle', () => {
   const split = splitFontFaces(['a{}@font-face{src:', font('f'), '}'])
-  assert.deepEqual(split.fontFaces, ['@font-face{src:', font('f'), '}'])
+  assert.deepEqual(split.fontFaces, [['@font-face{src:', font('f'), '}']])
   assert.deepEqual(split.rest, ['a{}'])
 })
 
@@ -281,6 +281,46 @@ test('the closing of a sheet is empty when it ends in a rule, a statement or spa
 test('text that the rewriter wrote splits to text that it rewrites to itself', () => {
   const first = rewriteSegments(['@media x{', FACE, font('f'), '}a{b:c}}'])
   const split = splitFontFaces(first.segments)
-  const again = rewriteSegments(split.fontFaces)
-  assert.deepEqual(again.segments, split.fontFaces)
+  const [unit] = split.fontFaces as [CssSegment[]]
+  const again = rewriteSegments(unit)
+  assert.deepEqual(again.segments, unit)
+})
+
+test('splitFontFaces gives one unit for a rule, and one for a wrapper with all its font rules', () => {
+  const split = splitFontFaces([
+    '@font-face{a:b}@media x{@font-face{c:d}@font-face{e:f}}@font-face{g:h}',
+  ])
+  assert.deepEqual(
+    split.fontFaces.map((unit) => unit.join('')),
+    ['@font-face{a:b}', '@media x{@font-face{c:d}@font-face{e:f}}', '@font-face{g:h}'],
+  )
+  assert.equal(split.count, 4)
+})
+
+test('a rule that two shadow roots declare alike is written once', () => {
+  const hosts = [withShadow(h('div'), ['a']), withShadow(h('div'), ['b'])]
+  const result = serialize(hosts, [
+    sheet(['p{}']),
+    sheet([FACE, font('f'), '}'], { scope: SHADOW }),
+    sheet([FACE, font('f'), '}'], { scope: 8 }),
+  ])
+  assert.equal(bodyHtml(result).split('@font-face').length, 2)
+  assert.equal(result.uses.length, 1)
+})
+
+test('a rule that the carrier sheet already says is not written again', () => {
+  const result = serialize(shadowPage(), [
+    sheet(['p{}', FACE, font('f'), '}']),
+    sheet([FACE, font('f'), '}'], { scope: SHADOW }),
+  ])
+  assert.equal(bodyHtml(result).split('@font-face').length, 2)
+  assert.equal(result.uses.length, 1)
+})
+
+test('rules that differ in a handle are both written', () => {
+  const result = serialize(shadowPage(), [
+    sheet(['p{}', FACE, font('f'), '}']),
+    sheet([FACE, font('g'), '}'], { scope: SHADOW }),
+  ])
+  assert.equal(bodyHtml(result).split('@font-face').length, 3)
 })

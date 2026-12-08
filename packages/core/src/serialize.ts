@@ -8,7 +8,13 @@ import {
   styleAttributeText,
 } from './css-text.ts'
 import { PackmeinError } from './errors.ts'
-import { type FontHoist, newFontHoist, rulesUnderMedia, splitFontFaces } from './font-faces.ts'
+import {
+  type FontHoist,
+  hoistedRules,
+  holdHoisted,
+  newFontHoist,
+  splitFontFaces,
+} from './font-faces.ts'
 import { copyItem } from './items.ts'
 import { MAX_FRAME_DEPTH, MAX_SKELETON_LENGTH, RECORD_LIMITS } from './limits.ts'
 import { createLossLog, type LossCode, type LossLog } from './losses.ts'
@@ -532,7 +538,7 @@ function sheetSegments(writer: Writer, sheet: StylesheetRecord): CssSegment[] | 
   if (fonts === 'omit') {
     for (let rule = 0; rule < split.count; rule += 1) writer.log.note('font-omitted', 'omit')
   } else {
-    writer.hoist.pending.push(...rulesUnderMedia(split.fontFaces, sheet.media))
+    holdHoisted(writer.hoist, split.fontFaces, sheet.media)
   }
   return split.rest
 }
@@ -567,7 +573,8 @@ function writeSheet(writer: Writer, parent: TreeElement, sheet: StylesheetRecord
  * rule as its block). With no such sheet they get a `style` of their own after the head scaffold.
  */
 function writeHoistedFonts(writer: Writer): void {
-  const { pending, carrier, head } = writer.hoist
+  const { carrier, head } = writer.hoist
+  const pending = hoistedRules(writer.hoist)
   if (pending.length === 0) return
   if (carrier !== undefined) {
     appendText(

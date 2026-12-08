@@ -16,7 +16,8 @@ interface Level {
   header: Range
   /** The parts of this level's text that stay, and the parts that leave with the font rules. */
   kept: Range[]
-  taken: Range[]
+  /** One entry for each rule that left: a font rule, or a wrapper with the font rules it held. */
+  taken: Range[][]
   /** Where the text that has not been put in `kept` or `taken` begins. */
   from: number
 }
@@ -24,8 +25,8 @@ interface Level {
 export interface FontFaceSplit {
   /** The sheet without its `@font-face` rules. */
   rest: CssSegment[]
-  /** The `@font-face` rules, each with the at-rules that wrapped it. */
-  fontFaces: CssSegment[]
+  /** The `@font-face` rules, a rule or a wrapper with the font rules it held in each. */
+  fontFaces: CssSegment[][]
   /** How many `@font-face` rules were taken. */
   count: number
   /**
@@ -98,7 +99,7 @@ function closeLevel(level: Level, parent: Level, close: Range): void {
   const [headerStart] = level.header
   level.kept.push([level.from, close[0]])
   parent.kept.push([parent.from, headerStart], level.header, ...level.kept, close)
-  if (level.taken.length > 0) parent.taken.push(level.header, ...level.taken, close)
+  if (level.taken.length > 0) parent.taken.push([level.header, ...level.taken.flat(), close])
   parent.from = close[1]
 }
 
@@ -153,7 +154,7 @@ export function splitFontFaces(segments: readonly CssSegment[]): FontFaceSplit {
         const stop = tokens.ends[end] as number
         if (statement.name === 'font-face') {
           level.kept.push([level.from, start])
-          level.taken.push([start, stop])
+          level.taken.push([[start, stop]])
           level.from = stop
           count += 1
           index = end + 1
@@ -187,7 +188,7 @@ export function splitFontFaces(segments: readonly CssSegment[]): FontFaceSplit {
   const isLayerStatement = statement.name === 'layer'
   return {
     rest: segmentsOf(text, handles, top.kept),
-    fontFaces: segmentsOf(text, handles, top.taken),
+    fontFaces: top.taken.map((ranges) => segmentsOf(text, handles, ranges)),
     count,
     closing: statement.first === undefined ? '' : isLayerStatement ? ';' : '{}',
   }
@@ -198,17 +199,54 @@ export function splitFontFaces(segments: readonly CssSegment[]): FontFaceSplit {
  * written once the document is, at the end of the first of its sheets that holds no condition.
  */
 export interface FontHoist {
-  /** The rules taken out of shadow-root sheets, in the order their sheets were written. */
-  pending: CssSegment[]
+  /** The rules taken out of shadow-root sheets by what they say, in the order their sheets were written. */
+  rules: Map<string, CssSegment[]>
   /** The first document-scope sheet written with no `media`, which can carry the rules. */
   carrier: { style: TreeElement; segments: CssSegment[] } | undefined
   /** The `head`, and where its own scaffold ends, for a `style` that holds the rules when no sheet can. */
   head: { element: TreeElement; scaffoldLength: number } | undefined
 }
 
-export const newFontHoist = (): FontHoist => ({ pending: [], carrier: undefined, head: undefined })
+export const newFontHoist = (): FontHoist => ({
+  rules: new Map(),
+  carrier: undefined,
+  head: undefined,
+})
 
-/** `rules` as they apply under the sheet's own `media`, which a hoisted rule would otherwise lose. */
-export function rulesUnderMedia(rules: CssSegment[], media: string | undefined): CssSegment[] {
-  return media === undefined ? rules : [`@media ${media}{`, ...rules, '}']
+/** What a run of segments says, handles included, so that two copies of one rule are known as one. */
+function saying(segments: readonly CssSegment[]): string {
+  return segments
+    .map((segment) =>
+      typeof segment === 'string'
+        ? segment
+        : `${HANDLE_MARK}${segment.context}:${segment.resource}${HANDLE_MARK}`,
+    )
+    .join('')
+}
+
+/**
+ * Keeps `rules` to be written at the document, each under the sheet's own `media`, which a
+ * hoisted rule would otherwise lose. A rule that another shadow root already declared the same way
+ * is kept once, because each copy would carry the font's bytes again.
+ */
+export function holdHoisted(
+  hoist: FontHoist,
+  rules: readonly CssSegment[][],
+  media: string | undefined,
+): void {
+  for (const rule of rules) {
+    const written = media === undefined ? rule : [`@media ${media}{`, ...rule, '}']
+    const key = saying(written)
+    if (!hoist.rules.has(key)) hoist.rules.set(key, written)
+  }
+}
+
+/** The held rules in order, less those that the carrier sheet already says word for word. */
+export function hoistedRules(hoist: FontHoist): CssSegment[] {
+  const carried = hoist.carrier === undefined ? '' : saying(hoist.carrier.segments)
+  const rules: CssSegment[] = []
+  for (const [key, rule] of hoist.rules) {
+    if (!carried.includes(key)) rules.push(...rule)
+  }
+  return rules
 }
