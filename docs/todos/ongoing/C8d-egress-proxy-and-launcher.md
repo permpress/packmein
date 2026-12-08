@@ -5,11 +5,11 @@
 | Field | Value |
 |---|---|
 | ID | `C8d` |
-| Status | `ready` |
+| Status | `ongoing` |
 | Plan | [packmein v1](../../plans/packmein-v1.md), sections 5.3, 5.4, 5.6 and 9.4 (row C8d) |
 | Depends on | C8b, C3 |
 | ADRs | None |
-| Branch | `feat/c8d-egress-proxy` |
+| Branch | `feat/c8d` |
 | PR title | `feat(node): block private and local addresses for every request Chrome makes` |
 | Size | M (planned 380 lines with tests: 300 for the proxy and 80 for the harness launcher, D93) |
 | PR | — |
