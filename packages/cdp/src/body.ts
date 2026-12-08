@@ -84,12 +84,20 @@ export function isNetworkUrl(url: string): boolean {
   return url.startsWith('http://') || url.startsWith('https://')
 }
 
+/**
+ * What Chrome reports when the egress proxy answers a tunnel request with a refusal. A host that
+ * is down gives the same error, because the proxy's answer cannot tell Chrome which it was.
+ */
+const PROXY_REFUSAL_ERROR = 'ERR_SOCKS_CONNECTION_FAILED'
+
 /** The failure is Chrome's or the policy's refusal, not a network error. */
 function wasBlocked(record: RequestRecord): boolean {
   const { failure } = record
   return (
     failure !== undefined &&
-    (failure.blockedReason !== undefined || failure.errorText.includes('ERR_BLOCKED_BY_'))
+    (failure.blockedReason !== undefined ||
+      failure.errorText.includes('ERR_BLOCKED_BY_') ||
+      failure.errorText.includes(PROXY_REFUSAL_ERROR))
   )
 }
 

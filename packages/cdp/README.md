@@ -130,13 +130,13 @@ Create it before the page loads, so that it sees every request end. Call `stop()
 
 The hook finds the request by its address, which may be the final one or any step of a redirect, in any frame. The hook's frame number is the packer's, not Chrome's, so frames are not told apart. It answers with a `resource` record and chunks of at most 256 KiB, exactly one with `last: true`. The record carries `via: 'load'`, Chrome's `mimeType` and the byte count. It carries no `sha256`, and its type is not checked: the packer hashes and sniffs every resource itself. `outcomeOf(url)` and `outcomeOfRecord(record)` give the outcome without handing the bytes on. Later methods start from these outcomes.
 
-| Outcome                    | When                                                                                                                                  |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| bytes, `status: 'loaded'`  | Chrome gave the body and it passed the checks in the bullets below                                                                    |
-| `oversized`                | the body is over `resourceBytes`, by its decoded size (the sum of `dataReceived.dataLength`) before the read or by its bytes after it |
-| `blocked`                  | the request failed with a `blockedReason` or `ERR_BLOCKED_BY_*`                                                                       |
-| `failed`                   | the request failed, or its last answer was not a 2xx, 206 or 304 (an error page, an unfollowed redirect)                              |
-| a miss, `status: 'failed'` | no bytes; `outcomeOf` gives the reason, and a later method may still find the bytes                                                   |
+| Outcome                    | When                                                                                                                                                                           |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| bytes, `status: 'loaded'`  | Chrome gave the body and it passed the checks in the bullets below                                                                                                             |
+| `oversized`                | the body is over `resourceBytes`, by its decoded size (the sum of `dataReceived.dataLength`) before the read or by its bytes after it                                          |
+| `blocked`                  | the request failed with a `blockedReason`, `ERR_BLOCKED_BY_*` or `ERR_SOCKS_CONNECTION_FAILED` (the egress proxy refused the tunnel; a host that is down gives the same error) |
+| `failed`                   | the request failed, or its last answer was not a 2xx, 206 or 304 (an error page, an unfollowed redirect)                                                                       |
+| a miss, `status: 'failed'` | no bytes; `outcomeOf` gives the reason, and a later method may still find the bytes                                                                                            |
 
 | Reason                                                  | Meaning                                                                                  |
 | ------------------------------------------------------- | ---------------------------------------------------------------------------------------- |

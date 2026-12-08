@@ -315,8 +315,15 @@ test('a request that failed is failed, and one that Chrome or a policy blocked i
     url: 'http://a.test/client.png',
     failedWith: { errorText: 'net::ERR_BLOCKED_BY_CLIENT' },
   })
+  load({
+    requestId: '4',
+    url: 'http://a.test/private.png',
+    failedWith: { errorText: 'net::ERR_SOCKS_CONNECTION_FAILED' },
+  })
   assert.deepEqual(await fetcher.outcomeOf('http://a.test/down.png'), { kind: 'failed' })
   assert.deepEqual(await fetcher.outcomeOf('http://a.test/csp.png'), { kind: 'blocked' })
+  // The egress proxy refused the tunnel for a private address.
+  assert.deepEqual(await fetcher.outcomeOf('http://a.test/private.png'), { kind: 'blocked' })
   assert.deepEqual(await fetcher.outcomeOf('http://a.test/client.png'), { kind: 'blocked' })
   const [header] = await ask(fetcher, 'http://a.test/down.png')
   assert.equal(header?.kind === 'resource' && header.status, 'failed')
