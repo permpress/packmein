@@ -86,7 +86,7 @@ jobs:
         run: google-chrome --version
       - name: Install the Firefox and WebKit builds
         if: steps.plan.outputs.any == 'true'
-        run: pnpm --filter @packmein/harness exec playwright-core install --with-deps firefox webkit
+        run: scripts/install-browsers.sh
         timeout-minutes: 10
       - name: Run every check and test (make ci)
         if: steps.plan.outputs.any == 'true'

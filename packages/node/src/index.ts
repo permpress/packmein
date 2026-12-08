@@ -1,5 +1,21 @@
 export { type CookiePolicy, cookiePolicy } from './cookies.ts'
 export {
+  type AddressClass,
+  type AddressPolicy,
+  classifyAddress,
+  isMetadataAddress,
+  isPublicAddress,
+  policyAllows,
+} from './egress/addresses.ts'
+export {
+  type Lookup,
+  type LookupAnswer,
+  type RefusalReason,
+  type Resolution,
+  resolveChecked,
+  systemLookup,
+} from './egress/resolve.ts'
+export {
   type ConnectEndpointOptions,
   type ConnectedEndpoint,
   connectEndpoint,
