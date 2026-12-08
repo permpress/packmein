@@ -235,7 +235,7 @@ test('token-like data attributes go, and whole words only', () => {
     }),
   ])
   assert.equal(bodyHtml(result), '<div data-author="Ada"></div>')
-  assert.deepEqual(result.losses, dropped('data-token (1), data-csrf-value (1), data-api-key (1)'))
+  assert.deepEqual(result.losses, dropped('data-* (3)'))
 })
 
 test('every data word is removed and near misses stay', () => {
@@ -254,10 +254,16 @@ test('every data word is removed and near misses stay', () => {
   assert.equal(isSecretDataAttribute('data'), false)
 })
 
+test('a note never repeats the page-chosen name of a removed data attribute', () => {
+  const result = serializePage([h('div', { 'data-token-PLANTED-NAME': 'v' })])
+  assert.equal(JSON.stringify(result.losses).includes('PLANTED'), false)
+  assert.deepEqual(result.losses, dropped('data-* (1)'))
+})
+
 test('an uppercase data attribute is removed and noted', () => {
   const result = serializePage([h('div', { 'data-TOKEN': 'PLANTED' })])
   assert.equal(bodyHtml(result), '<div></div>')
-  assert.deepEqual(result.losses, dropped('data-TOKEN (1)'))
+  assert.deepEqual(result.losses, dropped('data-* (1)'))
 })
 
 test('data attributes are removed on the body and in frames and shadow roots', () => {
@@ -318,7 +324,7 @@ test('an editable body loses its text and a secret data attribute', () => {
   )
   const result = serializeRoot(root)
   assert.equal(result.html.endsWith('<body contenteditable=""></body></html>'), true)
-  assert.deepEqual(result.losses, dropped('data-token (1), contenteditable (1)'))
+  assert.deepEqual(result.losses, dropped('data-* (1), contenteditable (1)'))
 })
 
 test('a frame inside an editable element writes its own document', () => {

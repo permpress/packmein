@@ -1,6 +1,6 @@
 // What the serializer leaves out of form fields, editable text and token-like attributes, so that
 // no route can leak a secret by forgetting to remove it (plan 5.6). Every removal is noted as
-// `state-dropped`, by element or attribute name and never by value.
+// `state-dropped`, by element or by `data-*` and never by the page's attribute name or value.
 
 import type { LossLog } from './losses.ts'
 import type { Attribute, ElementOp } from './records.ts'
@@ -85,6 +85,9 @@ function dropsInputValue(attributes: readonly Attribute[], formText: boolean): b
 const isEmptyValueAttribute = ({ name, value }: Attribute): boolean =>
   name === 'value' && value === ''
 
+/** How a note names a removed `data-*` attribute: a page controls the real name, so the note never repeats it. */
+const DATA_ATTRIBUTES_NOTE = 'data-*'
+
 /** The attributes of an element that stay, after noting each removal. `state` is the state around the element. */
 export function removeFormAttributes(
   log: LossLog,
@@ -102,7 +105,7 @@ export function removeFormAttributes(
       (isPlain && name === 'value' && removesValue) ||
       (isPlain && name === 'selected' && op.name === 'option' && state.secretSelect)
     if (isRemoved && !isEmptyValueAttribute(attribute)) {
-      log.note('state-dropped', isSecretData ? name : op.name)
+      log.note('state-dropped', isSecretData ? DATA_ATTRIBUTES_NOTE : op.name)
     }
     return !isRemoved
   })
