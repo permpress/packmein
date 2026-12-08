@@ -12,7 +12,7 @@
 | Branch | `fix/b12i-font-hoist` |
 | PR title | `fix(core): hoist shadow fonts before document sheets and note an untrusted font timeline` |
 | Size | M (200-400 changed lines) |
-| PR | #PRNUM |
+| PR | #132 |
 
 ## Goal
 
