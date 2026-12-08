@@ -43,3 +43,5 @@ Todos that can be claimed once everything in their `Depends on` is in `done/`. C
 | [B17a](B17a-address-cleaning-follow-ups.md) | Adds four token names, cleans nested addresses and stream-fault handles, and tests a base URL with credentials in Chrome (D176) |
 | [C8e](C8e-metadata-address-ranges.md) | The metadata refusal covers `169.254.0.0/16` and three cloud ranges in every mode (D178) |
 | [B11j](B11j-stylesheet-follow-ups.md) | A stylesheet the browser did not apply gets its own informational loss, and seven open items of B11d (D179) |
+| [B12i](B12i-font-hoist-follow-ups.md) | Hoisted fonts go before every document sheet, never-loaded fonts are dropped, and an untrusted Resource Timing buffer is noted as an informational loss (D181 to D183) |
+| [B15d](B15d-password-autocomplete-tokens.md) | `current-password` and `new-password` count as secret autocomplete tokens (D184) |
