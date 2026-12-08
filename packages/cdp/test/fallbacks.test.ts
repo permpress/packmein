@@ -163,9 +163,21 @@ function input(session: CdpSession, overrides: Partial<RescueInput> = {}): Rescu
   }
 }
 
-function content(reply: unknown, network?: object): Handler {
+/** The tree answer of Chrome for one resource of frame `f`; a missing size is the case of no `contentSize`. */
+function resourceTree(contentSize: number | null) {
+  return {
+    frameTree: {
+      frame: { id: 'f' },
+      resources: [{ url: 'http://a.test/x', ...(contentSize === null ? {} : { contentSize }) }],
+    },
+  }
+}
+
+/** `size` is what Chrome reports for the resource: a small one by default, none for the unknown case. */
+function content(reply: unknown, network?: object, size: number | null = 10): Handler {
   const read = streamOf(['net'])
   return (method, params) => {
+    if (method === 'Page.getResourceTree') return resourceTree(size)
     if (method === 'Page.getResourceContent') {
       if (reply instanceof Error) throw reply
       return reply
@@ -282,6 +294,16 @@ test('only a same-origin frame above the request counts as an ancestor, nearest 
 
 type Net = Awaited<ReturnType<typeof startTable>>
 
+/** The tree answer for the image of `loadImage`, which the fake table puts in frame `main`. */
+function treeOfMainFrame(contentSize: number) {
+  return {
+    frameTree: {
+      frame: { id: 'main' },
+      resources: [{ url: 'http://a.test/x.png', contentSize }],
+    },
+  }
+}
+
 /** A 7-byte image whose request ended, as the table sees it. */
 function loadImage(net: Net, requestId: string, url: string, status = 200) {
   net.send('page', requestId, url)
@@ -298,6 +320,7 @@ test('the fetcher serves a miss from the content read, names the via and does no
   let contentReads = 0
   const net = await startTable({}, ['page'], (method) => {
     if (method === 'Network.getResponseBody') return { error: 'No data found' }
+    if (method === 'Page.getResourceTree') return { result: treeOfMainFrame(7) }
     if (method === 'Page.getResourceContent') {
       contentReads += 1
       return { result: { content: base64Of('rescued'), base64Encoded: true } }
@@ -319,6 +342,7 @@ test('the fetcher leaves a failed rescue as the miss, and a 404 is not rescued',
   const net = await startTable({}, ['page'], (method) => {
     methods.push(method)
     if (method === 'Network.getResponseBody') return { error: 'No data found' }
+    if (method === 'Page.getResourceTree') return { result: treeOfMainFrame(7) }
     if (method === 'Page.getResourceContent') return { error: 'No resource with given URL found' }
     if (method === 'Network.loadNetworkResource')
       return { result: { resource: { success: false } } }
@@ -350,19 +374,44 @@ test('a 206 skips the content read, and a content read that Chrome says is large
   assert.equal(first.kind === 'bytes' && first.via, 'network')
   assert.equal(partial.calls.includes('Page.getResourceContent'), false)
 
-  const large = fakeSession((method, params) =>
-    method === 'Page.getResourceTree'
-      ? {
-          frameTree: {
-            frame: { id: 'f' },
-            resources: [{ url: 'http://a.test/x', contentSize: 10 * MIB }],
-          },
-        }
-      : content({ content: base64Of('png'), base64Encoded: true }, OK_STREAM)(method, params),
+  const large = fakeSession(
+    content({ content: base64Of('png'), base64Encoded: true }, OK_STREAM, 10 * MIB),
   )
   const second = await rescue(input(large.session))
   assert.equal(second.kind === 'bytes' && second.via, 'network')
   assert.equal(large.calls.includes('Page.getResourceContent'), false)
+})
+
+test('a miss with no contentSize is read through the network and never through the content read', async () => {
+  for (const [name, reply] of [
+    ['binary', { content: base64Of('png'), base64Encoded: true }],
+    ['text', { content: 'text', base64Encoded: false }],
+  ] as const) {
+    const { session, calls } = fakeSession(content(reply, OK_STREAM, null))
+    const result = await rescue(input(session))
+    assert.equal(result.kind === 'bytes' && result.via, 'network', name)
+    assert.equal(calls.includes('Page.getResourceContent'), false, name)
+  }
+})
+
+test('a miss with no contentSize stays failed when the network read fails, and the content read is not tried', async () => {
+  const { session, calls } = fakeSession(
+    content({ content: base64Of('png'), base64Encoded: true }, undefined, null),
+  )
+  assert.deepEqual(await rescue(input(session)), { kind: 'none' })
+  assert.ok(calls.includes('Network.loadNetworkResource'))
+  assert.equal(calls.includes('Page.getResourceContent'), false)
+})
+
+test('a resource tree that Chrome cannot give leaves the size unknown, so the network read runs first', async () => {
+  const { session, calls } = fakeSession((method, params) =>
+    method === 'Page.getResourceTree'
+      ? Promise.reject(new CdpError('command', 'no tree'))
+      : content({ content: base64Of('png'), base64Encoded: true }, OK_STREAM)(method, params),
+  )
+  const result = await rescue(input(session))
+  assert.equal(result.kind === 'bytes' && result.via, 'network')
+  assert.equal(calls.includes('Page.getResourceContent'), false)
 })
 
 test('a network read that is aborted before its reply is used closes the stream and rejects', async () => {
@@ -391,6 +440,7 @@ test('a status of 400 or more is a miss, not a refusal that another frame is ask
 test('a client that ended during a method is no miss: the failure goes on', async () => {
   const ended = new AbortController()
   const { session } = fakeSession((method) => {
+    if (method === 'Page.getResourceTree') return resourceTree(10)
     if (method === 'Page.getResourceContent') {
       ended.abort()
       throw new CdpError('protocol', 'a message was over the limit')
