@@ -43,7 +43,7 @@ import {
   TEXT_ONLY_ELEMENTS,
 } from './rules.ts'
 import {
-  dropsText,
+  dropTextAndNote,
   enterElement,
   type FormState,
   INITIAL_FORM_STATE,
@@ -551,7 +551,7 @@ function writeSheet(writer: Writer, parent: TreeElement, sheet: StylesheetRecord
 
 function writeChild(writer: Writer, child: SourceChild, parent: TreeElement): void {
   if (!isElement(child)) {
-    if (dropsText(writer.log, writer.form, child.text)) return
+    if (dropTextAndNote(writer.log, writer.form, child.text)) return
     appendText(writer, parent, cleanAndNote(writer, child.text, TEXT_NODE_LOSS_NAME))
     return
   }

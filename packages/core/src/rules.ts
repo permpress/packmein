@@ -339,7 +339,7 @@ export function isKeptLinkAddress(address: string): boolean {
   return scheme !== undefined && LINK_SCHEMES.has(scheme)
 }
 
-/** The `input` types whose value is never kept. A `hidden` input shows nothing, so it is removed whole. */
+/** The `input` types whose value is never kept. A `hidden` input is also removed whole (`isHiddenInputType`). */
 export const SECRET_INPUT_TYPES: ReadonlySet<string> = new Set(['password', 'hidden', 'file'])
 
 /** HTML standard, autofill field names: a one-time code. A token of `autocomplete` that equals one of these marks a secret. */
@@ -456,6 +456,7 @@ export function isEditableText(contenteditable: string): boolean {
 export function isEditableAfter(inherited: boolean, contenteditable: string | undefined): boolean {
   if (contenteditable === undefined) return inherited
   if (isEditableText(contenteditable)) return true
-  // No trim: a browser reads " false" as an invalid value, which inherits.
-  return contenteditable.toLowerCase() === 'false' ? false : inherited
+  // Not trimmed, unlike `isEditableText`: a browser reads " false" as invalid, which inherits, and trimming would wrongly end editing.
+  const endsEditing = contenteditable.toLowerCase() === 'false'
+  return endsEditing ? false : inherited
 }

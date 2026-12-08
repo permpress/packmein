@@ -104,7 +104,9 @@ test('a payment or one-time-code autocomplete removes the value even with formTe
 
 test('autocomplete off does not rescue a password', () => {
   assert.equal(
-    body(h('input', { autocomplete: 'off', type: 'password', value: 'P' }), true).includes('P"'),
+    body(h('input', { autocomplete: 'off', type: 'password', value: 'PLANTED' }), true).includes(
+      'PLANTED',
+    ),
     false,
   )
 })
