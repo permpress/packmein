@@ -219,7 +219,15 @@ test('allowPrivateNetwork admits loopback names and literals, never metadata', a
     ok: true,
     addresses: ['127.0.0.1'],
   })
-  for (const name of ['imds.test', 'mixed.test', 'range.test', '169.254.7.7', 'fd00:ec2::1']) {
+  for (const name of [
+    'imds.test',
+    'mixed.test',
+    'range.test',
+    '169.254.169.254',
+    'fd00:ec2::254',
+    '169.254.7.7',
+    'fd00:ec2::1',
+  ]) {
     assert.deepEqual(
       await resolveChecked(name, stub.lookup, OPEN),
       { ok: false, reason: 'blocked-address', addressClass: 'metadata' },
