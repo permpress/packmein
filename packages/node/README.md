@@ -84,7 +84,7 @@ What the table cannot know, and the proxy or its caller must handle:
 | A tunnel with no traffic                  | 300 s                                                     |
 | Clients at once                           | 1,024; one more is closed without an answer               |
 
-A lookup that outlives its wait keeps its place until it ends, because it still holds a thread of the process's pool, which the host's own file reads share.
+The lookup bound is shared by every proxy of the process. A lookup that outlives its wait keeps its place until it ends, because it still holds a thread of the process's pool, which the host's own file reads share. The proxy stops with the browser, also when Chrome crashes. A handshake and a refusal each have a deadline that a trickle of bytes cannot extend, and a connect under way when `close()` is called ends at its own time limit.
 
 **What a refusal looks like to Chrome.** The proxy answers "not allowed" for the policy and "host unreachable" for a dead name, and Chrome reports `net::ERR_SOCKS_CONNECTION_FAILED` for both. A navigation can also end as `ERR_ABORTED`, and a public address that Chrome first tried over https can end as `ERR_BLOCKED_BY_CLIENT`. `blockedFrom(refused, { url, errorText, startedAt, endedAt })` therefore decides from the log, for any `net::ERR_` failure: the policy must have refused the same host and port within the request's window. It returns a `BLOCKED_ADDRESS` error whose message names the host and the kind of range (`private or local`, `reserved`, `metadata`, `numeric form`), never the whole address. `@packmein/cdp` counts a subresource that fails with `ERR_SOCKS_CONNECTION_FAILED` as `blocked`; it cannot read the log, so a host that is down is `blocked` there too.
 
@@ -93,7 +93,7 @@ A lookup that outlives its wait keeps its place until it ends, because it still 
 **What it does not stop.**
 
 - Chrome's own restricted ports (`ERR_UNSAFE_PORT`): the proxy sees no request and adds no port rule.
-- A popup or a shared worker. The target tree does not attach them (`cdp-targets.test.ts` fails if Chrome starts to), and the proxy refuses private addresses whatever opens the connection.
+- What the target tree cannot see: a popup or a shared worker is not attached (`cdp-targets.test.ts` fails if Chrome starts to). The proxy still refuses private addresses whatever opens the connection.
 - A supplied Chrome (`connectEndpoint`): it has no proxy of ours.
 - The capture host's own public addresses, and a resolver that answers differently for the proxy than for the host.
 - A page's public requests: the proxy applies an address policy, not a per-address one, and it sees only the name and port of an HTTPS request.

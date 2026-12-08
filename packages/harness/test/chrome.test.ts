@@ -55,7 +55,10 @@ test('a listener that throws fails the commands with its own error', async () =>
 test('a browser that exits fails the commands that wait', { timeout: 5000 }, async () => {
   const { connection, close } = fakeConnection()
   const devTools = devToolsOver(connection)
-  const rejected = assert.rejects(devTools.send('Browser.getVersion'), /Chrome exited early/)
+  const rejected = assert.rejects(
+    devTools.send('Browser.getVersion'),
+    /connection to Chrome ended: Chrome exited \(SIGKILL\)/,
+  )
   close(new Error('Chrome exited (SIGKILL)'))
   await rejected
 })

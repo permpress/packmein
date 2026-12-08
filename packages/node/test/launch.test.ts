@@ -317,7 +317,7 @@ test('the proxy of a launch that fails stops with it, and none starts for a brow
     assert.deepEqual([started, stopped], [1, 1])
     const fine = await fakeChrome(scratch)
     const launched = await launchChromeVia({ browser: fine.path }, route, {
-      disabledFeatures: ['SomeFeature'],
+      disabledFeatures: ['IsolateSandboxedIframes'],
     })
     assert.equal(stopped, 1)
     await launched.close()
@@ -335,5 +335,44 @@ test('a route that cannot start leaves no profile and no browser', async () => {
     await assert.rejects(launchChromeVia({ browser: chrome.path }, failing), /no proxy today/)
     assert.equal(existsSync(chrome.startedMarker), false)
     assert.deepEqual(await readdir(profileHome), [])
+  })
+})
+
+test('the proxy stops when Chrome crashes, before close is called', async () => {
+  await withScratch(async ({ scratch, profileHome }) => {
+    const chrome = await fakeChrome(scratch, { behaviour: 'answer-then-crash' })
+    const launched = await launchChrome({ browser: chrome.path })
+    const port = proxyPortOf((await readInfo(profileHome)).args)
+    await untilDead(Number(await readFile(chrome.pidFile, 'utf8')))
+    for (let tries = 0; tries < 100 && (await acceptsConnections(port)); tries += 1) await sleep(50)
+    assert.equal(await acceptsConnections(port), false)
+    await launched.close()
+  })
+})
+
+test('a route with an unusable port is refused before Chrome starts, and a test may switch off only frame isolation', async () => {
+  await withScratch(async ({ scratch }) => {
+    const chrome = await fakeChrome(scratch)
+    let stopped = 0
+    const route = (proxyPort: number) => async () => ({
+      proxyPort,
+      refused: () => [],
+      stop: async () => {
+        stopped += 1
+      },
+    })
+    for (const port of [0, 70_000, 1.5, Number.NaN]) {
+      await assert.rejects(launchChromeVia({ browser: chrome.path }, route(port)), {
+        code: 'INVALID_INPUT',
+      })
+    }
+    assert.equal(stopped, 4)
+    assert.equal(existsSync(chrome.startedMarker), false)
+    await assert.rejects(
+      launchChromeVia({ browser: chrome.path }, route(9), {
+        disabledFeatures: ['SitePerProcess'] as never,
+      }),
+      { code: 'INVALID_INPUT' },
+    )
   })
 })

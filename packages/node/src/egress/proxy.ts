@@ -93,7 +93,8 @@ const DEFAULT_PROXY_LIMITS: ProxyLimits = {
   connectMs: 10_000,
   idleMs: 300_000,
   maxClients: 1024,
-  // The pool has 4 threads and also serves the host's file reads. A hung resolver must not take it.
+  // The pool has 4 threads, shared with the host's file reads and with every other proxy of the
+  // process, so the limit counts all of them.
   maxLookups: 3,
   maxQueuedLookups: 256,
   maxAddressesTried: 3,
@@ -123,17 +124,27 @@ const LOG_NAME_PATTERN = /[^A-Za-z0-9_.:-]/g
 const MAX_LOGGED_NAME = 253
 const LISTEN_BACKLOG = 1024
 const REFUSAL_LINGER_MS = 2000
+// RFC 1928: "no acceptable methods".
+const NO_ACCEPTABLE_METHOD = Uint8Array.of(5, 0xff)
 const REFUSED_CLASS_FOR_NAME: Partial<Record<ProxyRefusalReason, Refusal['addressClass']>> = {
   localhost: 'local',
   'numeric-name': 'numeric',
 }
 
-class PeerRefused extends Error {}
+class PeerRefused extends Error {
+  readonly addressClass: AddressClass
+
+  constructor(addressClass: AddressClass) {
+    super('the connected peer is not an allowed address')
+    this.addressClass = addressClass
+  }
+}
 
 /**
  * Connects by address text. A `lookup` that always fails means no name can slip through to the
- * system resolver, and the peer that answered is judged again, so the connection that was made is
- * the connection that was checked.
+ * system resolver. The peer's address is judged once more as a second guard; it adds nothing when
+ * the first check and the connection use the same text, and a peer that reset at once, so that
+ * Chrome's socket has no address, is an ordinary connect failure.
  */
 export function tcpConnector(policy: AddressPolicy): Connector {
   return (address, port, timeoutMs) =>
@@ -146,15 +157,23 @@ export function tcpConnector(policy: AddressPolicy): Connector {
         lookup: (_name, _options, callback) => callback(new Error('no lookup here'), '', 4),
       })
       const timer = setTimeout(() => socket.destroy(new Error('connect timed out')), timeoutMs)
+      timer.unref()
       socket.once('error', (error) => {
         clearTimeout(timer)
         reject(error)
       })
       socket.once('connect', () => {
         clearTimeout(timer)
-        if (!policyAllows(policy, classifyAddress(socket.remoteAddress))) {
+        const peer = socket.remoteAddress
+        const peerClass = classifyAddress(peer)
+        if (peer !== undefined && !policyAllows(policy, peerClass)) {
           socket.destroy()
-          reject(new PeerRefused('the connected peer is not an allowed address'))
+          reject(new PeerRefused(peerClass))
+          return
+        }
+        if (peer === undefined) {
+          socket.destroy()
+          reject(new Error('the peer closed at once'))
           return
         }
         resolve(socket)
@@ -164,31 +183,36 @@ export function tcpConnector(policy: AddressPolicy): Connector {
 
 type Limited<T> = { ok: true; value: T } | { ok: false; reason: 'busy' | 'timeout' }
 
+// Shared by every proxy of the process: they all draw on the one thread pool that `dns.lookup`
+// uses, which the host's own file reads, compression and hashing use too.
+const lookupQueue = { running: 0, waiting: [] as Array<() => void> }
+
 /**
- * Bounds name lookups. A lookup that outlives its caller's wait keeps its slot until it settles,
- * because it still holds a thread.
+ * Bounds name lookups across the process. A lookup that outlives its caller's wait keeps its slot
+ * until it settles, because it still holds a thread. `lookupMs` and the two bounds are the
+ * caller's, so a proxy with smaller limits is held to them.
  */
 function lookupGate(limits: ProxyLimits) {
-  let running = 0
-  const waiting: Array<() => void> = []
   const release = () => {
-    const next = waiting.shift()
+    const next = lookupQueue.waiting.shift()
     if (next) next()
-    else running -= 1
+    else lookupQueue.running -= 1
   }
   const takeSlot = async (): Promise<boolean> => {
-    if (running < limits.maxLookups) {
-      running += 1
+    if (lookupQueue.running < limits.maxLookups) {
+      lookupQueue.running += 1
       return true
     }
-    if (waiting.length >= limits.maxQueuedLookups) return false
-    await new Promise<void>((resolve) => waiting.push(resolve))
+    if (lookupQueue.waiting.length >= limits.maxQueuedLookups) return false
+    await new Promise<void>((resolve) => lookupQueue.waiting.push(resolve))
     return true
   }
   return async function run<T>(work: () => Promise<T>): Promise<Limited<T>> {
     let timer: NodeJS.Timeout | undefined
     const timeout = new Promise<'timeout'>((resolve) => {
       timer = setTimeout(resolve, limits.lookupMs, 'timeout')
+      // A hung lookup must not keep the host's process alive.
+      timer.unref()
     })
     try {
       const slot = takeSlot()
@@ -247,27 +271,31 @@ function refuse(
   client: Socket,
   reason: ProxyRefusalReason,
   logged: Omit<Refusal, 'at' | 'reason'>,
+  reply: Uint8Array = replyTo(replyFor(reason)),
 ): void {
   context.note({ ...logged, reason })
-  client.end(replyTo(replyFor(reason)))
+  client.end(reply)
   client.on('data', () => {})
   client.resume()
-  client.setTimeout(REFUSAL_LINGER_MS, () => client.destroy())
+  // A deadline, not an idle timer: a client that trickles bytes must not keep its slot.
+  const timer = setTimeout(() => client.destroy(), REFUSAL_LINGER_MS)
+  timer.unref()
+  client.once('close', () => clearTimeout(timer))
 }
 
-/** The first of the checked addresses that connects; `'refused-peer'` when a peer broke the policy. */
+/** The first of the checked addresses that connects; the error when a peer broke the policy. */
 async function connectToChecked(
   context: Context,
   addresses: readonly string[],
   port: number,
   client: Socket,
-): Promise<Upstream | 'refused-peer' | undefined> {
+): Promise<Upstream | PeerRefused | undefined> {
   for (const address of addresses.slice(0, context.limits.maxAddressesTried)) {
     if (client.destroyed) return undefined
     try {
       return await context.connector(address, port, context.limits.connectMs)
     } catch (error) {
-      if (error instanceof PeerRefused) return 'refused-peer'
+      if (error instanceof PeerRefused) return error
     }
   }
   return undefined
@@ -286,7 +314,13 @@ function tunnel(context: Context, client: Socket, upstream: Socket): void {
   pipeline(upstream, client, () => {})
 }
 
-async function serve(context: Context, client: Socket, name: string, port: number): Promise<void> {
+async function serve(
+  context: Context,
+  client: Socket,
+  name: string,
+  port: number,
+  early: { seen: boolean },
+): Promise<void> {
   const logged = { name, port }
   if (port === 0) return refuse(context, client, 'port-zero', logged)
   const resolved = await context.gate(() =>
@@ -303,7 +337,12 @@ async function serve(context: Context, client: Socket, name: string, port: numbe
     })
   }
   const upstream = await connectToChecked(context, resolution.addresses, port, client)
-  if (upstream === 'refused-peer') return refuse(context, client, 'blocked-address', logged)
+  if (upstream instanceof PeerRefused) {
+    return refuse(context, client, 'blocked-address', {
+      ...logged,
+      addressClass: upstream.addressClass,
+    })
+  }
   if (upstream === undefined) {
     if (!client.destroyed) refuse(context, client, 'connect-failed', logged)
     return
@@ -312,6 +351,12 @@ async function serve(context: Context, client: Socket, name: string, port: numbe
     upstream.destroy()
     return
   }
+  if (early.seen) {
+    upstream.destroy()
+    return refuse(context, client, 'early-data', logged)
+  }
+  client.removeAllListeners('data')
+  client.pause()
   tunnel(context, client, upstream)
 }
 
@@ -322,16 +367,21 @@ async function serve(context: Context, client: Socket, name: string, port: numbe
 function handleClient(context: Context, client: Socket): void {
   let received = Buffer.alloc(0)
   let isGreeted = false
-  const giveUp = (reason: ProxyRefusalReason) => {
+  // The deadline for the whole handshake, not an idle timer: one byte a second must not hold a slot.
+  const deadline = setTimeout(() => client.destroy(), context.limits.handshakeMs)
+  deadline.unref()
+  client.once('close', () => clearTimeout(deadline))
+  const giveUp = (reason: ProxyRefusalReason, reply?: Uint8Array) => {
+    clearTimeout(deadline)
     client.off('data', read)
-    refuse(context, client, reason, { name: '', port: 0 })
+    refuse(context, client, reason, { name: '', port: 0 }, reply)
   }
   const read = (chunk: Buffer) => {
     received = Buffer.concat([received, chunk])
     if (received.length > MAX_HANDSHAKE_BYTES) return giveUp('unreadable')
     if (!isGreeted) {
       const greeting = readGreeting(received)
-      if (greeting.kind === 'unreadable') return giveUp('unreadable')
+      if (greeting.kind === 'unreadable') return giveUp('unreadable', NO_ACCEPTABLE_METHOD)
       if (greeting.kind === 'incomplete') return
       received = received.subarray(greeting.length)
       isGreeted = true
@@ -341,14 +391,17 @@ function handleClient(context: Context, client: Socket): void {
     if (request.kind === 'incomplete') return
     if (request.kind === 'unreadable') return giveUp('unreadable')
     if (request.kind === 'unsupported') return giveUp(request.reason)
-    // Bytes after the request would be sent to the destination before the policy has spoken.
+    // Bytes in the request's own segment, or in a later one, must not reach the destination before
+    // the policy has spoken: a later byte makes the request `early-data`.
     if (received.length > request.length) return giveUp('early-data')
+    clearTimeout(deadline)
+    const early = { seen: false }
     client.off('data', read)
-    client.pause()
-    client.setTimeout(0)
-    serve(context, client, request.name, request.port).catch(() => client.destroy())
+    client.on('data', () => {
+      early.seen = true
+    })
+    serve(context, client, request.name, request.port, early).catch(() => client.destroy())
   }
-  client.setTimeout(context.limits.handshakeMs, () => client.destroy())
   client.on('data', read)
 }
 

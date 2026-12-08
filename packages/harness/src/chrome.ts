@@ -56,7 +56,7 @@ export function devToolsOver(connection: CdpConnection): DevTools {
     waiting.clear()
   }
   connection.onClose((reason) =>
-    fail(new Error(`Chrome exited early: ${reason?.message ?? 'closed'}`)),
+    fail(new Error(`the connection to Chrome ended: ${reason?.message ?? 'closed'}`)),
   )
 
   const receive = (message: Message) => {
@@ -185,7 +185,7 @@ export interface IsolatedChromeOptions {
    * The product keeps `IsolateSandboxedIframes` on; a test that reads a sandboxed frame on the
    * page's own session names it here and says so.
    */
-  disabledFeatures?: readonly string[] | undefined
+  disabledFeatures?: readonly 'IsolateSandboxedIframes'[] | undefined
 }
 
 /** A route whose proxy is the caller's own, and which has nothing to stop. */

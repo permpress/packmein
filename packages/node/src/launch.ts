@@ -25,6 +25,7 @@ import {
 
 /** A first start of Chrome has taken 17 s, so the limit leaves room. */
 export const DEFAULT_LAUNCH_MS = 30_000
+const MAX_PORT = 65_535
 const BROWSER_CLOSE_WAIT_MS = 2000
 const GROUP_KILL_LIMIT_MS = 10_000
 const KILL_RETRY_MS = 50
@@ -56,7 +57,7 @@ const OWN_TRAFFIC_FEATURES = [
 export function chromeSwitches(
   profile: string,
   proxyPort: number,
-  extra: { noSandbox?: boolean; disabledFeatures?: readonly string[] } = {},
+  extra: { noSandbox?: boolean | undefined; disabledFeatures?: readonly string[] | undefined } = {},
 ): string[] {
   return [
     `--user-data-dir=${profile}`,
@@ -344,7 +345,8 @@ export interface Route {
 export interface TestSettings {
   tempRoot?: string | undefined
   preferences?: Readonly<Record<string, unknown>> | undefined
-  disabledFeatures?: readonly string[] | undefined
+  /** Only `IsolateSandboxedIframes` may be switched off; any other name is `INVALID_INPUT`. */
+  disabledFeatures?: readonly 'IsolateSandboxedIframes'[] | undefined
 }
 
 /** Starts the proxy that holds back private addresses, for a browser that has none of its own. */
@@ -366,6 +368,10 @@ export async function launchChromeVia(
   requireValidOptions(options)
   const { launchMs = DEFAULT_LAUNCH_MS, noSandbox = false, maxMessageBytes } = options
   const policy = cookiePolicy(options.cookies)
+  const disabledFeatures = settings.disabledFeatures ?? []
+  if (disabledFeatures.some((name) => name !== 'IsolateSandboxedIframes')) {
+    throw new PackmeinError('INVALID_INPUT', 'only IsolateSandboxedIframes may be switched off')
+  }
   requireSandboxableUser(noSandbox)
   const path = await findChrome({ browser: options.browser })
   const version = await chromeVersion(path)
@@ -379,21 +385,30 @@ export async function launchChromeVia(
   let endGroup = groupEnder(undefined)
   let connection: PipeConnection | undefined
   let route: Route | undefined
-  const stopRoute = async () => {
-    await route?.stop()
+  // Once, from `close()` or from the browser's exit, whichever comes first: the proxy has no
+  // credentials, so it must not outlive the browser.
+  let stopping: Promise<void> | undefined
+  const stopRoute = () => {
+    stopping ??= Promise.resolve(route?.stop())
+    return stopping
   }
   try {
     route = await startRoute()
+    requireWholeNumber('proxyPort', route.proxyPort, MAX_PORT)
     const browser = await startBrowser(
       path,
       profile,
       route.proxyPort,
-      { noSandbox, disabledFeatures: settings.disabledFeatures ?? [] },
-      { ...policy.preferences, ...settings.preferences },
+      { noSandbox, disabledFeatures },
+      // The launcher's own keys win: a test cannot replace the WebRTC or cookie preferences.
+      { ...settings.preferences, ...policy.preferences, ...PREFERENCES },
     )
     endGroup = groupEnder(browser.pid)
     // A group is ended as soon as its leader is gone, before its id can be reused.
-    browser.once('exit', () => void endGroup().catch(() => {}))
+    browser.once('exit', () => {
+      void endGroup().catch(() => {})
+      void stopRoute().catch(() => {})
+    })
     // `connection` may be undefined to the compiler inside the closure below; `piped` is not.
     const piped = pipeConnection(browser, { maxMessageBytes })
     connection = piped

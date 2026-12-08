@@ -486,3 +486,92 @@ test('an Inbox reports bytes in order', async () => {
     await echo.close()
   }
 })
+
+test('a client that trickles bytes still meets the handshake deadline', async () => {
+  await withProxy({ limits: { handshakeMs: 300 } }, async (proxy) => {
+    const trickling = await open(proxy.port)
+    const started = Date.now()
+    trickling.socket.write(Uint8Array.of(5, 1, 0, 5, 1, 0, 3, 200))
+    while (!trickling.closed && Date.now() - started < 5000) {
+      trickling.socket.write(Uint8Array.of(97))
+      await sleep(50)
+    }
+    assert.ok(trickling.closed, 'still open after 5 s')
+    assert.ok(Date.now() - started < 2500)
+  })
+})
+
+test(
+  'a refused client that keeps sending is closed at the linger deadline, and its slot is freed',
+  async () => {
+    await withProxy({ limits: { maxClients: 2 } }, async (proxy) => {
+      const refused = await Promise.all(
+        [1, 2].map(async () => {
+          const inbox = await open(proxy.port)
+          inbox.socket.write(Buffer.concat([GREETING, request('x.test', 80, { command: 2 })]))
+          return inbox
+        }),
+      )
+      const started = Date.now()
+      while (!refused.every(({ closed }) => closed) && Date.now() - started < 6000) {
+        for (const { socket } of refused) socket.write(Uint8Array.of(0))
+        await sleep(100)
+      }
+      assert.ok(refused.every(({ closed }) => closed))
+    })
+  },
+  { timeout: 15_000 },
+)
+
+test('a greeting with no usable method is answered "no acceptable methods"', async () => {
+  await withProxy({}, async (proxy) => {
+    const inbox = await open(proxy.port)
+    inbox.socket.write(Uint8Array.of(5, 1, 2))
+    assert.deepEqual([...(await inbox.take(2))], [5, 0xff])
+    await inbox.untilClosed()
+  })
+})
+
+test('bytes that arrive after the request, in a later segment, are refused and never reach the destination', async () => {
+  const lookup: Lookup = async () => {
+    await sleep(100)
+    return [{ address: PUBLIC_A }]
+  }
+  await withProxy({ lookup }, async (proxy) => {
+    const inbox = await open(proxy.port)
+    inbox.socket.write(GREETING)
+    await inbox.take(2)
+    inbox.socket.write(request('public.test', 80))
+    await sleep(20)
+    inbox.socket.write('GET / HTTP/1.1')
+    const reply = await inbox.take(10)
+    assert.equal(reply[1], NOT_ALLOWED)
+    assert.equal(proxy.refused().at(-1)?.reason, 'early-data')
+  })
+})
+
+test('two proxies share one bound on lookups', async () => {
+  let inFlight = 0
+  let most = 0
+  const release: Array<() => void> = []
+  const hung: Lookup = async () => {
+    inFlight += 1
+    most = Math.max(most, inFlight)
+    await new Promise<void>((resolve) => release.push(resolve))
+    inFlight -= 1
+    return [{ address: PUBLIC_A }]
+  }
+  const limits = { maxLookups: 2, lookupMs: 200 }
+  await withProxy({ lookup: hung, limits }, async (first) => {
+    await withProxy({ lookup: hung, limits }, async (second) => {
+      await Promise.all(
+        [first, second, first, second].map((proxy, index) =>
+          ask(proxy.port, request(`n${index}.test`, 80)),
+        ),
+      )
+      assert.equal(most, 2)
+      for (const resolve of release) resolve()
+      await sleep(50)
+    })
+  })
+})

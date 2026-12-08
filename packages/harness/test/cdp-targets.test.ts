@@ -254,6 +254,7 @@ test('a popup and a shared worker are not attached through the page', BROWSER_TE
         assert.deepEqual(
           tree.targets().map(({ kind }) => kind),
           ['page'],
+          'the tree attaches a popup or a shared worker now; the reasoning of D88 (the proxy covers them, the tree ignores them) needs a second look',
         )
         assert.equal(await evaluate(tree.targets()[0] as Target, '1 + 1'), 2)
       })
