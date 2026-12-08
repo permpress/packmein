@@ -60,6 +60,23 @@ test('storage-disabled is informational, so a capture with cookies off stays com
   )
 })
 
+test('private-network-allowed is informational, so a capture with the policy off stays complete', async () => {
+  assert.ok(LOSS_CODES.includes('private-network-allowed'))
+  assert.equal(LOSS_DROPS_CONTENT['private-network-allowed'], false)
+  assert.equal(dropsContent({ code: 'private-network-allowed', detail: '' }), false)
+  const report = await pack(
+    pageItems(pageOf()),
+    setupFor(collectingSink().sink, {
+      losses: [{ code: 'private-network-allowed', detail: 'the private network was allowed' }],
+    }),
+  )
+  assert.equal(report.status, 'complete')
+  assert.deepEqual(
+    report.losses.map(({ code }) => code),
+    ['private-network-allowed'],
+  )
+})
+
 test('a report may leave getters and flags out, and the types refuse other values', () => {
   const getters: GettersSource = 'late-unflagged'
   const flags: readonly ReportFlag[] = ['frame-unavailable']
