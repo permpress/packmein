@@ -151,6 +151,7 @@ Checked on 2026-12-08 against: Spring Security CSRF reference (`_csrf` field and
 ### Open
 
 - `autocomplete` tokens `current-password` and `new-password` are not in the approved list, so a text field holding a revealed password is kept with `formText` on (owner question 1).
+- A removal note names a `data-*` attribute, and a page controls that name (40 characters at most).
 - Real-page secrets, inline text and API keys stay out, as the plan says.
 
 ### Scorecard, state fixture (script `scorecard.mjs`), before and after
@@ -160,7 +161,7 @@ The rows are identical on all three routes. The walker records no input value an
 ### Reviews
 
 - Opus round one (core source): trimmed `contenteditable=" false"` kept typed text, `contenteditable` on `html` was ignored, an empty `value` made a page `partial`, and a padded input name escaped. All four are fixed with tests. It also suggested `current-password` and `new-password` (owner question 1).
-- Opus round two (independent): see the PR.
+- Opus round two (independent): the `selectedcontent` mirror of a secret select kept the choice; the password test passed with the rule removed; list loops could not catch a deleted member; the fuzzer wrote no textarea text; the harness planted nothing in a frame or a shadow root. All fixed (the fuzzer now runs with `formText: true`). Accepted: a removed `data-*` attribute is named in the report, as the todo asks, so a page can put text in that name (owner question 2).
 - Readability review (fresh subagent, diff and skill only): side-effecting name `dropsText`, a doubled call, and a few names; fixed in a separate commit.
 - Writing review (fresh subagent, prose diff only): README paragraph split into a list, plan 5.6 and D33 contradictions fixed. The Implementation Record itself is a self-review.
 
