@@ -161,8 +161,9 @@ Locally: `pnpm run check-code`; the whole cdp suite (312 cases); and the Chrome 
 
 ### Open
 
-- A content read of a cache answer whose size Chrome does not report (no `contentSize`) still comes back as one message and can close the client. The proposal is to read such a resource through the network read first. This is owner question 1.
+- A content read of a cache answer whose size Chrome does not report (no `contentSize`) still comes back as one message and can close the client. The proposal is to read such a resource through the network read first. This is owner question 1. **Answered 2026-12-08 (D180):** read such a resource through the network read first; [C6d](../ready/C6d-network-read-first-without-content-size.md) builds it. The other items stay open.
 - A read of 150 MiB holds about twice its size at the peak, because `readStream` joins the pieces. The pieces could go to the spool directly.
 - Every blob read makes a new isolated world, which Chrome cannot destroy. A page with thousands of `blob:` images would leave thousands of worlds.
 - A `blob:` made in a cross-origin frame is not found from the main frame, and the hook cannot say which frame asked.
 - Not tested in Chrome: a web font missed in the memory cache, an image that changes per request with `no-store`, and a service-worker image. The unit tests cover the order, not these pages.
+- Owner question 6: should `rescue`, `fromNetwork` and `ancestorsInOrigin` be public exports of `@packmein/cdp`? The Chrome tests use all three, and `packages/cdp/src/index.ts` exports them; `fromContent` and `fromBlob` stay private.
