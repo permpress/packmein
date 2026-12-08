@@ -269,6 +269,7 @@ make ci
 
 **Risks**
 
+- **Metadata ranges.** C8e widens the metadata refusal to whole ranges (D178), so H1 must not keep its own address table. Import `isPublicAddress` from `@packmein/node` and the real-page runner refuses the same addresses.
 - **Size.** The todo is larger than one reviewable pull request (the template says to split size L). Our suggestion, once the Chrome step has todos: split into H1a (list, robots, politeness, public proxy) and H1b (live reader, route, scoring, runner, result). H2 would then depend on H1b.
 - **Real pages may not fall quiet.** `watchPage` waits for the page to fall quiet and throws when a frame attaches late; ad-heavy pages may never settle. `real-live.ts` must use a capped quiet rule (a snapshot at load plus a few seconds, 60 s at most) and tolerate late frames, else many pages become `no-reference` for reasons that are not the network.
 - **Real pages are not stable.** Scores will move between runs for reasons that are not packmein's. The noise measures show how much, and the thresholds are still proposals.

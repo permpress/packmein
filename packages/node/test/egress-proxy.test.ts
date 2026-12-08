@@ -174,17 +174,30 @@ test('address literals, legacy numeric forms and localhost are refused before an
 })
 
 test('with allowPrivateNetwork a loopback name connects, and metadata addresses are still refused', async () => {
-  const lookup = tableLookup({ 'fixture.test': ['127.0.0.1'], 'meta.test': ['169.254.169.254'] })
+  const lookup = tableLookup({
+    'fixture.test': ['127.0.0.1'],
+    'meta.test': ['169.254.169.254'],
+    'range.test': ['169.254.7.7'],
+  })
   await withProxy({ policy: OPEN, lookup }, async (proxy, _echo, seen) => {
     assert.equal((await ask(proxy.port, request('127.0.0.1', 80))).code, 0)
     assert.equal((await ask(proxy.port, request('fixture.test', 80))).code, 0)
     assert.equal((await ask(proxy.port, request('localhost', 80))).code, HOST_UNREACHABLE)
-    for (const name of ['169.254.169.254', 'fd00:ec2::254', '168.63.129.16', 'meta.test']) {
+    const metadataNames = [
+      '169.254.169.254',
+      'fd00:ec2::254',
+      '168.63.129.16',
+      'meta.test',
+      '169.254.7.7',
+      'fd20:ce::7',
+      'range.test',
+    ]
+    for (const name of metadataNames) {
       assert.equal((await ask(proxy.port, request(name, 80))).code, NOT_ALLOWED, name)
     }
     assert.deepEqual(seen, ['127.0.0.1', '127.0.0.1'])
     const metadata = proxy.refused().filter(({ addressClass }) => addressClass === 'metadata')
-    assert.equal(metadata.length, 4)
+    assert.equal(metadata.length, metadataNames.length)
   })
 })
 
