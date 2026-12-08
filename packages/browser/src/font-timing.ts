@@ -16,17 +16,30 @@ function withoutFragment(address: string): string {
   return kept
 }
 
+/** Why the timeline cannot say which fonts the page loaded. */
+export type TimelineDoubt =
+  | 'function-missing'
+  | 'fonts-loading'
+  | 'no-entries'
+  | 'buffer-full'
+  | 'read-failed'
+
+/** What the page's resource timing says about its fonts. */
+export type FontTimeline =
+  | { wasLoaded: (address: string, frame: FrameId) => boolean }
+  | { untrusted: TimelineDoubt }
+
+const untrusted = (doubt: TimelineDoubt): FontTimeline => ({ untrusted: doubt })
+
 /**
  * Whether the page loaded the font at an address, from its resource timing entries, which list
  * every resource that CSS loaded, those of other origins included. Only the top frame is
  * answered: another frame has a timeline of its own, so a font there counts as loaded. With no
- * entries to go by (none yet, a full buffer, a font still loading, a document of another window, or a function that
- * the page took away) the answer is `undefined` and every font is fetched, so none is lost.
+ * entries to go by (a function that the page took away, a font still loading, none yet, a full
+ * buffer, a read that failed or a document of another window) the answer says why it is
+ * `untrusted`, and every font is fetched, so none is lost.
  */
-export function fontsLoadedBy(
-  saved: SavedGetters,
-  document: Document,
-): ((address: string, frame: FrameId) => boolean) | undefined {
+export function fontsLoadedBy(saved: SavedGetters, document: Document): FontTimeline {
   const { call, global, timingEntries, entryName, defaultView, documentFonts, fontSetStatus } =
     saved
   if (
@@ -36,25 +49,31 @@ export function fontsLoadedBy(
     documentFonts === undefined ||
     fontSetStatus === undefined
   ) {
-    return undefined
+    return untrusted('function-missing')
   }
   const loaded = saved.plain() as unknown as Record<string, true | undefined>
   try {
-    if (call(defaultView, document) !== global) return undefined
+    if (call(defaultView, document) !== global) return untrusted('read-failed')
     // A font that is still downloading has no entry yet, and must not count as unused.
-    if (call(fontSetStatus, call(documentFonts, document)) !== 'loaded') return undefined
+    if (call(fontSetStatus, call(documentFonts, document)) !== 'loaded') {
+      return untrusted('fonts-loading')
+    }
     const timeline = (global as { performance?: unknown }).performance
-    if (typeof timeline !== 'object' || timeline === null) return undefined
+    if (typeof timeline !== 'object' || timeline === null) return untrusted('read-failed')
     const entries = call(timingEntries, timeline, ['resource'])
     const count = entries.length
-    if (typeof count !== 'number' || count === 0 || count >= DEFAULT_BUFFER_SIZE) return undefined
+    if (typeof count !== 'number') return untrusted('read-failed')
+    if (count === 0) return untrusted('no-entries')
+    if (count >= DEFAULT_BUFFER_SIZE) return untrusted('buffer-full')
     for (let at = 0; at < count; at += 1) {
       const name = call(entryName, entries[at] as object)
-      if (typeof name !== 'string') return undefined
+      if (typeof name !== 'string') return untrusted('read-failed')
       loaded[withoutFragment(name)] = true
     }
   } catch {
-    return undefined
+    return untrusted('read-failed')
   }
-  return (address, frame) => frame !== TOP_FRAME || loaded[withoutFragment(address)] === true
+  return {
+    wasLoaded: (address, frame) => frame !== TOP_FRAME || loaded[withoutFragment(address)] === true,
+  }
 }

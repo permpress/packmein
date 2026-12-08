@@ -12,6 +12,7 @@ import {
   rewriteCss,
   type StylesheetRecord,
 } from '@packmein/core'
+import type { FontTimeline } from './font-timing.ts'
 import type { SavedGetters } from './getters.ts'
 import {
   claimCssResource,
@@ -255,10 +256,12 @@ export interface StylesheetOptions {
   fonts?: FontsOption | undefined
   /**
    * The page route's knowledge of which fonts a frame loaded, from its resource timing. A font that
-   * it says was not loaded is left out of its `src` with no loss: the page never used it. The
-   * Chrome route says the same through `wasLoaded`. With neither, every font is fetched.
+   * it says was not loaded is left out of its `src` with no loss: the page never used it. When it
+   * cannot be trusted every font is fetched, and the first font that this decides notes
+   * `font-timeline-untrusted`. The Chrome route says the same through `wasLoaded`. With neither,
+   * every font is fetched.
    */
-  wasFontLoaded?: ((address: string, frame: FrameId) => boolean) | undefined
+  fontTimeline?: FontTimeline | undefined
 }
 
 /**
@@ -282,10 +285,17 @@ export function resolveStylesheets(
   const resolved: CaptureRecord[] = []
   // What relative references in a frame's `style` attributes resolve against; its record comes first.
   const baseOfFrame = tools.plain() as unknown as Record<FrameId, string | undefined>
+  let hasNotedTimeline = false
   // A font of an address that the page never asked for is not a lost resource: it was not used.
   const isUnusedFont = (address: string, frame: FrameId): boolean => {
     if (startsWith(address, 'data:') || isKnown(requests, address)) return false
-    const timelineSaysNo = options.wasFontLoaded?.(address, frame) === false
+    const timeline = options.fontTimeline
+    if (timeline !== undefined && 'untrusted' in timeline && !hasNotedTimeline) {
+      hasNotedTimeline = true
+      tools.append(notes, { code: 'font-timeline-untrusted', detail: timeline.untrusted })
+    }
+    const timelineSaysNo =
+      timeline !== undefined && 'wasLoaded' in timeline && !timeline.wasLoaded(address, frame)
     const tableSaysNo = wasLoaded !== undefined && !wasLoaded(address)
     return timelineSaysNo || tableSaysNo
   }

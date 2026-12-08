@@ -108,4 +108,5 @@ export const LOSS_CODES = [
   'storage-disabled',
   'private-network-allowed',
   'font-omitted',
+  'font-timeline-untrusted',
 ] as const

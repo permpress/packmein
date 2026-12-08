@@ -32,12 +32,6 @@ export interface FontFaceSplit {
   fontFaces: CssSegment[][]
   /** How many `@font-face` rules were taken. */
   count: number
-  /**
-   * What the sheet needs after its last token before more rules can follow: `{}` after a selector
-   * that never got its block, `;` after an at-rule that never got its block or its end, and
-   * nothing otherwise.
-   */
-  closing: '' | '{}' | ';'
 }
 
 /** The text of `segments`, with `HANDLE_MARK` in place of each resource, and where each stands. */
@@ -106,12 +100,6 @@ function closeLevel(level: Level, parent: Level, close: Range): void {
   parent.from = close[1]
 }
 
-/** `;` for an unfinished at-rule, which stays valid as a statement or is dropped alone; `{}` for a selector. */
-function closingOf(statement: Statement): FontFaceSplit['closing'] {
-  if (statement.first === undefined) return ''
-  return statement.name === undefined ? '{}' : ';'
-}
-
 /**
  * Takes every top-level `@font-face` rule out of a sheet, keeping the order of the rest, and with
  * it the `@media`, `@supports` and `@container` rules around it (whose other rules stay; an
@@ -127,7 +115,6 @@ export function splitFontFaces(
     rest: segmentsOf(text, handles, [[0, text.length]]),
     fontFaces: [],
     count: 0,
-    closing: '',
   }
   let tokens: Tokens
   try {
@@ -202,19 +189,22 @@ export function splitFontFaces(
     rest: segmentsOf(text, handles, top.kept),
     fontFaces: top.taken.map((ranges) => segmentsOf(text, handles, ranges)),
     count,
-    closing: closingOf(statement),
   }
 }
 
 /**
  * The `@font-face` rules that left shadow roots, which no engine uses from there (E1). They are
- * written once the document is, at the end of the first of its sheets that holds no condition.
+ * written once the document is, in a `style` before the document's own sheets: in CSS Fonts the
+ * later of two rules with one family and descriptors wins, and the live page applied no shadow
+ * rule, so a document rule must win.
  */
 export interface FontHoist {
   /** The rules taken out of shadow-root sheets by what they say, in the order their sheets were written. */
   rules: Map<string, CssSegment[]>
-  /** The first document-scope sheet written with no `media`, which can carry the rules. */
-  carrier: { style: TreeElement; segments: CssSegment[] } | undefined
+  /** The first document-scope sheet written, which the rules' `style` goes before. */
+  firstSheet: { style: TreeElement; parent: TreeElement } | undefined
+  /** The text of each document-scope sheet written with no `media`, to know which rules the document already holds. */
+  documentSheets: CssSegment[][]
   /** The `head`, and where its own scaffold ends, for a `style` that holds the rules when no sheet can. */
   head: { element: TreeElement; scaffoldLength: number } | undefined
 }
@@ -224,7 +214,8 @@ export const OMIT_WRAPPERS: ReadonlySet<string> = new Set([...WRAPPING_RULES, 'l
 
 export const newFontHoist = (): FontHoist => ({
   rules: new Map(),
-  carrier: undefined,
+  firstSheet: undefined,
+  documentSheets: [],
   head: undefined,
 })
 
@@ -268,12 +259,10 @@ export function holdHoisted(
   }
 }
 
-/** The held rules in order, less those that the carrier sheet already holds word for word at its top level. */
+/** The held rules in order, less those that a document sheet already holds word for word at its top level. */
 export function hoistedRules(hoist: FontHoist): CssSegment[] {
   const carried = new Set(
-    hoist.carrier === undefined
-      ? []
-      : splitFontFaces(hoist.carrier.segments).fontFaces.map(ruleKey),
+    hoist.documentSheets.flatMap((sheet) => splitFontFaces(sheet).fontFaces.map(ruleKey)),
   )
   const rules: CssSegment[] = []
   for (const [key, rule] of hoist.rules) {
