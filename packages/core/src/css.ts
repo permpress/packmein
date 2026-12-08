@@ -153,6 +153,8 @@ class Rewriter {
   private fontFaceKeywordAt: Mark | undefined
   /** A font `src` of the `@font-face` rule being read was removed with no entry left. */
   private fontFaceLostSource = false
+  /** How many `src` declarations of the `@font-face` rule being read still hold an entry. */
+  private fontFaceSources = 0
 
   constructor(
     tokens: Tokens,
@@ -255,8 +257,11 @@ class Rewriter {
     if (raw !== HANDLE_MARK) return this.copy(index)
     const handle = this.handles.get(this.tokens.starts[index] ?? -1)
     if (!handle) return index + 1
-    if (handle.context === 'font' && this.options.omitFontSources === true && this.canOmitEntry()) {
-      return this.omitFontEntry(index + 1)
+    if (handle.context === 'font' && this.options.omitFontSources === true) {
+      if (this.canOmitEntry()) return this.omitFontEntry(index + 1)
+      // A font handle where no entry can be removed (inside a function, say) is written as the neutral address: the option asked for no font.
+      this.out.text(NEUTRAL_URL)
+      return index + 1
     }
     if (handle.context === this.context) {
       this.out.resource(handle)
@@ -295,6 +300,7 @@ class Rewriter {
     const isFontFace = !isNested && this.atRuleName === 'font-face'
     if (isFontFace) {
       this.fontFaceLostSource = false
+      this.fontFaceSources = 0
       this.fontFaceStart = this.fontFaceKeywordAt
     }
     this.stack.push(isFontFace ? 'font-face' : 'curly')
@@ -387,6 +393,7 @@ class Rewriter {
       entryStart: undefined,
       lastComma: undefined,
     }
+    if (this.declaration.isFontSrc) this.fontFaceSources += 1
     if (!LEGACY_LOADER_PROPERTIES.has(property)) return undefined
     return this.dropDeclaration(index, { what: 'removed', name: property })
   }
@@ -525,8 +532,11 @@ class Rewriter {
   private omitFontEntry(from: number): number {
     const next = this.omitEntry(from)
     this.out.neutralize({ what: 'font-source', name: 'font src' })
-    // The declaration is gone when no entry was left.
-    if (this.declaration === undefined) this.fontFaceLostSource = true
+    // The declaration is gone when no entry was left; the rule is gone with its last `src`.
+    if (this.declaration === undefined) {
+      this.fontFaceSources -= 1
+      this.fontFaceLostSource = this.fontFaceSources === 0
+    }
     return next
   }
 

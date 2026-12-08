@@ -92,12 +92,12 @@ test('a font rule inside @media travels with its wrapper and the other rules sta
   assert.match(body, /<style>p\{\}@media \(min-width:1px\)\{@font-face\{font-family:f;/)
 })
 
-test('a sheet that ends in a rule prelude is closed before the rules are appended', () => {
+test('a sheet that ends in an at-rule prelude is ended before the rules are appended', () => {
   const result = serialize(shadowPage(), [
     sheet(['p{}@media x']),
     sheet([FACE, font('f'), '}'], { scope: SHADOW }),
   ])
-  assert.match(bodyHtml(result), /<style>p\{\}@media x\{\}@font-face\{/)
+  assert.match(bodyHtml(result), /<style>p\{\}@media x;@font-face\{/)
 })
 
 test('a sheet that ends in a selector is closed with an empty block', () => {
@@ -380,4 +380,36 @@ test('a selector that runs through a semicolon is closed with an empty block', (
     sheet([FACE, font('f'), '}'], { scope: SHADOW }),
   ])
   assert.match(bodyHtml(result), /<style>p\{\} q;\{\}@font-face/)
+})
+
+test("fonts 'omit' removes a font rule inside an @layer block as well", () => {
+  const result = serialize(
+    [h('p', {}, 'x')],
+    [sheet(['@layer x{@font-face{font-family:A;src:local(A)}}'])],
+    'omit',
+  )
+  assert.doesNotMatch(result.html, /font-face/)
+  assert.deepEqual(result.losses, [{ code: 'font-omitted', detail: 'omit (1)' }])
+})
+
+test("fonts 'local' keeps a rule while one of its src declarations still has a source", () => {
+  const result = serialize(
+    [h('p', {}, 'x')],
+    [sheet(['@font-face{font-family:A;src:local(B);src:local(A),', font('f'), '}'])],
+    'local',
+  )
+  assert.match(bodyHtml(result), /@font-face\{font-family:A;src:local\(B\);src:local\(A\)\}/)
+})
+
+test("fonts 'local' writes the neutral address for a font handle that no entry removal reaches", () => {
+  const result = serialize(
+    [h('p', {}, 'x')],
+    [sheet(['@font-face{font-family:A;src:local(A),x(', font('f'), ')}'])],
+    'local',
+  )
+  assert.deepEqual(
+    result.losses.map((loss) => loss.code),
+    [],
+  )
+  assert.equal(result.uses.length, 0)
 })

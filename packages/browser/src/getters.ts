@@ -84,6 +84,9 @@ interface TimingTools {
   readonly entryName: SavedFunction<string> | undefined
   /** The window that a document belongs to, which tells a page's own document from another's. */
   readonly defaultView: SavedFunction<unknown> | undefined
+  /** The document's font set, and its `status`: `loading` while a font is still being fetched. */
+  readonly documentFonts: SavedFunction<object> | undefined
+  readonly fontSetStatus: SavedFunction<string> | undefined
 }
 
 export interface SavedGetters extends FrameTools, FetchTools, ImageTools, StyleTools, TimingTools {
@@ -211,6 +214,8 @@ const TIMING_SOURCES: readonly Source[] = [
   ['timingEntries', 'Performance', 'getEntriesByType', 'method'],
   ['entryName', 'PerformanceEntry', 'name', 'getter'],
   ['defaultView', 'Document', 'defaultView', 'getter'],
+  ['documentFonts', 'Document', 'fonts', 'getter'],
+  ['fontSetStatus', 'FontFaceSet', 'status', 'getter'],
 ]
 
 /** The owner of a function that sits on the global object itself, not on a prototype. */

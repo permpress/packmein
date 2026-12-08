@@ -33,8 +33,8 @@ export interface FontFaceSplit {
   /** How many `@font-face` rules were taken. */
   count: number
   /**
-   * What the sheet needs after its last token before more rules can follow. `{}` after a rule
-   * prelude that never got its block, `;` after an `@layer` statement that was not ended, and
+   * What the sheet needs after its last token before more rules can follow: `{}` after a selector
+   * that never got its block, `;` after an at-rule that never got its block or its end, and
    * nothing otherwise.
    */
   closing: '' | '{}' | ';'
@@ -106,13 +106,22 @@ function closeLevel(level: Level, parent: Level, close: Range): void {
   parent.from = close[1]
 }
 
+/** `;` for an unfinished at-rule, which stays valid as a statement or is dropped alone; `{}` for a selector. */
+function closingOf(statement: Statement): FontFaceSplit['closing'] {
+  if (statement.first === undefined) return ''
+  return statement.name === undefined ? '{}' : ';'
+}
+
 /**
  * Takes every top-level `@font-face` rule out of a sheet, keeping the order of the rest, and with
  * it the `@media`, `@supports` and `@container` rules around it (whose other rules stay; an
  * `@layer` block stays whole). Text that the rewriter has written is closed, so every block ends; a sheet that does not
  * balance is left whole, with no rule taken. A handle is one opaque token, as in the rewriter.
  */
-export function splitFontFaces(segments: readonly CssSegment[]): FontFaceSplit {
+export function splitFontFaces(
+  segments: readonly CssSegment[],
+  wrappers: ReadonlySet<string> = WRAPPING_RULES,
+): FontFaceSplit {
   const { text, handles } = joined(segments)
   const whole: FontFaceSplit = {
     rest: segmentsOf(text, handles, [[0, text.length]]),
@@ -162,7 +171,7 @@ export function splitFontFaces(segments: readonly CssSegment[]): FontFaceSplit {
           level.from = stop
           count += 1
           index = end + 1
-        } else if (statement.name !== undefined && WRAPPING_RULES.has(statement.name)) {
+        } else if (statement.name !== undefined && wrappers.has(statement.name)) {
           const open = tokens.ends[index] as number
           levels.push({ header: [start, open], kept: [], taken: [], from: open })
           index += 1
@@ -189,12 +198,11 @@ export function splitFontFaces(segments: readonly CssSegment[]): FontFaceSplit {
   }
   if (levels.length > 1) return whole
   top.kept.push([top.from, text.length])
-  const isLayerStatement = statement.name === 'layer'
   return {
     rest: segmentsOf(text, handles, top.kept),
     fontFaces: top.taken.map((ranges) => segmentsOf(text, handles, ranges)),
     count,
-    closing: statement.first === undefined ? '' : isLayerStatement ? ';' : '{}',
+    closing: closingOf(statement),
   }
 }
 
@@ -210,6 +218,9 @@ export interface FontHoist {
   /** The `head`, and where its own scaffold ends, for a `style` that holds the rules when no sheet can. */
   head: { element: TreeElement; scaffoldLength: number } | undefined
 }
+
+/** The rules that `omit` removes wherever they stand, a layer block included: nothing is moved, so no layer order changes. */
+export const OMIT_WRAPPERS: ReadonlySet<string> = new Set([...WRAPPING_RULES, 'layer'])
 
 export const newFontHoist = (): FontHoist => ({
   rules: new Map(),

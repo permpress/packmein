@@ -256,7 +256,11 @@ export async function snapshotWith(
     ...flags,
     url: walked.url,
     // The value read once above, so that a getter cannot give the browser side and the packer different answers.
-    options: read.fonts === undefined ? options : { ...options, fonts: read.fonts as FontsOption },
+    options: {
+      ...(options.limits === undefined ? {} : { limits: options.limits }),
+      ...(read.signal === undefined ? {} : { signal: read.signal }),
+      ...(read.fonts === undefined ? {} : { fonts: read.fonts as FontsOption }),
+    },
   })
   return { bytes: output.bytes(), report }
 }

@@ -20,20 +20,29 @@ function withoutFragment(address: string): string {
  * Whether the page loaded the font at an address, from its resource timing entries, which list
  * every resource that CSS loaded, those of other origins included. Only the top frame is
  * answered: another frame has a timeline of its own, so a font there counts as loaded. With no
- * entries to go by (none yet, a full buffer, a document of another window, or a function that
+ * entries to go by (none yet, a full buffer, a font still loading, a document of another window, or a function that
  * the page took away) the answer is `undefined` and every font is fetched, so none is lost.
  */
 export function fontsLoadedBy(
   saved: SavedGetters,
   document: Document,
 ): ((address: string, frame: FrameId) => boolean) | undefined {
-  const { call, global, timingEntries, entryName, defaultView } = saved
-  if (timingEntries === undefined || entryName === undefined || defaultView === undefined) {
+  const { call, global, timingEntries, entryName, defaultView, documentFonts, fontSetStatus } =
+    saved
+  if (
+    timingEntries === undefined ||
+    entryName === undefined ||
+    defaultView === undefined ||
+    documentFonts === undefined ||
+    fontSetStatus === undefined
+  ) {
     return undefined
   }
   const loaded = saved.plain() as unknown as Record<string, true | undefined>
   try {
     if (call(defaultView, document) !== global) return undefined
+    // A font that is still downloading has no entry yet, and must not count as unused.
+    if (call(fontSetStatus, call(documentFonts, document)) !== 'loaded') return undefined
     const timeline = (global as { performance?: unknown }).performance
     if (typeof timeline !== 'object' || timeline === null) return undefined
     const entries = call(timingEntries, timeline, ['resource'])

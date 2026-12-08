@@ -6,7 +6,7 @@ import type { SavedGetters } from '../src/getters.ts'
 /** A page with a timeline of `names`; the saved functions read plain objects. */
 function pageWith(names: readonly string[], overrides: Record<string, unknown> = {}) {
   const global = { performance: { entries: names.map((name) => ({ name })) } }
-  const document = { view: global }
+  const document = { view: global, fonts: { status: 'loaded' } }
   const saved = {
     global,
     plain: () => Object.create(null),
@@ -15,6 +15,8 @@ function pageWith(names: readonly string[], overrides: Record<string, unknown> =
     timingEntries: (timeline: { entries: unknown[] }) => timeline.entries,
     entryName: (entry: { name: string }) => entry.name,
     defaultView: (doc: { view: unknown }) => doc.view,
+    documentFonts: (doc: { fonts: unknown }) => doc.fonts,
+    fontSetStatus: (set: { status: string }) => set.status,
     ...overrides,
   }
   return { saved: saved as unknown as SavedGetters, document: document as unknown as Document }
@@ -57,4 +59,10 @@ test('there is no answer when a function is gone or throws, so no font is left o
   assert.equal(fontsLoadedBy(throwing.saved, throwing.document), undefined)
   const odd = pageWith(['https://x.test/a'], { entryName: () => 7 })
   assert.equal(fontsLoadedBy(odd.saved, odd.document), undefined)
+})
+
+test('there is no answer while a font is still loading, since its entry comes only when it ends', () => {
+  const { saved, document } = pageWith(['https://x.test/a.woff2'])
+  ;(document as unknown as { fonts: { status: string } }).fonts.status = 'loading'
+  assert.equal(fontsLoadedBy(saved, document), undefined)
 })

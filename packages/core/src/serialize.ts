@@ -13,6 +13,7 @@ import {
   hoistedRules,
   holdHoisted,
   newFontHoist,
+  OMIT_WRAPPERS,
   splitFontFaces,
 } from './font-faces.ts'
 import { MAX_FRAME_DEPTH, MAX_SKELETON_LENGTH, RECORD_LIMITS } from './limits.ts'
@@ -533,7 +534,7 @@ function sheetSegments(writer: Writer, sheet: StylesheetRecord): CssSegment[] | 
   const segments = rewrittenSegments(writer.log, sheet.segments, SHEET_SITE, fonts)
   const isInShadowRoot = sheet.scope !== DOCUMENT_SCOPE
   if (segments === undefined || (fonts !== 'omit' && !isInShadowRoot)) return segments
-  const split = splitFontFaces(segments)
+  const split = splitFontFaces(segments, fonts === 'omit' ? OMIT_WRAPPERS : undefined)
   // Under `omit` the rewriter has already removed the rules that held a font handle; the split finds the rest.
   if (fonts === 'omit') {
     for (let rule = 0; rule < split.count; rule += 1) writer.log.note('font-omitted', 'omit')
