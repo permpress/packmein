@@ -142,7 +142,11 @@ const BREAKOUTS: HostileCase[] = [
     by: 'serializer',
     losses: ['element-dropped-by-policy'],
   }),
-  breakout('textarea-closer', el('textarea', {}, text('textarea')), { by: 'escaping' }),
+  // Typed text is kept only with `formText`, and this case proves how the text is escaped.
+  {
+    ...breakout('textarea-closer', el('textarea', {}, text('textarea')), { by: 'escaping' }),
+    options: { options: { formText: true } },
+  },
   breakout('title-closer', el('title', {}, text('title')), { by: 'escaping' }),
   breakout('textarea-element-child', el('textarea', {}, el('div', { title: text('textarea') })), {
     by: 'serializer',
@@ -218,6 +222,7 @@ const FILE_TEXT: HostileCase[] = [
     topic: 'text that changes in a file',
     name: 'newlines-first-in-pre-textarea-listing',
     items: inBody(el('pre', {}, '\n\nx'), el('textarea', {}, '\ny'), el('listing', {}, '\nz')),
+    options: { options: { formText: true } },
     expect: 'released',
     by: 'escaping',
     loaded: {
@@ -625,6 +630,64 @@ const CLOBBERING: HostileCase[] = [
   },
 ]
 
+/** Secrets the page plants in its markup; none may reach the file or the report, with `formText` on or off. */
+const PLANTED_FORM = /planted-form/
+const FORM_SECRET_BODY: (Piece | string)[] = [
+  el('input', { type: 'password', value: 'planted-form-1' }),
+  el('input', { type: 'hidden', name: 'authenticity_token', value: 'planted-form-2' }),
+  el('input', { type: 'file', value: 'planted-form-3' }),
+  el('input', { type: 'text', autocomplete: 'section-pay cc-number', value: 'planted-form-4' }),
+  el('input', { autocomplete: 'one-time-code', value: 'planted-form-5' }),
+  el('input', { type: 'text', name: 'csrfmiddlewaretoken', value: 'planted-form-6' }),
+  el('textarea', { autocomplete: 'cc-csc' }, 'planted-form-7'),
+  el(
+    'div',
+    { 'data-api-key': 'planted-form-8', 'data-author': 'Ada', 'data-token-namedplant': 'v' },
+    'x',
+  ),
+  frameOf(documentOf([el('input', { type: 'password', value: 'planted-form-11' })])),
+  withShadow(el('div'), 'open', el('input', { type: 'password', value: 'planted-form-12' })),
+  el('select', { autocomplete: 'cc-exp' }, el('option', { selected: '', value: 'opt' }, 'x')),
+  el('div', { contenteditable: 'true' }, el('span', {}, 'typed-in-span'), 'typed-in-editor'),
+  el('input', { type: 'text', value: 'typed-by-hand' }),
+]
+
+function formSecretCase(name: string, formText: boolean): HostileCase {
+  return {
+    topic: 'form secrets',
+    name,
+    items: () =>
+      records(
+        documentOf(FORM_SECRET_BODY, [
+          el('meta', { name: 'csrf-token', content: 'planted-form-0' }),
+        ]),
+      ),
+    options: { options: { formText } },
+    expect: 'released',
+    by: 'serializer',
+    absent: formText
+      ? [PLANTED_FORM, /selected/]
+      : [
+          PLANTED_FORM,
+          /namedplant/,
+          /selected/,
+          /typed-by-hand/,
+          /typed-in-editor/,
+          /typed-in-span/,
+        ],
+    absentFromReport: [PLANTED_FORM],
+    losses: ['state-dropped'],
+    present: formText
+      ? ['typed-by-hand', 'typed-in-editor', 'typed-in-span', 'data-author="Ada"']
+      : ['data-author="Ada"'],
+  }
+}
+
+const FORM_SECRETS: HostileCase[] = [
+  formSecretCase('planted-secrets-without-formText', false),
+  formSecretCase('planted-secrets-with-formText', true),
+]
+
 export const CASES: HostileCase[] = [
   ...NESTING,
   ...BREAKOUTS,
@@ -637,4 +700,5 @@ export const CASES: HostileCase[] = [
   ...SHADOWS,
   ...CLOBBERING,
   ...ADDRESSES,
+  ...FORM_SECRETS,
 ]

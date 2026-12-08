@@ -139,10 +139,20 @@ interface Skeleton {
   usedHandles: ReadonlySet<ResourceHandle>
 }
 
+/** Only `true` keeps typed text; an option that cannot be read, or holds anything else, keeps none. */
+function readFormText(options: CaptureOptions | undefined): boolean {
+  try {
+    return options?.formText === true
+  } catch (cause) {
+    throw new PackmeinError('INVALID_INPUT', 'the options cannot be read', { cause })
+  }
+}
+
 function serializeTop(
   capture: Capture,
   limits: PackLimits,
   fonts: FontsOption,
+  formText: boolean,
   cleaning: AddressCleaning,
   randomHex?: PackOptions['randomHex'],
 ): Skeleton {
@@ -161,6 +171,7 @@ function serializeTop(
       frames: capture.frames,
       frameDepth: limits.frameDepth ?? DEFAULT_FRAME_DEPTH,
       fonts,
+      formText,
       tokenNames: cleaning.names,
       log: cleaning.log,
     },
@@ -332,7 +343,14 @@ async function packThroughSpool(
   const addresses = reportAddresses(setup, cleaning)
   abort.check()
   const capture = await readCapture(items, { spool, limits, abort })
-  const skeleton = serializeTop(capture, limits, fonts, cleaning, setup.randomHex)
+  const skeleton = serializeTop(
+    capture,
+    limits,
+    fonts,
+    readFormText(setup.options),
+    cleaning,
+    setup.randomHex,
+  )
   checkEmbeddedBytes(capture, skeleton, limits)
   const { uses } = skeleton.serialized
   const tokenPrefix = skeleton.tokenPrefix

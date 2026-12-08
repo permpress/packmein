@@ -57,6 +57,14 @@ import {
   SCRIPTING_ELEMENTS,
   TEXT_ONLY_ELEMENTS,
 } from './rules.ts'
+import {
+  dropTextAndNote,
+  enterElement,
+  type FormState,
+  INITIAL_FORM_STATE,
+  removedWhole,
+  removeFormAttributes,
+} from './serialize-form.ts'
 import { copiedSheets, DOCUMENT_SCOPE, FrameSheets, isKeptMedia } from './sheets.ts'
 import {
   buildSource,
@@ -109,6 +117,11 @@ export interface SerializeContext {
    * when the options set none.
    */
   frameDepth: number
+  /**
+   * true: keep text typed into fields (`CaptureOptions.formText`). Secret fields lose their value
+   * either way. Required, so that a caller cannot forget to pass the option on.
+   */
+  formText: boolean
   /** The most UTF-16 code units all frames of one call may write, nested copies included; `DEFAULT_SKELETON_LENGTH` if absent. */
   maxSkeletonLength?: number
   /** What to do with the font files and `@font-face` rules; `'embed'` if absent. */
@@ -220,6 +233,8 @@ interface Writer extends Shared {
   /** The stylesheet records of this document, which no other document writes. */
   sheets: FrameSheets
   hoist: FontHoist
+  /** What the elements being written say about the text and options below them; set and restored around each element. */
+  form: FormState
 }
 
 function tooLong(writer: Writer): PackmeinError {
@@ -476,6 +491,8 @@ function judgeElement(op: ElementOp): ElementFate {
   if (EMBEDDING_ELEMENTS.has(name) || FOREIGN_LOOKALIKE_ELEMENTS.has(name)) {
     return { action: 'drop', lossCode: 'element-dropped', lossName: name }
   }
+  const removedName = removedWhole(op)
+  if (removedName) return { action: 'drop', lossCode: 'state-dropped', lossName: removedName }
   if (name === 'meta') return metaFate(op)
   return { action: 'write', name: RENAMED_TO_PRE.has(name) ? 'pre' : name }
 }
@@ -593,6 +610,7 @@ function writeHoistedFonts(writer: Writer): void {
 
 function writeChild(writer: Writer, child: SourceChild, parent: TreeElement): void {
   if (!isElement(child)) {
+    if (dropTextAndNote(writer.log, writer.form, child.text)) return
     appendText(writer, parent, cleanAndNote(writer, child.text, TEXT_NODE_LOSS_NAME))
     return
   }
@@ -609,10 +627,26 @@ function writeChild(writer: Writer, child: SourceChild, parent: TreeElement): vo
     writeFrame(writer, child, parent)
     return
   }
-  const attributes = keptAttributes(writer, fate.name, child.op.attributes)
+  const attributes = keptAttributes(writer, fate.name, formAttributes(writer, child.op))
   const element = appendElement(writer, parent, fate.name, attributes)
-  writeContent(writer, child, element)
+  writeContentInForm(writer, child, element)
   closeElement(writer, element)
+}
+
+/** The attributes of an element that the form rules leave, after noting each removal. */
+function formAttributes(writer: Writer, op: ElementOp): Attribute[] {
+  return removeFormAttributes(writer.log, writer.form, op, writer.context.formText)
+}
+
+/** Writes the content of `source` with the form state that its own element sets for it. */
+function writeContentInForm(writer: Writer, source: SourceElement, element: TreeElement): void {
+  const outerForm = writer.form
+  writer.form = enterElement(outerForm, source.op, writer.context.formText)
+  try {
+    writeContent(writer, source, element)
+  } finally {
+    writer.form = outerForm
+  }
 }
 
 /** The shadow root of `source` first, as a parser reads it, then its light children. */
@@ -874,9 +908,9 @@ function writeHead(writer: Writer, html: TreeElement, source: SourceElement | un
 }
 
 function writeBody(writer: Writer, html: TreeElement, source: SourceElement | undefined): void {
-  const attributes = keptAttributes(writer, 'body', source?.op.attributes ?? [])
+  const attributes = keptAttributes(writer, 'body', source ? formAttributes(writer, source.op) : [])
   const body = appendElement(writer, html, 'body', attributes)
-  if (source) writeContent(writer, source, body)
+  if (source) writeContentInForm(writer, source, body)
   // Adopted sheets cascade after the document's own.
   for (const sheet of writer.sheets.takeAdopted(DOCUMENT_SCOPE)) writeSheet(writer, body, sheet)
   closeElement(writer, body)
@@ -928,7 +962,17 @@ interface DocumentSource {
 
 /** Writes one document: the scaffold, then what the page held. Nested frames are written inside it. */
 function writeDocument(shared: Shared, document: DocumentSource, depth: number): ChildDocument {
-  const writer: Writer = { ...shared, depth, sheets: document.sheets, hoist: newFontHoist() }
+  // The root's own `contenteditable` is dropped from the file but still makes the body editable.
+  const rootForm = document.source
+    ? enterElement(INITIAL_FORM_STATE, document.source.op, shared.context.formText)
+    : INITIAL_FORM_STATE
+  const writer: Writer = {
+    ...shared,
+    depth,
+    sheets: document.sheets,
+    hoist: newFontHoist(),
+    form: rootForm,
+  }
   const { source } = document
   charge(writer, doctypeTag('html'))
   if (document.compatMode === 'quirks') writer.log.note('quirks-mode-changed', 'quirks')

@@ -121,11 +121,15 @@ export function contextFor(...resources: ResourceRecord[]): SerializeContext {
   return {
     frames: new Map(),
     frameDepth: DEFAULT_FRAME_DEPTH,
+    formText: false,
     resources: new Map(resources.map((record) => [record.handle, record])),
     tokenPrefix: TEST_PREFIX,
     nextToken: createTokenCounter(),
   }
 }
+
+/** A context that keeps typed text, as `formText: true` does. */
+export const typedTextContext = (): SerializeContext => ({ ...contextFor(), formText: true })
 
 export function serializeRoot(
   root: PieceElement,
