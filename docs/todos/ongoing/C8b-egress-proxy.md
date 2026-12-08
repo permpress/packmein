@@ -3,11 +3,11 @@
 | Field | Value |
 |---|---|
 | ID | `C8b` |
-| Status | `ready` |
+| Status | `ongoing` |
 | Plan | [packmein v1](../../plans/packmein-v1.md), sections 5.3, 5.4, 5.6 and 9.4 (row C8b) |
 | Depends on | C8a, C2a |
 | ADRs | None |
-| Branch | `feat/c8b-egress-classifier` |
+| Branch | `feat/c8b` |
 | PR title | `feat(node): classify addresses and resolve names against the egress policy` |
 | Size | S (planned 200 lines with tests; the proxy and launcher wiring are C8d) |
 | PR | — |
