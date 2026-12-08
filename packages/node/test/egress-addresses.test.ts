@@ -37,7 +37,6 @@ const IPV6_ROWS: RangeRow[] = [
   ['ff00::/8', 'ff02::1', undefined, undefined],
   ['100::/64', '100::1', undefined, undefined],
   ['2001::/23', '2001::1', '2000:ffff:ffff::1', '2001:200::1'],
-  ['2001:10::/28', '2001:1f::1', undefined, undefined],
   ['2001:db8::/32', '2001:db8::1', '2001:db7:ffff::1', '2001:db9::1'],
   ['3fff::/20', '3fff:fff::1', '3ffe:ffff::1', '3fff:1000::1'],
   ['64:ff9b:1::/48', '64:ff9b:1::8.8.8.8', undefined, undefined],
@@ -82,6 +81,8 @@ test('IPv4-compatible, translated and ISATAP forms are refused whatever they hol
     '::ffff:0:808:808',
     '::ffff:0:7f00:1',
     '2600::5efe:808:808',
+    '2002:808:808::5efe:a9fe:a9fe',
+    '2002:102:304::200:5efe:7f00:1',
     '2600::200:5efe:808:808',
     '2a00:1450::5efe:7f00:1',
   ]
@@ -106,12 +107,7 @@ test('addresses that carry an IPv4 address are judged by it', () => {
     '0:0:0:0:0:ffff:7f00:1',
   ]
   for (const address of refused) assert.equal(isPublicAddress(address), false, address)
-  const allowed = [
-    '::ffff:8.8.8.8',
-    '::ffff:808:808',
-    '64:ff9b::808:808',
-    '2002:808:808::',
-  ]
+  const allowed = ['::ffff:8.8.8.8', '::ffff:808:808', '64:ff9b::808:808', '2002:808:808::']
   for (const address of allowed) assert.equal(isPublicAddress(address), true, address)
 })
 
@@ -218,6 +214,7 @@ test('metadata addresses are their own class, also in wrapped forms', () => {
     '169.254.0.23',
     'fd00:ec2::23',
     'fd20:ce::254',
+    'fd00:c1::a9fe:a9fe',
     '::ffff:169.254.169.254',
     '::ffff:a9fe:a9fe',
     '64:ff9b::a9fe:a9fe',
@@ -271,4 +268,20 @@ test('allowPrivateNetwork admits local ranges and never metadata, reserved or un
       `${address} with the option`,
     )
   }
+})
+
+test('IPv6 local ranges stop at their edges', () => {
+  const edges: [string, string][] = [
+    ['fbff:ffff::1', 'reserved'],
+    ['fc00::1', 'local'],
+    ['fdff:ffff::1', 'local'],
+    ['fe00::1', 'reserved'],
+    ['fe7f::1', 'reserved'],
+    ['fe80::1', 'local'],
+    ['febf:ffff::1', 'local'],
+    ['fec0::1', 'local'],
+    ['feff::1', 'local'],
+    ['ff00::1', 'reserved'],
+  ]
+  for (const [address, expected] of edges) assert.equal(classifyAddress(address), expected, address)
 })

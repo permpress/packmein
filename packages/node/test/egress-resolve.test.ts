@@ -183,7 +183,7 @@ test('a lookup error, no answer and an answer that is no address are refused', a
   })
 })
 
-test('a resolver that returns something other than a list of answers is unresolvable', async () => {
+test('a resolver that returns something other than a list of address strings is refused', async () => {
   const bad: Lookup[] = [
     (async () => undefined) as unknown as Lookup,
     (async () => null) as unknown as Lookup,

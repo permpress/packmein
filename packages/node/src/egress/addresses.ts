@@ -161,7 +161,8 @@ const GLOBAL_UNICAST = parseRange('2000::/3', 'reserved')
 // refused even with `allowPrivateNetwork`. 168.63.129.16 is a public address, so no range above
 // would refuse it.
 // 169.254.170.2 serves AWS ECS task credentials, 169.254.170.23 and fd00:ec2::23 EKS Pod Identity,
-// fd20:ce::254 Google Cloud over IPv6 and 169.254.0.23 Tencent Cloud.
+// fd20:ce::254 Google Cloud over IPv6, fd00:c1::a9fe:a9fe Oracle Cloud over IPv6 and 169.254.0.23
+// Tencent Cloud.
 const METADATA_IPV4 = [
   '169.254.169.254',
   '169.254.170.2',
@@ -170,7 +171,9 @@ const METADATA_IPV4 = [
   '168.63.129.16',
   '100.100.100.200',
 ].map(parseIPv4)
-const METADATA_IPV6 = ['fd00:ec2::254', 'fd00:ec2::23', 'fd20:ce::254'].map(parseIPv6)
+const METADATA_IPV6 = ['fd00:ec2::254', 'fd00:ec2::23', 'fd20:ce::254', 'fd00:c1::a9fe:a9fe'].map(
+  parseIPv6,
+)
 
 function sameBytes(left: Bytes, right: Bytes | undefined): boolean {
   return right !== undefined && left.length === right.length && left.every((b, i) => b === right[i])
@@ -212,7 +215,6 @@ function isIsatap(bytes: Bytes): boolean {
 
 function classifyIPv6(bytes: Bytes): AddressClass {
   if (METADATA_IPV6.some((metadata) => sameBytes(bytes, metadata))) return 'metadata'
-  if (isIsatap(bytes)) return 'reserved'
   const listed = classifyByRanges(bytes, IPV6_RANGES)
   if (listed) return listed
   return inRange(bytes, GLOBAL_UNICAST) ? 'public' : 'reserved'
@@ -223,6 +225,8 @@ export function classifyAddress(address: unknown): AddressClass {
   const bytes = parseAddress(address)
   if (!bytes) return 'unparseable'
   if (bytes.length === IPV4_BYTES) return classifyIPv4(bytes)
+  // Before the embedded-address rules: an ISATAP identifier follows any prefix, a 6to4 one too.
+  if (isIsatap(bytes)) return 'reserved'
   const inner = embeddedIPv4(bytes)
   return inner ? classifyIPv4(inner) : classifyIPv6(bytes)
 }
@@ -231,7 +235,10 @@ export function isPublicAddress(address: unknown): boolean {
   return classifyAddress(address) === 'public'
 }
 
-/** True for a cloud metadata address, including when it is wrapped in a mapped or 6to4 form. */
+/**
+ * True for a cloud metadata address, also in a mapped, NAT64 or 6to4 wrapping. Other wrappings
+ * (compatible, translated, ISATAP, Teredo) are refused as `reserved` and not named as metadata.
+ */
 export function isMetadataAddress(address: unknown): boolean {
   return classifyAddress(address) === 'metadata'
 }
