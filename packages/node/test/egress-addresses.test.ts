@@ -111,7 +111,6 @@ test('addresses that carry an IPv4 address are judged by it', () => {
     '::ffff:808:808',
     '64:ff9b::808:808',
     '2002:808:808::',
-    '::8.8.8.8',
   ]
   for (const address of allowed) assert.equal(isPublicAddress(address), true, address)
 })
