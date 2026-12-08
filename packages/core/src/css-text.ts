@@ -99,7 +99,7 @@ export function cssText(segments: readonly CssSegment[], urlFor: UrlFor): string
 }
 
 /** `rewrittenSegments` as text, or `''` when the value is too long once written. */
-export function rewrittenCss(
+function rewrittenCss(
   log: LossLog,
   segments: readonly CssSegment[],
   site: RewriteSite,

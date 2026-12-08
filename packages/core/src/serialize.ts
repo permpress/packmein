@@ -15,7 +15,6 @@ import {
   newFontHoist,
   splitFontFaces,
 } from './font-faces.ts'
-import { copyItem } from './items.ts'
 import { MAX_FRAME_DEPTH, MAX_SKELETON_LENGTH, RECORD_LIMITS } from './limits.ts'
 import { createLossLog, type LossCode, type LossLog } from './losses.ts'
 import type { FontsOption } from './options.ts'
