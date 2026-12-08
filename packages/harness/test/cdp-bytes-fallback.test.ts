@@ -304,8 +304,8 @@ test(
     await withRun(
       () => ({
         // The script's `fetch` makes a resource that the frame's resource tree does not list, so Chrome
-        // reports no `contentSize` for it. A listed cache answer reports its size, except a
-        // revalidated 304, which reports 0 and counts as unknown too.
+        // reports no `contentSize` for it. A listed cache answer reports its size. A
+        // revalidated 304 reports 0, which counts as unknown, so it is read through the network too.
         '/page.html': page('<script>fetch("/f.png")</script>'),
         '/f.png': png({ headers: CACHED }),
       }),

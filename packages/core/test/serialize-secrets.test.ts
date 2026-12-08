@@ -82,7 +82,7 @@ test('the first of two type attributes is the one a browser reads', () => {
   assert.equal(bodyHtml(serializePage([input], keep)).includes('PLANTED'), false)
 })
 
-test('a payment or one-time-code autocomplete removes the value even with formText', () => {
+test('a payment, one-time-code or password autocomplete removes the value even with formText', () => {
   const tokens = [
     'section-pay billing CC-Number',
     'cc-exp',
@@ -106,13 +106,16 @@ test('a payment or one-time-code autocomplete removes the value even with formTe
   assert.equal(isSecretField({ autocomplete: 'name' }), false)
 })
 
-test('a password token empties a textarea and an unrelated token keeps the value', () => {
+test('a password autocomplete token empties a textarea and a text input', () => {
   for (const token of ['current-password', 'new-password']) {
     const area = h('textarea', { autocomplete: token }, 'PLANTED-AREA')
     assert.equal(body(area, true).includes('PLANTED-AREA'), false, token)
     const text = h('input', { type: 'text', autocomplete: token, value: 'PLANTED' })
     assert.equal(body(text).includes('PLANTED'), false, `${token}, formText off`)
   }
+})
+
+test('username and off autocomplete keep the field value', () => {
   for (const autocomplete of ['username', 'off']) {
     const html = body(h('input', { type: 'text', autocomplete, value: 'Ada' }), true)
     assert.equal(html, `<input type="text" autocomplete="${autocomplete}" value="Ada">`)

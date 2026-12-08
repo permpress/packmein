@@ -26,8 +26,8 @@ const NOT_VALUE_TYPES = new Set([
   'image',
 ])
 
-/** The whole-word secret tokens: the harness's own copy of the rule, so a change in core cannot hide a failure. */
-const SECRET_TOKENS = new Set(['one-time-code', 'current-password', 'new-password'])
+/** The whole-word secret `autocomplete` tokens: the harness's own copy of the rule, so a change in core cannot hide a failure. Payment tokens are matched by the `cc-` prefix in `namesSecret`. */
+const SECRET_AUTOCOMPLETE_TOKENS = new Set(['one-time-code', 'current-password', 'new-password'])
 
 /**
  * Whether an `autocomplete` value names a payment field (`cc-number`, `cc-csc`, ...), a password
@@ -38,7 +38,7 @@ const namesSecret = (autocomplete: string | undefined): boolean =>
   (autocomplete ?? '')
     .toLowerCase()
     .split(/\s+/)
-    .some((token) => SECRET_TOKENS.has(token) || token.startsWith('cc-'))
+    .some((token) => SECRET_AUTOCOMPLETE_TOKENS.has(token) || token.startsWith('cc-'))
 
 /** What a snapshot says of one document, with the lookups that the state of its elements needs. */
 type Document = ReturnType<typeof documentsOf>[number]
