@@ -116,7 +116,7 @@ async function knownContentSize(place: Place, url: string): Promise<number | und
   return undefined
 }
 
-/** The most that a content read may be known to hold before the network read is better: text escapes to six characters per byte. */
+/** The largest body, in bytes, that one content-read message can carry: text may escape to six characters per byte, and 4096 characters are kept for the rest of the message. */
 function contentReadLimit(messageChars: number): number {
   return Math.floor(Math.max(0, messageChars - 4096) / 6)
 }
@@ -128,9 +128,12 @@ async function fromContent(
   limits: RescueLimits,
   signal?: AbortSignal,
 ): Promise<Attempt> {
-  // A reply over the client's message limit closes the client, so a body that Chrome says is large goes to the network read.
+  // A reply over the client's message limit closes the client, and the content read answers in one message. So the
+  // content read runs only for a body that Chrome says is small: a large body or one of unknown size goes to the network
+  // read, which arrives in pieces.
   const size = await knownContentSize(place, url)
-  if (size !== undefined && size > contentReadLimit(limits.messageChars)) return MISS
+  const isKnownSmall = size !== undefined && size <= contentReadLimit(limits.messageChars)
+  if (!isKnownSmall) return MISS
   const reply = await place.session.send(
     'Page.getResourceContent',
     { frameId: place.frameId, url },
@@ -414,7 +417,8 @@ function finish(attempt: Attempt, via: RescueVia): Rescued | undefined {
 
 /**
  * The methods that run after the read at load, in order, stopping at the first that answers: the
- * content read, then the network read, then for `blob:` an isolated-world fetch. A text answer of
+ * content read (only for a body of known, small size), then the network read, then for `blob:` an
+ * isolated-world fetch. A text answer of
  * the content read is kept aside and used only when the network read gave nothing, because Chrome
  * decoded it. There is no fetch from the host.
  */
@@ -445,6 +449,7 @@ export async function rescue(input: RescueInput): Promise<Rescued> {
       if (done !== undefined) return done
     }
   }
+  // A body of unknown size never had a content read, so if the network read fails it stays failed.
   const network = await networkFromFrames(input, owner)
   const done = finish(network, VIA_NETWORK)
   if (done !== undefined) return done

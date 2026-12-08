@@ -297,6 +297,57 @@ test(
   },
 )
 
+test(
+  'a resource that the resource tree does not list is read through the network, not the content read',
+  BROWSER_TEST,
+  async () => {
+    await withRun(
+      () => ({
+        // The script's `fetch` makes a resource that the frame's resource tree does not list, so Chrome
+        // reports no `contentSize` for it. Cache answers of listed resources do report one (0 for a
+        // revalidated 304), so they keep the content read.
+        '/page.html': page('<script>fetch("/f.png")</script>'),
+        '/f.png': png({ headers: CACHED }),
+      }),
+      async ({ site, tab, client }) => {
+        const [a] = site.origins
+        await limited('page', navigate(tab, `${a}/page.html`))
+        const request = tab.table.byUrl(`${a}/f.png`)[0]
+        const { session } = tab.page
+        const tree = await session.send<{ frameTree: { resources?: Array<{ url: string }> } }>(
+          'Page.getResourceTree',
+        )
+        assert.equal(
+          tree.frameTree.resources?.some(({ url }) => url === `${a}/f.png`),
+          false,
+        )
+        const methods: string[] = []
+        const watching = {
+          ...session,
+          async send(method: string, params?: object, options?: object) {
+            methods.push(method)
+            return session.send(method, params, options)
+          },
+        } as typeof session
+        const rescued = await limited(
+          'rescue',
+          rescue({
+            url: `${a}/f.png`,
+            reason: 'size-unknown',
+            owner: { session: watching, frameId: request?.frameId },
+            top: undefined,
+            ancestors: () => ancestorsInOrigin(tab, client, request?.frameId ?? ''),
+            limits: { resourceBytes: MEBIBYTE, messageChars: 32 * MEBIBYTE },
+          }),
+        )
+        assert.equal(rescued.kind === 'bytes' && rescued.via, 'network')
+        assert.deepEqual(Buffer.from((rescued as { bytes: Uint8Array }).bytes), PIXEL)
+        assert.equal(methods.includes('Page.getResourceContent'), false)
+      },
+    )
+  },
+)
+
 test('a body over the load limit is read by the network read in pieces', BIG_TEST, async () => {
   const big = pngOfSize(70 * MEBIBYTE)
   await withRun(
