@@ -18,7 +18,6 @@ Todos that can be claimed once everything in their `Depends on` is in `done/`. C
 | [B11h](B11h-fragment-url-in-svg-reference-properties-only.md) | A fragment-only `url()` is kept only in SVG reference properties (D165) |
 | [B11i](B11i-e8-css-spike-cases-as-test-rows.md) | The 14 CSS cases of the E8 spike as test rows |
 | [B12h](B12h-page-fetch-follow-ups.md) | Page fetch: a 30 s deadline per resource, prefixed handles, a hardened fetch stage (D166, D170) |
-| [B12d](B12d-fonts.md) | Fonts: embed, local, omit; hoist out of shadow trees |
 | [B12e](B12e-media-option.md) | Video and audio by the `media` option; a video's current frame as its poster |
 | [B12f](B12f-list-refused-and-empty-resources.md) | Refused and empty resources appear in `Report.resources` with computed bytes and hash; a header hash must be 64 lowercase hex or `INVALID_INPUT` (D106, D109) |
 | [B12g](B12g-avif-and-heic-brand-sniffing.md) | AVIF and HEIC told apart from MP4 by their compatible brands, with a longer head (D108) |

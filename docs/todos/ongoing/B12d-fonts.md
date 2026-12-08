@@ -5,11 +5,11 @@
 | Field | Value |
 |---|---|
 | ID | `B12d` |
-| Status | `ready` |
+| Status | `ongoing` |
 | Plan | [packmein v1](../../plans/packmein-v1.md), sections 5.3, 5.7, 7.2 and 9.2 (row 11 onward, resources); decisions D12, D16 and D27 |
 | Depends on | B11d, B12a |
 | ADRs | None |
-| Branch | `feat/b12d-fonts` |
+| Branch | `feat/b12d` |
 | PR title | `feat(core): embed fonts by option and hoist font-face rules out of shadow trees` |
 | Size | M planned (about 300 lines of source, 450 of tests); expect L |
 | PR | — |
