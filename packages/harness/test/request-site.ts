@@ -1,11 +1,9 @@
 // A small site for the request-table tests: pages and files held in memory, served on two origins
 // (127.0.0.1 and localhost, one port) so that frames cross origins, with the redirects, cache
 // headers and hanging answers that the fixture server does not have. Local only, like the fixtures.
-import { randomBytes } from 'node:crypto'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import type { Duplex } from 'node:stream'
-import { crc32 } from 'node:zlib'
 
 export interface SiteFile {
   status?: number
@@ -18,8 +16,6 @@ export interface SiteFile {
   silent?: boolean
   /** Wait this long before answering. */
   delayMs?: number
-  /** Changes the answer for one request, as a server that varies on a request header does. */
-  vary?: (request: { accept: string | undefined; hit: number }) => Partial<SiteFile> | undefined
 }
 
 export interface Site {
@@ -40,17 +36,6 @@ export const PIXEL = Buffer.from(
   'base64',
 )
 
-/** A valid PNG with `extra` bytes of a private chunk before its end, so that Chrome reads the whole body. */
-export function pngOfSize(extra: number): Buffer {
-  const body = Buffer.concat([Buffer.from('prVt'), randomBytes(extra)])
-  const length = Buffer.alloc(4)
-  length.writeUInt32BE(extra)
-  const checksum = Buffer.alloc(4)
-  checksum.writeUInt32BE(crc32(body) >>> 0)
-  const end = PIXEL.subarray(PIXEL.length - 12)
-  return Buffer.concat([PIXEL.subarray(0, PIXEL.length - 12), length, body, checksum, end])
-}
-
 /** `files` gets the two origins, so that a page can name the other one; the origins have no other use. */
 export async function startSite(files: (origins: [string, string]) => Record<string, SiteFile>) {
   const origins: [string, string] = ['', '']
@@ -66,11 +51,7 @@ export async function startSite(files: (origins: [string, string]) => Record<str
     agents.set(path, [...(agents.get(path) ?? []), request.headers['user-agent'] ?? ''])
     const { cookie } = request.headers
     if (cookie !== undefined) cookieRequests.push({ path, cookie })
-    const stored = table[path]
-    const file = stored && {
-      ...stored,
-      ...stored.vary?.({ accept: request.headers.accept, hit: served.get(path) as number }),
-    }
+    const file = table[path]
     const answer = () => {
       if (file === undefined) {
         response.writeHead(404, { 'content-type': 'text/plain' }).end('not found')

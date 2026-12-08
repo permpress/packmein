@@ -7,7 +7,7 @@
 | Field | Value |
 |---|---|
 | ID | `C6b` |
-| Status | `ongoing` |
+| Status | `done` |
 | Plan | [packmein v1](../../plans/packmein-v1.md), sections 5.4 and 9.1 ("Still proposed, from E3 and E4"), 9.4 (row C6b) |
 | Depends on | C6a |
 | ADRs | None |
@@ -154,6 +154,10 @@ make ci
 - Opus round 2 (independent). Fixed: a client that ended was read as a miss; decoded text without a charset could be Latin-1; a slow server could hold a place for good; any command error was retried from an ancestor; rescued bytes were charged to the eager budget; a hostile resource tree could throw.
 - Readability: a fresh Opus subagent given the diff and the skill; its findings are in their own commit.
 - Prose: drafted with the writing rules and reviewed by a fresh Opus subagent with `writing-review` (independent, not a self-review). Its fixes are applied.
+
+### Checks
+
+Locally: `pnpm run check-code`; the whole cdp suite (312 cases); and the Chrome files `cdp-bytes-fallback` (10 cases), `cdp-bytes`, `cdp-capture-resources` and `cdp-capture-frames`, one at a time. The sharded GitHub run, Bun included, is the gate. There is no changeset (D23).
 
 ### Open
 

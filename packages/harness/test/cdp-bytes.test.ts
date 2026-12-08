@@ -3,9 +3,11 @@
 // serve, and those that it must name as misses.
 import assert from 'node:assert/strict'
 import { Buffer } from 'node:buffer'
+import { randomBytes } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { crc32 } from 'node:zlib'
 import {
   type ByteFetcher,
   type ByteFetcherOptions,
@@ -17,7 +19,7 @@ import {
 import { FIXTURES_ROOT } from '../src/manifest.ts'
 import { closeTab, openTab, type Tab, withCdpClient } from './cdp-helpers.ts'
 import { BROWSER_TEST } from './offline-helpers.ts'
-import { PIXEL, pngOfSize, type Site, type SiteFile, startSite } from './request-site.ts'
+import { PIXEL, type Site, type SiteFile, startSite } from './request-site.ts'
 import { withinLimit } from './step-limit.ts'
 
 const MEBIBYTE = 1024 * 1024
@@ -99,6 +101,17 @@ async function recordOf(fetcher: ByteFetcher, url: string) {
   const items = await collectRecords(fetcher.fetchResource({ url, frame: 0, kind: 'image' }))
   assert.equal(items.length, 1, `${url}: a record and no chunk`)
   return items[0] as Extract<CaptureItem, { kind: 'resource' }>
+}
+
+/** A valid PNG with `extra` bytes of a private chunk before its end, so that Chrome reads the whole body. */
+function pngOfSize(extra: number): Buffer {
+  const body = Buffer.concat([Buffer.from('prVt'), randomBytes(extra)])
+  const length = Buffer.alloc(4)
+  length.writeUInt32BE(extra)
+  const checksum = Buffer.alloc(4)
+  checksum.writeUInt32BE(crc32(body) >>> 0)
+  const end = PIXEL.subarray(PIXEL.length - 12)
+  return Buffer.concat([PIXEL.subarray(0, PIXEL.length - 12), length, body, checksum, end])
 }
 
 const svgWithScript = Buffer.from(
