@@ -21,7 +21,7 @@ Make the walker read what a reader sees in a form: checked boxes and radios, sel
 ## Context
 
 - Plan section 7.2: "Declared form, dialog, shadow and canvas state" must pass on every fixture. Section 5.3: `formText` default false. Section 5.6: secrets never saved.
-- [B10](B10-page-walker-and-bundle.md): input values and textarea text are never recorded; `formText: true` is unsupported in a page. [B15a](B15a-secret-fields-in-markup.md): the lists, exported as `isSecretField` and `isTypedText`. [B15b](B15b-write-form-state.md): the serializer side.
+- [B10](B10-page-walker-and-bundle.md): input values and textarea text are never recorded; `formText: true` is unsupported in a page. [B15a](../done/B15a-secret-fields-in-markup.md): the lists, exported as `isSecretField` and `isTypedText`. [B15b](B15b-write-form-state.md): the serializer side.
 - [B7](../done/B7-state-and-cost-measures.md) and `packages/harness/src/state.ts`: what the measure reads. `compareState` has no option filter, and `details` is not read.
 - [E2](../../research/capture-engine/hostile-round-trip.md): form clobbering (a control named `id`, `attributes`, `value` or `checked`) broke a naive read. E10's call rules apply.
 
@@ -46,7 +46,7 @@ Make the walker read what a reader sees in a form: checked boxes and radios, sel
 
 ## What it does (proposals)
 
-- B10 records no `value` attribute on any input. This todo restores it for `checkbox`, `radio`, `button`, `submit`, `reset` and `image`, the types that [B15a](B15a-secret-fields-in-markup.md) keeps. After the elements are recorded, one `state` record per control: `checked` for `checkbox` and `radio`; `selected` per `option`; `value` for text-like inputs and `textarea` only when `formText` is true; `open` for `dialog` and `details`. All reads use saved getters.
+- B10 records no `value` attribute on any input. This todo restores it for `checkbox`, `radio`, `button`, `submit`, `reset` and `image`, the types that [B15a](../done/B15a-secret-fields-in-markup.md) keeps. After the elements are recorded, one `state` record per control: `checked` for `checkbox` and `radio`; `selected` per `option`; `value` for text-like inputs and `textarea` only when `formText` is true; `open` for `dialog` and `details`. All reads use saved getters.
 - A control for which `isSecretField` is true is not read at all. Its value never leaves the page. The walker returns the count so the report holds `state-dropped`.
 - A `select` with a secret `autocomplete` is skipped with its options.
 - A dialog opened with `showModal()` matches `:modal`. It is recorded as open, and `state-dropped` names `modal dialog`, because written non-modal it renders elsewhere.
