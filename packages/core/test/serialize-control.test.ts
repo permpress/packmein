@@ -10,6 +10,7 @@ import {
   lossCodes,
   serializePage,
   serializeRoot,
+  typedTextContext,
   withFrames,
   withShadow,
 } from './helpers.ts'
@@ -110,11 +111,10 @@ test('a kept link address with a control character is replaced and noted', () =>
 })
 
 test('text in pre and textarea is replaced and a script is not written', () => {
-  const result = serializePage([
-    h('pre', {}, 'a\fb'),
-    h('textarea', {}, 'c\vd'),
-    h('script', {}, 'e\ff'),
-  ])
+  const result = serializePage(
+    [h('pre', {}, 'a\fb'), h('textarea', {}, 'c\vd'), h('script', {}, 'e\ff')],
+    { context: typedTextContext() },
+  )
   assert.equal(bodyHtml(result), '<pre>a�b</pre><textarea>c�d</textarea>')
   assert.deepEqual(lossCodes(result), ['control-character-replaced', 'element-dropped-by-policy'])
   assert.equal(result.losses[0]?.detail, '#text (2)')

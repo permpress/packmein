@@ -14,7 +14,7 @@
 
 ## Goal
 
-Make the serializer write the `state` records it drops today. A `checked`, `selected`, `value` or `open` record becomes the matching attribute or text, with the secret and `formText` rules of [B15a](B15a-secret-fields-in-markup.md) applied to state as they are to markup. The walker that produces the records is [B15c](B15c-walk-form-state.md).
+Make the serializer write the `state` records it drops today. A `checked`, `selected`, `value` or `open` record becomes the matching attribute or text, with the secret and `formText` rules of [B15a](../done/B15a-secret-fields-in-markup.md) applied to state as they are to markup. The walker that produces the records is [B15c](B15c-walk-form-state.md).
 
 ## Context
 
@@ -91,7 +91,7 @@ Plan sections 5.6 and 9.2; `docs/agents/layout.md`; `packages/core/README.md`.
 
 ## Risks and open questions
 
-- **Owner:** with `formText` false, are markup `value` defaults "typed text"? Our reading: yes, as in [B15a](B15a-secret-fields-in-markup.md).
+- **Owner:** with `formText` false, are markup `value` defaults "typed text"? Our reading: yes, as in [B15a](../done/B15a-secret-fields-in-markup.md).
 - **A window of `partial`.** Until B16, any withheld secret or typed text makes the file `partial`, as D33 says.
 
 ## Definition of done

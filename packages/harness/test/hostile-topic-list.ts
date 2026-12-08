@@ -56,5 +56,6 @@ export const TOPIC_FILES: string[][] = [
     'text that changes in a file',
     'page head and body',
     'address secrets',
+    'form secrets',
   ],
 ]

@@ -75,6 +75,7 @@ export function writePages(
   const { html, tree } = serializeFrame(top.frame, top.ops, {
     frames,
     frameDepth,
+    formText: false,
     resources: new Map(resources.map((record) => [record.handle, record])),
     tokenPrefix: chooseTokenPrefix([]),
     nextToken: createTokenCounter(),

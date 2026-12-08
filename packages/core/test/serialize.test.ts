@@ -21,6 +21,7 @@ import {
   SCAFFOLD_HEAD,
   serializePage,
   serializeRoot,
+  typedTextContext,
   withShadow,
 } from './helpers.ts'
 
@@ -116,7 +117,7 @@ test('attribute values are double-quoted and escaped', () => {
 
 test('pre, listing and textarea get one more newline in the string and none in the tree', () => {
   for (const name of ['pre', 'listing', 'textarea']) {
-    const result = serializePage([h(name, {}, '\n\nx')])
+    const result = serializePage([h(name, {}, '\n\nx')], { context: typedTextContext() })
     assert.equal(bodyHtml(result), `<${name}>\n\n\nx</${name}>`)
     const element = (result.tree.root.children[1] as TreeElement).children[0] as TreeElement
     assert.deepEqual(element.children, ['\n\nx'])
@@ -508,6 +509,7 @@ test('a quirks-mode frame is written as standards, with a loss', () => {
 
 test('title and textarea keep their text and lose element children', () => {
   const result = serializePage([h('textarea', {}, 'a', h('b', {}, 'x'), 'c')], {
+    context: typedTextContext(),
     head: [h('title', {}, 't', h('b', {}, 'x'))],
   })
   assert.equal(result.html.includes('<title>t</title>'), true)

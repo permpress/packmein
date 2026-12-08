@@ -48,7 +48,10 @@ export async function runPage(
   page: Piece,
   tamper?: Tamper,
 ): Promise<SeedRun> {
-  const outcome = await runPack(session, itemsOf(page), { randomHex: nonceSource(seed) })
+  const outcome = await runPack(session, itemsOf(page), {
+    randomHex: nonceSource(seed),
+    options: { formText: true },
+  })
   if (tamper && outcome.bytes)
     outcome.bytes = new TextEncoder().encode(tamper(decode(outcome.bytes)))
   return { seed, page, outcome, faults: await faultsOf(session, outcome) }

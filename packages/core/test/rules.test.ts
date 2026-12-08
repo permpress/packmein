@@ -18,7 +18,15 @@ import {
   SHADOW_HOST_ELEMENTS,
   VOID_ELEMENTS,
 } from '../src/rules.ts'
-import { bodyHtml, contextFor, h, iframeOf, loadedResource, serializePage } from './helpers.ts'
+import {
+  bodyHtml,
+  contextFor,
+  h,
+  iframeOf,
+  loadedResource,
+  serializePage,
+  typedTextContext,
+} from './helpers.ts'
 
 test('every scripting, head-hazard, embedding and lookalike element is dropped', () => {
   const dropped = [
@@ -46,7 +54,10 @@ test('every void element is written without an end tag', () => {
 
 test('every element that parsers trim a newline from gets one more', () => {
   for (const name of LEADING_NEWLINE_ELEMENTS)
-    assert.equal(bodyHtml(serializePage([h(name, {}, '\nx')])), `<${name}>\n\nx</${name}>`)
+    assert.equal(
+      bodyHtml(serializePage([h(name, {}, '\nx')], { context: typedTextContext() })),
+      `<${name}>\n\nx</${name}>`,
+    )
 })
 
 test('a string value on every address attribute is dropped', () => {
