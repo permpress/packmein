@@ -5,11 +5,11 @@
 | Field | Value |
 |---|---|
 | ID | `B15a` |
-| Status | `ready` |
+| Status | `done` |
 | Plan | [packmein v1](../../plans/packmein-v1.md), sections 5.6 and 9.2 (row 11 onward, forms); decision D27 |
 | Depends on | B9a |
 | ADRs | None |
-| Branch | `feat/b15a-secret-fields-in-markup` |
+| Branch | `feat/b15a` |
 | PR title | `feat(core): remove password, hidden, file, payment and one-time-code fields and forgery tokens from markup` |
 | Size | M planned (about 200 lines of source, 350 of tests); expect L |
 | PR | — |
@@ -123,3 +123,47 @@ Plan section 5.6 (the names, once approved) and 9.2; `docs/agents/layout.md`; `p
 - [ ] Prose drafted with `/writing` and reviewed with `/writing-review`
 - [ ] `make check` and `make test` green
 - [ ] Moved `ongoing/` -> `done/` in the last work commit; plan updated; Implementation Record added
+
+## Implementation Record (2026-12-08)
+
+### What was built
+
+- `packages/core/src/rules.ts` holds the lists as data (`SECRET_INPUT_TYPES`, `SECRET_AUTOCOMPLETE`, `LABEL_INPUT_TYPES`, `FORGERY_TOKEN_NAMES`, `FORGERY_META_NAMES`, `SECRET_DATA_WORDS`) and the functions `isSecretField`, `isTypedText`, `isSecretDataAttribute`, `isEditableText` and `isEditableAfter`.
+- `packages/core/src/serialize-form.ts` (new) applies them. `serialize.ts` calls it for every written element, the `body`, and the text nodes. `SerializeContext.formText` is required, and `pack` passes `options.formText === true`.
+- `isSecretField` and `isTypedText` are exported from `index.ts` for B15c.
+- Each removal is noted as `state-dropped`, named by element (`input`, `meta`, `textarea`, `option`), by `data-*` attribute name, or `contenteditable`. Values are never named.
+- Tests: `serialize-secrets.test.ts` (32 cases, a case per list member), `pack-secrets.test.ts` (3), and the harness topic `form secrets` (two hostile cases with `formText` off and on, checked by the real verifier and the byte scan). The planted fault (the `cc-` rule disabled) fails four core tests.
+- The injected bundle was regenerated in its own commits, because core code is part of it.
+
+### Documentation check of the lists (step 1)
+
+Checked on 2026-12-08 against: Spring Security CSRF reference (`_csrf` field and meta), Laravel 12 CSRF page (`_token`, `csrf-token` meta), Django CSRF how-to (`csrfmiddlewaretoken`), Rails `csrf_meta_tags` (`csrf-param`, `csrf-token`), ASP.NET Core anti-forgery page (`__RequestVerificationToken`), Flask-WTF configuration (`csrf_token`) and Tornado security guide (`_xsrf`). The Rails `authenticity_token` field name comes from Rails' default `request_forgery_protection_token`, which the API page does not state.
+
+### Deviations
+
+1. The lists shrank where no documentation names the entry: the input names lose `xsrf_token` (Tornado's field is `_xsrf`, added), and the `meta` list loses `xsrf-token` and `authenticity_token`. No framework page documents them as meta names.
+2. `TYPED_TEXT_INPUT_TYPES` is replaced by `LABEL_INPUT_TYPES`: a browser reads any unknown `type` as a text field, so typed text is every type that is not a label type and not secret. This fails closed.
+3. Typed `value` removals and editable text are noted as `state-dropped` too (the todo's rows named it for secrets and the `textarea`), so a page with a prefilled text field is `partial` until B15b and B16 land.
+4. An empty `value=""` and whitespace-only text are removed without a note.
+5. The type, `autocomplete`, `name` and `contenteditable` are read from the first attribute of that name, as a parser does. `contenteditable` on `html` makes the body editable even though the file drops the attribute. `contenteditable` is trimmed when it turns editing on and not when it turns it off.
+6. Existing tests that expected textarea text by default now pass `formText: true` (`typedTextContext` in `helpers.ts`), and two hostile cases that prove escaping of textarea text set the option.
+
+### Open
+
+- `autocomplete` tokens `current-password` and `new-password` are not in the approved list, so a text field holding a revealed password is kept with `formText` on (owner question 1).
+- Real-page secrets, inline text and API keys stay out, as the plan says.
+
+### Scorecard, state fixture (script `scorecard.mjs`), before and after
+
+The rows are identical on all three routes. The walker records no input value and no textarea text, so the serializer has nothing to remove: hand text 1/1/1, state 1, size 0.7681 (FAIL, as before); page and chrome status `complete`, losses `element-dropped-by-policy`, text 1/1/1, pixels 0.9898 (FAIL) and state 0.2 (FAIL), output 1,385 bytes, as before. The state fixture manifest needed no change.
+
+### Reviews
+
+- Opus round one (core source): trimmed `contenteditable=" false"` kept typed text, `contenteditable` on `html` was ignored, an empty `value` made a page `partial`, and a padded input name escaped. All four are fixed with tests. It also suggested `current-password` and `new-password` (owner question 1).
+- Opus round two (independent): see the PR.
+- Readability review (fresh subagent, diff and skill only): side-effecting name `dropsText`, a doubled call, and a few names; fixed in a separate commit.
+- Writing review (fresh subagent, prose diff only): README paragraph split into a list, plan 5.6 and D33 contradictions fixed. The Implementation Record itself is a self-review.
+
+### Verification
+
+`pnpm run check-code` passes. Core 1,150, browser 110, cdp 312 and node 214 tests pass locally. `hostile-topics-1` and `-3` pass in Chrome. CI on GitHub is the gate for the rest.
