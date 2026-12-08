@@ -1,6 +1,6 @@
 # B15a: Remove secrets from form markup
 
-> **Follow-up 2026-12-08 (D184):** the owner added the `autocomplete` tokens `current-password` and `new-password` to the secret list. [B15d](../ready/B15d-password-autocomplete-tokens.md) builds it; questions 2 to 4 of the Open section stay open.
+> **Follow-up 2026-12-08 (D184):** the owner added the `autocomplete` tokens `current-password` and `new-password` to the secret list. [B15d](B15d-password-autocomplete-tokens.md) builds it. D185 (question 2) is built there too; questions 3 and 4 of the Open section stay open.
 >
 > **Decided 2026-12-05 (D56, D58, D64).** D56: the owner chose 'B17 for addresses, B15a for the rest (Recommended)', so this todo also takes `meta` csrf tokens (already below), token-like `data-*` attributes and `contenteditable` text. D58: the owner chose 'Approve as proposed (Recommended)', so the lists below stand: hidden inputs are removed whole; password, payment and one-time-code fields lose the value only; each removal reports `state-dropped`. D64: the owner chose 'Accept both (Recommended)', so removed secret fields use `state-dropped`, which counts as content under D33 until the forms todos land.
 
@@ -152,10 +152,10 @@ Checked on 2026-12-08 against: Spring Security CSRF reference (`_csrf` field and
 
 ### Open
 
-Question 1 was answered on 2026-12-08 (D184, relayed; the option label was not recorded). [B15d](../ready/B15d-password-autocomplete-tokens.md) builds it. Questions 2 to 4 are OPEN owner questions; nobody has decided them.
+Question 1 was answered on 2026-12-08 (D184, relayed; the option label was not recorded). [B15d](B15d-password-autocomplete-tokens.md) builds it. Question 2 was answered the same day (D185). Questions 3 and 4 are OPEN owner questions; nobody has decided them.
 
 1. **`current-password` and `new-password`.** ANSWERED (D184): both count as secret.
-2. **OPEN: `data-*` attribute names in notes.** A removal note names the `data-*` attribute, and a page controls that name (40 characters at most). Should the note name it, or only count the removals?
+2. **ANSWERED (D185, 2026-12-08, relayed; the option label was not recorded): `data-*` attribute names in notes.** A removal note named the `data-*` attribute, and a page controls that name (40 characters at most). Now a note names it only as `data-*`. [B15d](B15d-password-autocomplete-tokens.md) builds it.
 3. **OPEN: confirm the shrunken lists.** Deviation 1 removed `xsrf_token` from the input names and `xsrf-token` and `authenticity_token` from the `meta` names, because no framework page documents them, and added `_xsrf`. D58 approved the lists as proposed; does the owner confirm the smaller lists?
 4. **OPEN: `state-dropped` for `formText: false`.** Typed `value` removals and editable text are noted as `state-dropped` (deviation 3), which counts as content, so a page with a prefilled text field is `partial` until B15b and B16 land. D33 said the case with `formText` off needs no note. Should that removal be an informational loss instead?
 
