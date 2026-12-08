@@ -10,13 +10,13 @@
 | Depends on | C8b, C8d |
 | ADRs | None |
 | Branch | `fix/c8e-metadata-address-ranges` |
-| PR title | `fix(node): refuse whole cloud metadata ranges in every mode` |
+| PR title | `fix(node): refuse whole cloud metadata ranges with and without allowPrivateNetwork` |
 | Size | S (under 200 changed lines) |
 | PR | — |
 
 ## Goal
 
-Make `classifyAddress` return `metadata` for every address in `169.254.0.0/16`, `fd00:ec2::/32`, `fd20:ce::/32` and `fd00:c1::/32`, and keep the exact addresses the table names today (`100.100.100.200`, `168.63.129.16` and the rest). A metadata address stays refused with `allowPrivateNetwork: true` (D47), and now so does the rest of each range.
+Make `classifyAddress` return `metadata` for every address in `169.254.0.0/16`, `fd00:ec2::/32`, `fd20:ce::/32` and `fd00:c1::/32`, and keep the exact addresses the table names today (`100.100.100.200`, `168.63.129.16` and the rest). A metadata address stays refused with `allowPrivateNetwork: true` (D47); so does every other address in each range.
 
 ## Context
 
@@ -27,7 +27,7 @@ Make `classifyAddress` return `metadata` for every address in `169.254.0.0/16`, 
 
 ## Scope
 
-**In scope:** the range table for metadata; the same rule for an address wrapped in a mapped, NAT64 or 6to4 form (the existing wrapping code already classifies the inner IPv4); tests in the node package and the harness; the README paragraph; the note in H1.
+**In scope:** the metadata range list. The same rule for mapped, NAT64 and 6to4 addresses (existing code classifies the inner IPv4). Node and harness tests. The README paragraph and the note in H1.
 
 **Out of scope:** a whole `100.100.0.0/16` or any other range the owner did not name; the other open questions of C8d (defaults, log flooding, `close()`, WebTransport, the supplied-Chrome path); H1's own rewrite.
 
@@ -45,8 +45,8 @@ Make `classifyAddress` return `metadata` for every address in `169.254.0.0/16`, 
 ## Steps
 
 - [ ] Check the dependencies: `ls docs/todos/done/C8b-*.md docs/todos/done/C8d-*.md`.
-- [ ] In `addresses.ts`, write the four ranges with `parseRange` and class `metadata`. Check them before `IPV4_RANGES` and `IPV6_RANGES`, so `169.254.0.0/16` no longer reaches the `local` row. Keep the exact lists for the addresses that no named range holds.
-- [ ] Remove from the exact lists every address that a range now holds, or keep them with a comment; choose one and say so in the commit message.
+- [ ] In `addresses.ts`, write the four ranges with `parseRange` and class `metadata`. Check them before `IPV4_RANGES` and `IPV6_RANGES`, so `169.254.0.0/16` no longer reaches the `local` row.
+- [ ] Remove from the exact lists every address that a range now holds (`169.254.169.254` among them), and say so in the commit message.
 - [ ] Update the comment above the lists: the rule is "ranges and exact addresses".
 - [ ] Add the test rows and the Chrome hosts.
 - [ ] Update `packages/node/README.md` and add the line to H1.
@@ -70,7 +70,7 @@ All rows pass on Node and Bun. No address outside the four ranges and the exact 
 
 ## Tests
 
-At least 14 rows in `egress-addresses.test.ts` (the table above, one input per line of each row, the neighbours included), 2 in the resolver and proxy tests, and the Chrome hosts. Planted fault: take `169.254.0.0/16` out of the metadata ranges; the range rows fail.
+One case per input in the table above (17, neighbours included) in `egress-addresses.test.ts`, 2 in the resolver and proxy tests, and one more Chrome host per range. Planted fault: take `169.254.0.0/16` out of the metadata ranges; the range rows fail.
 
 ## Verification
 
@@ -88,7 +88,6 @@ make test
 ## Risks and open questions
 
 - A private network that uses `169.254.0.0/16` for its own link-local services loses access to them with `allowPrivateNetwork: true`. The owner chose this (D178); the README says so.
-- The owner named three IPv6 ranges and `169.254.0.0/16`. Other clouds' ranges (a whole `100.100.0.0/16`, for example) stay as exact addresses until the owner names them.
 - The `/32` prefixes are the owner's. As of December 2026 the cloud documents give single addresses; the wider prefix is a safety margin, not a documented range.
 
 ## Definition of done
