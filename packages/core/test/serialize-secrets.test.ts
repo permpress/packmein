@@ -90,6 +90,10 @@ test('a payment or one-time-code autocomplete removes the value even with formTe
     'one-time-code',
     'ONE-TIME-CODE',
     'cc-name',
+    'current-password',
+    'new-password',
+    'section-login CURRENT-PASSWORD',
+    'new-password webauthn',
   ]
   for (const autocomplete of tokens) {
     const html = body(h('input', { type: 'text', autocomplete, value: 'PLANTED' }), true)
@@ -100,6 +104,19 @@ test('a payment or one-time-code autocomplete removes the value even with formTe
   }
   assert.equal(isSecretField({ autocomplete: 'off', type: 'text' }), false)
   assert.equal(isSecretField({ autocomplete: 'name' }), false)
+})
+
+test('a password token empties a textarea and an unrelated token keeps the value', () => {
+  for (const token of ['current-password', 'new-password']) {
+    const area = h('textarea', { autocomplete: token }, 'PLANTED-AREA')
+    assert.equal(body(area, true).includes('PLANTED-AREA'), false, token)
+    const text = h('input', { type: 'text', autocomplete: token, value: 'PLANTED' })
+    assert.equal(body(text).includes('PLANTED'), false, `${token}, formText off`)
+  }
+  for (const autocomplete of ['username', 'off']) {
+    const html = body(h('input', { type: 'text', autocomplete, value: 'Ada' }), true)
+    assert.equal(html, `<input type="text" autocomplete="${autocomplete}" value="Ada">`)
+  }
 })
 
 test('autocomplete off does not rescue a password', () => {
@@ -385,7 +402,7 @@ test('the mirror of a secret select shows nothing, and that of another select st
 
 test('the lists are the approved ones', () => {
   assert.deepEqual([...SECRET_INPUT_TYPES], ['password', 'hidden', 'file'])
-  assert.deepEqual([...SECRET_AUTOCOMPLETE], ['one-time-code'])
+  assert.deepEqual([...SECRET_AUTOCOMPLETE], ['one-time-code', 'current-password', 'new-password'])
   assert.deepEqual(
     [...FORGERY_TOKEN_NAMES],
     [

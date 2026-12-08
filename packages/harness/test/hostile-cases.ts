@@ -638,6 +638,13 @@ const FORM_SECRET_BODY: (Piece | string)[] = [
   el('input', { type: 'file', value: 'planted-form-3' }),
   el('input', { type: 'text', autocomplete: 'section-pay cc-number', value: 'planted-form-4' }),
   el('input', { autocomplete: 'one-time-code', value: 'planted-form-5' }),
+  el('input', { type: 'text', autocomplete: 'current-password', value: 'planted-form-13' }),
+  el('input', {
+    type: 'text',
+    autocomplete: 'section-login NEW-PASSWORD',
+    value: 'planted-form-14',
+  }),
+  el('textarea', { autocomplete: 'new-password' }, 'planted-form-15'),
   el('input', { type: 'text', name: 'csrfmiddlewaretoken', value: 'planted-form-6' }),
   el('textarea', { autocomplete: 'cc-csc' }, 'planted-form-7'),
   el(

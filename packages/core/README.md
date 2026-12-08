@@ -40,7 +40,7 @@ console.log(ERROR_CODES.includes(code)) // true
 The serializer removes secrets from markup for every capture route (plan 5.6) and notes each removal as `state-dropped`, named by element or attribute and never by value.
 
 - An `input` of type `hidden`, and a `meta` named `csrf-token`, `csrf-param` or `_csrf`, are removed whole.
-- An `input` loses its `value` when its type is `password` or `file`, when its `autocomplete` holds `one-time-code` or a token starting `cc-`, or when its name is a framework's forgery field: `authenticity_token`, `csrfmiddlewaretoken`, `_token`, `__RequestVerificationToken`, `_csrf`, `csrf_token` or `_xsrf`.
+- An `input` loses its `value` when its type is `password` or `file`, when its `autocomplete` holds `one-time-code`, `current-password`, `new-password` or a token starting `cc-`, or when its name is a framework's forgery field: `authenticity_token`, `csrfmiddlewaretoken`, `_token`, `__RequestVerificationToken`, `_csrf`, `csrf_token` or `_xsrf`.
 - A `textarea` with one of those signals loses its text, and a `select` with one loses `selected` on its options.
 - A `data-*` attribute is removed when a hyphen-separated word of its name is `token`, `csrf`, `xsrf`, `secret`, `password`, `passwd`, `auth`, `apikey`, `credential` or `session`. The two words `api` and `key` together also match.
 
