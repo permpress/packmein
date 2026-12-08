@@ -99,7 +99,7 @@ Questions 2 to 6 of the C6b record stay open; this todo decides none of them.
 ### What was built
 
 - `packages/cdp/src/fallbacks.ts`: `fromContent` now runs `Page.getResourceContent` only when `Page.getResourceTree` reports a `contentSize` that fits in one message. A size that is missing, or a tree that Chrome cannot give, is a miss, so `rescue` goes to the network read. When that read gives nothing, the resource stays failed: the content read is not tried afterwards. A size over the limit already went to the network read.
-- `packages/cdp/test/fallbacks.test.ts`: the `content` helper now reports a small size by default, and takes `null` for no size. Three new rows: no `contentSize` for a binary and a text answer (network read, no content call), no size and a failing network read (the resource is `none`), and a resource tree that fails. The fetcher tests answer the tree too.
+- `packages/cdp/test/fallbacks.test.ts`: the `content` helper now reports a small size by default, and takes `null` for no size. Four new rows (the fourth pins that a size of 0 counts as known): no `contentSize` for a binary and a text answer (network read, no content call), no size and a failing network read (the resource is `none`), and a resource tree that fails. The fetcher tests answer the tree too.
 - `packages/harness/test/cdp-bytes-fallback.test.ts`: one Chrome case. A page's `fetch` makes a cached image that the frame's resource tree does not list, so Chrome gives no `contentSize`. `rescue` reads it through the network (`via: 'network'`) and sends no `Page.getResourceContent`.
 - `packages/cdp/README.md`: the fallback table and the limits line describe the new order.
 
@@ -109,6 +109,7 @@ Questions 2 to 6 of the C6b record stay open; this todo decides none of them.
 - A revalidated 304 image reports `contentSize: 0` in Chrome, not a missing size. Zero counts as a known small size, as the todo's table says ("a miss with a small known size"), so the existing 304 Chrome case still gets `via: 'content'`. If that image were large, its content read could still come back as one message. This is owner question 1 below.
 - The rule is keyed on `contentSize`, not on the miss reason: every rescuable reason that does not already skip the content read (`empty-304`, `empty-body`, `deferred`, `bad-body`, `read-failed`, `size-unknown`) goes to the network read when Chrome reports no size.
 - The Chrome case shows the mechanism (a `fetch`ed resource absent from the tree), not a cache answer: listed cache answers report a size, so they keep the content read. The first-round Opus review rated the 0 size high: a large revalidated image would still be read as one message.
+- Coverage given up, as D180 accepts: a resource with no size (a `fetch` or XHR answer, a failed tree call) whose network read fails is now `none`; the content read used to rescue it, and decoded text of unknown size no longer stands in for it.
 - The size check stays inside `fromContent` instead of `rescue`, because `orMiss` there already turns a failed tree call into a miss and lets a closed client through.
 
 ### Open

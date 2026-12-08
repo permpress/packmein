@@ -449,7 +449,7 @@ export async function rescue(input: RescueInput): Promise<Rescued> {
       if (done !== undefined) return done
     }
   }
-  // A failed network read leaves the resource failed: the content read is never tried after it.
+  // A body of unknown size never had a content read, so if the network read fails it stays failed.
   const network = await networkFromFrames(input, owner)
   const done = finish(network, VIA_NETWORK)
   if (done !== undefined) return done
