@@ -159,6 +159,22 @@ The hook finds the request by its address, which may be the final one or any ste
 - **Revalidation.** A 304 answer inside one document arrives as a 200 with the cached body, and is read. A 304 for a second document has an empty body and is a miss.
 - **Memory.** A body is held as the reply string, the parsed message and the bytes, and the memory spool keeps those bytes without a copy. Until a file spool exists, a page lives in memory.
 
+### Fallbacks after a miss
+
+When the load-time read misses, `outcomeOf(url)` tries three more methods in order and stops at the first answer that passes the checks. Pass `tab` to `createByteFetcher` so that a refused read can be retried from an ancestor frame and a `blob:` can be read in the main frame. If every method misses, the resource stays `failed` and nothing is fetched from the host: a fetch from the host would skip Chrome's cookie rules, its proxy and the egress policy.
+
+| Step | Method                                                                                                                               | `via`            | When                                                                                                                                                                                              |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------ | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1    | `Page.getResourceContent` of the request's frame                                                                                     | `content`        | Binary bytes are served at once. A text type comes back decoded by Chrome, so it is kept aside and used only if the network read also fails. Skipped for `text-recoded` and `too-large-for-load`. |
+| 2    | `Network.loadNetworkResource` with `includeCredentials: false` and the cache allowed, read with `IO.read` in pieces of at most 4 MiB | `network`        | Refused for a status of 400 or more, a 206, a failed load or an empty body (a 204 may be empty). One retry from the nearest same-origin ancestor frame when the frame's own policy refuses.       |
+| 3    | `fetch` in an isolated world of the frame, returned in slices of 4 MiB                                                               | `isolated-fetch` | Only for `blob:`. Chrome ran it with scripts off too.                                                                                                                                             |
+
+- **Possibly different.** `via: 'content'` of a binary resource is Chrome's own copy. `network` and `isolated-fetch` are a new load or a new read, and may differ from the bytes the page showed: a server that varies on `Accept` or answers each request differently, or a page that a service worker answers (the network read goes around it). `via` alone says so (D74): there is no report field and no loss for it.
+- **Cookies.** `includeCredentials: false` is not "cookies off". With `cookies: 'off'` the browser's own setting holds. With `isolated` the network read may send and store the cookies of the capture's context.
+- **Streams.** Every stream handle is closed with `IO.close`, after success, a failure, an abort or a size over `resourceBytes`. A stream that fails halfway gives no bytes.
+- **Limits.** The result may not exceed `resourceBytes`; a longer one is `oversized`. A content read of a cache answer whose size is unknown comes back as one message, and a message over the client's limit closes the client; a body known to be too large for the load read goes to the network read instead.
+- **`blob:` frame.** A `blob:` is read in the frame of its request if the table has one, otherwise in the main frame. A blob that a cross-origin frame made is not found there.
+
 ## Names re-exported from core
 
 `@packmein/node` and `@packmein/cli` may not depend on `@packmein/core`, so this package re-exports the names they need from `src/reexports.ts`.

@@ -35,6 +35,19 @@ export {
   walkTopFrame,
 } from './driver.ts'
 export {
+  fromBlob,
+  fromContent,
+  fromNetwork,
+  type Place,
+  type Rescued,
+  type RescueInput,
+  rescue,
+  VIA_CONTENT,
+  VIA_ISOLATED_FETCH,
+  VIA_NETWORK,
+} from './fallbacks.ts'
+export { ancestorsInOrigin } from './frame-ancestors.ts'
+export {
   type BrowserFrame,
   type ChildFrames,
   type ChildFramesOptions,
@@ -46,6 +59,7 @@ export {
   type WalkRequest,
   walkFrame,
 } from './frames.ts'
+export { closeStream, IO_READ_BYTES, readStream, type StreamResult } from './io-stream.ts'
 export {
   type CaptureTab,
   denyDownloads,

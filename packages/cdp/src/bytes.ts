@@ -11,6 +11,9 @@ import {
 import { type BodyOutcome, decideBeforeReading, isNetworkUrl, readBody } from './body.ts'
 import { splitIntoPieces, toChunks } from './chunks.ts'
 import type { CdpClient } from './client.ts'
+import { canRescue, type Place, type RescueVia, rescue } from './fallbacks.ts'
+import { ancestorsInOrigin } from './frame-ancestors.ts'
+import type { CaptureTab } from './navigate.ts'
 import type { RequestRecord, RequestTable } from './requests.ts'
 
 /** The most spool bytes that are read before a load's bytes are left for a later method (a number of ours; the real-page run measures it). */
@@ -41,6 +44,12 @@ export interface ByteFetcherOptions {
    * client's limit: the transport has a byte limit of its own (the transport counts bytes). Default: the client's.
    */
   maxMessageChars?: number | undefined
+  /**
+   * The capture's page and target tree. The fallbacks use them to find the main frame, where a
+   * `blob:` is read, and the ancestors of a frame whose network read was refused. Without it a
+   * request's own frame is the only place tried.
+   */
+  tab?: Pick<CaptureTab, 'page' | 'tree'> | undefined
 }
 
 /**
@@ -48,7 +57,14 @@ export interface ByteFetcherOptions {
  * Only a `miss` can be rescued by a method that runs after this one.
  */
 export type ByteOutcome =
-  | { kind: 'loaded'; key: string; size: number; mediaType: string | undefined }
+  | {
+      kind: 'loaded'
+      key: string
+      size: number
+      mediaType: string | undefined
+      /** The method that gave the bytes. Anything but `load` may differ from what the page showed. */
+      via: typeof VIA_LOAD | RescueVia
+    }
   | Exclude<BodyOutcome, { kind: 'bytes' }>
 
 function requireWholeNumber(name: string, value: number, min: number): void {
@@ -94,6 +110,17 @@ function untilAborted<T>(work: Promise<T>, signal: AbortSignalLike | undefined):
   })
 }
 
+/** One signal that aborts when `signal` (any object with the abort interface) or `stop` does. */
+function untilEither(signal: AbortSignalLike | undefined, stop: AbortSignal): AbortSignal {
+  if (signal === undefined) return stop
+  const either = new AbortController()
+  const abort = () => either.abort(new PackmeinError('ABORTED', 'the capture was aborted'))
+  if (signal.aborted) abort()
+  signal.addEventListener('abort', abort, { once: true })
+  stop.addEventListener('abort', abort, { once: true })
+  return either.signal
+}
+
 /** The address of a request from the packer, which may be a getter or a Proxy: read once, and refused unless it is text. */
 function urlOf(request: ResourceRequest): string {
   let url: unknown
@@ -129,6 +156,8 @@ export class ByteFetcher {
   readonly #limiter: Limiter
   readonly #messageChars: number
   readonly #outcomes = new Map<RequestRecord, Promise<ByteOutcome>>()
+  readonly #rescues = new Map<string, Promise<ByteOutcome>>()
+  readonly #tab: Pick<CaptureTab, 'page' | 'tree'> | undefined
   readonly #stopping = new AbortController()
   readonly #stopListening: () => void
   /** Spool bytes read or being read, so that a read can be refused before it begins. */
@@ -137,6 +166,7 @@ export class ByteFetcher {
 
   constructor(options: ByteFetcherOptions) {
     this.#client = options.client
+    this.#tab = options.tab
     this.#table = options.table
     this.#resourceBytes = options.resourceBytes ?? DEFAULT_RESOURCE_BYTES
     this.#ownsSpool = options.spool === undefined
@@ -163,22 +193,28 @@ export class ByteFetcher {
    * `miss` outcomes carry the reason. The hook's `frame` is the packer's number for a frame, not
    * Chrome's id, so the requests of every frame are searched.
    */
-  async outcomeOf(url: string): Promise<ByteOutcome> {
+  async outcomeOf(url: string, signal?: AbortSignalLike): Promise<ByteOutcome> {
     this.#refuseAfterStop()
     const records = findRequests(this.#table, url)
     if (records.length === 0) {
-      return { kind: 'miss', reason: isNetworkUrl(url) ? 'not-requested' : 'not-network' }
+      const miss: ByteOutcome = {
+        kind: 'miss',
+        reason: isNetworkUrl(url) ? 'not-requested' : 'not-network',
+      }
+      return this.#rescued(url, undefined, miss, signal)
     }
     // One address may have been asked for twice, a revalidation or another frame's load. Any
     // request that gave bytes serves. Failing that, the latest miss is what a later method can
     // still rescue, and only then the latest outcome of any kind.
     const outcomes = await Promise.all(records.map((record) => this.outcomeOfRecord(record)))
-    return (
-      outcomes.find((outcome) => outcome.kind === 'loaded') ??
-      outcomes.findLast((outcome) => outcome.kind === 'miss') ??
-      // `records` is not empty here, so there is a last outcome.
-      (outcomes.at(-1) as ByteOutcome)
-    )
+    const loaded = outcomes.find((outcome) => outcome.kind === 'loaded')
+    if (loaded !== undefined) return loaded
+    const missIndex = outcomes.findLastIndex((outcome) => outcome.kind === 'miss')
+    if (missIndex >= 0) {
+      return this.#rescued(url, records[missIndex], outcomes[missIndex] as ByteOutcome, signal)
+    }
+    // `records` is not empty here, so there is a last outcome.
+    return outcomes.at(-1) as ByteOutcome
   }
 
   /** Whether the page asked for `url` while it loaded; an address it never asked for has no bytes to give. */
@@ -196,7 +232,10 @@ export class ByteFetcher {
   async stop(): Promise<void> {
     this.#stopListening()
     this.#stopping.abort()
-    const outcomes = await Promise.allSettled(this.#outcomes.values())
+    const outcomes = await Promise.allSettled([
+      ...this.#outcomes.values(),
+      ...this.#rescues.values(),
+    ])
     if (this.#ownsSpool) {
       await this.#spool.release()
       return
@@ -207,6 +246,74 @@ export class ByteFetcher {
         await this.#spool.discard(outcome.value.key)
       }
     }
+  }
+
+  /**
+   * Runs the methods after the load-time read for a miss that they may rescue, once per address.
+   * When none of them answers, the miss stands: the resource is `failed` and nothing is fetched
+   * from the host.
+   */
+  async #rescued(
+    url: string,
+    record: RequestRecord | undefined,
+    miss: ByteOutcome,
+    signal: AbortSignalLike | undefined,
+  ): Promise<ByteOutcome> {
+    if (miss.kind !== 'miss' || !canRescue(url, miss.reason)) return miss
+    const known = this.#rescues.get(url)
+    if (known !== undefined) return known
+    const reason = miss.reason
+    const attempt = this.#limiter
+      .run(() => this.#rescueNow(url, record, reason, miss, signal))
+      .catch((error: unknown) => {
+        // A call that was aborted must not leave its failure for the next caller of the address.
+        this.#rescues.delete(url)
+        throw error
+      })
+    this.#rescues.set(url, attempt)
+    return attempt
+  }
+
+  async #rescueNow(
+    url: string,
+    record: RequestRecord | undefined,
+    reason: Extract<ByteOutcome, { kind: 'miss' }>['reason'],
+    miss: ByteOutcome,
+    signal: AbortSignalLike | undefined,
+  ): Promise<ByteOutcome> {
+    const stopOrAbort = untilEither(signal, this.#stopping.signal)
+    const owner =
+      record?.frameId === undefined
+        ? undefined
+        : ({
+            session: this.#client.session(record.lastSessionId),
+            frameId: record.frameId,
+          } satisfies Place)
+    const top = this.#tab && { session: this.#tab.page.session, frameId: undefined }
+    const rescued = await rescue({
+      url,
+      reason,
+      owner,
+      top,
+      ancestors: () => this.#ancestorsOf(owner?.frameId, record),
+      limits: { resourceBytes: this.#resourceBytes, messageChars: this.#messageChars },
+      signal: stopOrAbort,
+    })
+    if (rescued.kind === 'oversized') return { kind: 'oversized' }
+    if (rescued.kind === 'none') return miss
+    const mediaType = record?.mimeType ?? rescued.mediaType
+    this.#heldBytes += rescued.bytes.length
+    return this.#store(rescued.bytes, mediaType, rescued.via)
+  }
+
+  /** The frames above `frameId` in the same origin, nearest first, each with the session that holds it. */
+  async #ancestorsOf(
+    frameId: string | undefined,
+    record: RequestRecord | undefined,
+  ): Promise<Place[]> {
+    const tab = this.#tab
+    if (tab === undefined || frameId === undefined || record === undefined) return []
+    return ancestorsInOrigin(tab, this.#client, frameId)
   }
 
   #refuseAfterStop(): void {
@@ -242,7 +349,7 @@ export class ByteFetcher {
       messageChars: this.#messageChars,
     }
     const early = decideBeforeReading(record, limits)
-    if (early?.kind === 'bytes') return this.#store(record, early.bytes)
+    if (early?.kind === 'bytes') return this.#store(early.bytes, record.mimeType, VIA_LOAD)
     if (early !== undefined) return early
     const reserved = record.decodedBytes
     if (this.#stopping.signal.aborted || this.#heldBytes + reserved > this.#eagerBudgetBytes) {
@@ -257,7 +364,7 @@ export class ByteFetcher {
         readBody(session, record, limits, this.#stopping.signal),
       )
       if (body.kind !== 'bytes') return body
-      const stored = await this.#store(record, body.bytes)
+      const stored = await this.#store(body.bytes, record.mimeType, VIA_LOAD)
       kept = body.bytes.length
       return stored
     } finally {
@@ -266,7 +373,11 @@ export class ByteFetcher {
     }
   }
 
-  async #store(record: RequestRecord, bytes: Uint8Array): Promise<ByteOutcome> {
+  async #store(
+    bytes: Uint8Array,
+    mediaType: string | undefined,
+    via: typeof VIA_LOAD | RescueVia,
+  ): Promise<ByteOutcome> {
     this.#lastKey += 1
     const key = `${FETCHER_KEY_PREFIX}${this.#lastKey}`
     let index = 0
@@ -280,7 +391,7 @@ export class ByteFetcher {
       await this.#spool.discard(key).catch(() => {})
       throw error
     }
-    return { kind: 'loaded', key, size: bytes.length, mediaType: record.mimeType }
+    return { kind: 'loaded', key, size: bytes.length, mediaType, via }
   }
 
   async *#items(request: ResourceRequest, signal?: AbortSignalLike): AsyncGenerator<CaptureItem> {
@@ -290,7 +401,7 @@ export class ByteFetcher {
     const url = urlOf(request)
     checkAborted()
     this.#refuseAfterStop()
-    const outcome = await untilAborted(this.outcomeOf(url), signal)
+    const outcome = await untilAborted(this.outcomeOf(url, signal), signal)
     checkAborted()
     this.#refuseAfterStop()
     const header = { kind: 'resource', handle: url, url } as const
@@ -300,7 +411,7 @@ export class ByteFetcher {
           ...header,
           status: 'loaded',
           bytes: outcome.size,
-          via: VIA_LOAD,
+          via: outcome.via,
           ...(outcome.mediaType === undefined ? {} : { mediaType: outcome.mediaType }),
         }
         yield* toChunks(url, this.#spool.read(outcome.key), checkAborted)

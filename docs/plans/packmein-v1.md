@@ -641,7 +641,7 @@ E5 and E6 use the owner's Cloudflare account. Proposed limit: one temporary Work
 
 Still **proposed**, from E3 and E4, for the Chrome step's own todos to settle:
 
-- Read bytes when each load finishes, fall back with checks, and flag network re-fetches as possibly different.
+- Read bytes when each load finishes, fall back with checks, and flag network re-fetches as possibly different. Built: C6a reads at load and C6b adds the content and network fallbacks, with `via` as the flag (D74).
 - With page scripts off, the host drives waiting, because page timers never fired.
 - Check markup-bearing data, such as SVG, before encoding it.
 
@@ -742,7 +742,7 @@ Written on 2026-12-05, before any of them started. Section 8 guessed 6 to 9 pull
 | C5b | [C5b](../todos/done/C5b-cdp-frames.md): child frames, cross-origin ones; [C5d](../todos/ready/C5d-frame-capture-follow-ups.md): a failed tree is an error, cheaper owner lookup, four missing Chrome tests (D167, D172) | `frames` fixture |
 | C5c | [C5c](../todos/ready/C5c-cdp-closed-shadow-roots.md): closed shadow roots (on hold for rows 11 onward); [C5e](../todos/done/C5e-report-partial-for-unreadable-closed-roots.md): until it is built, a page with closed roots the route cannot read is `partial` with `shadow-root-dropped` (D174) | `shadow-closed` |
 | C6a | [C6a](../todos/done/C6a-cdp-bytes-at-load.md): bytes read when each load finishes; [C6c](../todos/done/C6c-wire-byte-fetcher-into-chrome-capture.md): the Chrome capture uses the fetcher, so resources are embedded (D173) | Byte-equal to the server's files; `image` and `srcset` score 1 on resources |
-| C6b | [C6b](../todos/ready/C6b-cdp-byte-fallbacks.md): content and network fallbacks, possibly-different flag | E3's miss cases |
+| C6b | [C6b](../todos/done/C6b-cdp-byte-fallbacks.md): content and network fallbacks, possibly-different flag (`via`, D74) | E3's miss cases |
 | C7a | [C7a](../todos/done/C7a-cookies-isolated-and-off.md): cookies `isolated` and `off` | Server sees no cookie with `off` |
 | C8a | [C8a](../todos/done/C8a-egress-policy-research.md): research, proxy or interception (a result page) | Table of cases per design |
 | C8b | [C8b](../todos/ready/C8b-egress-proxy.md): egress address table and checked resolver (design P, D35) | Table and resolver tests |

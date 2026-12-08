@@ -382,6 +382,7 @@ export async function captureTopFrame(
       table: tab.table,
       resourceBytes: options.limits?.resourceBytes,
       spool: options.spool,
+      tab,
     })
     const startedAt = options.startedAt ?? performance.now()
     const navigation = await navigate(tab, url, { ...options, startedAt })

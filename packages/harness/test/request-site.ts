@@ -16,6 +16,8 @@ export interface SiteFile {
   silent?: boolean
   /** Wait this long before answering. */
   delayMs?: number
+  /** Changes the answer for one request, as a server that varies on a request header does. */
+  vary?: (request: { accept: string | undefined; hit: number }) => Partial<SiteFile> | undefined
 }
 
 export interface Site {
@@ -51,7 +53,11 @@ export async function startSite(files: (origins: [string, string]) => Record<str
     agents.set(path, [...(agents.get(path) ?? []), request.headers['user-agent'] ?? ''])
     const { cookie } = request.headers
     if (cookie !== undefined) cookieRequests.push({ path, cookie })
-    const file = table[path]
+    const stored = table[path]
+    const file = stored && {
+      ...stored,
+      ...stored.vary?.({ accept: request.headers.accept, hit: served.get(path) ?? 1 }),
+    }
     const answer = () => {
       if (file === undefined) {
         response.writeHead(404, { 'content-type': 'text/plain' }).end('not found')
