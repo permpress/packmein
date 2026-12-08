@@ -291,17 +291,11 @@ export function resolveStylesheets(
     if (startsWith(address, 'data:') || isKnown(requests, address)) return false
     const timeline = options.fontTimeline
     // Only the top frame has a timeline to doubt: the fonts of another frame are always fetched.
-    if (
-      timeline !== undefined &&
-      'untrusted' in timeline &&
-      frame === TOP_FRAME &&
-      !hasNotedTimeline
-    ) {
+    if (timeline?.kind === 'untrusted' && frame === TOP_FRAME && !hasNotedTimeline) {
       hasNotedTimeline = true
-      tools.append(notes, { code: 'font-timeline-untrusted', detail: timeline.untrusted })
+      tools.append(notes, { code: 'font-timeline-untrusted', detail: timeline.doubt })
     }
-    const timelineSaysNo =
-      timeline !== undefined && 'wasLoaded' in timeline && !timeline.wasLoaded(address, frame)
+    const timelineSaysNo = timeline?.kind === 'trusted' && !timeline.wasLoaded(address, frame)
     const tableSaysNo = wasLoaded !== undefined && !wasLoaded(address)
     return timelineSaysNo || tableSaysNo
   }

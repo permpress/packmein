@@ -230,6 +230,11 @@ function ruleKey(segments: readonly CssSegment[]): string {
     .join('')
 }
 
+/** Whether the rule still holds a `src` descriptor. */
+function hasSource(rule: readonly CssSegment[]): boolean {
+  return /\bsrc\s*:/i.test(rule.filter((segment) => typeof segment === 'string').join(''))
+}
+
 function hasBalancedParentheses(text: string): boolean {
   let open = 0
   for (const char of text) {
@@ -253,13 +258,15 @@ export function holdHoisted(
   // An unclosed parenthesis in a `media` would swallow every rule written after it.
   if (media !== undefined && !hasBalancedParentheses(media)) return
   for (const rule of rules) {
+    // A rule whose sources were all left out says nothing; it would only sit before the document's own rule of that family.
+    if (!hasSource(rule)) continue
     const written = media === undefined ? rule : [`@media ${media}{`, ...rule, '}']
     const key = ruleKey(written)
     if (!hoist.rules.has(key)) hoist.rules.set(key, written)
   }
 }
 
-/** The held rules in order, less those that a document sheet already holds word for word at its top level. */
+/** The held rules in order, less those that a document sheet already holds word for word, at its top level or inside a wrapper. */
 export function hoistedRules(hoist: FontHoist): CssSegment[] {
   // Most pages hold no shadow font rule, and then no document sheet needs to be read again.
   if (hoist.rules.size === 0) return []

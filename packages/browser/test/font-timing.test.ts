@@ -23,12 +23,12 @@ function pageWith(names: readonly string[], overrides: Record<string, unknown> =
 }
 
 const wasLoaded = (timeline: FontTimeline) => {
-  assert.ok('wasLoaded' in timeline, JSON.stringify(timeline))
-  return timeline.wasLoaded
+  assert.equal(timeline.kind, 'trusted')
+  return (timeline as { wasLoaded: (address: string, frame: number) => boolean }).wasLoaded
 }
 
 const doubtOf = (timeline: FontTimeline) =>
-  'untrusted' in timeline ? timeline.untrusted : 'trusted'
+  timeline.kind === 'untrusted' ? timeline.doubt : undefined
 
 test('a font is loaded when the timeline names its address, with or without a fragment', () => {
   const { saved, document } = pageWith(['https://x.test/a.woff2', 'https://x.test/b.eot'])
@@ -50,7 +50,7 @@ test('an empty timeline, a full buffer and one entry short of full are told apar
   const full = pageWith(names(250))
   assert.equal(doubtOf(fontsLoadedBy(full.saved, full.document)), 'buffer-full')
   const almost = pageWith(names(249))
-  assert.equal(doubtOf(fontsLoadedBy(almost.saved, almost.document)), 'trusted')
+  assert.equal(doubtOf(fontsLoadedBy(almost.saved, almost.document)), undefined)
 })
 
 test('a document of another window cannot be read', () => {

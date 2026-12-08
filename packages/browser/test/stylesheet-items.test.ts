@@ -302,7 +302,7 @@ const BASE = 'https://x.test/'
 
 test('a font that the page loaded is fetched and one that it never loaded is left out with no loss', () => {
   const result = resolveStylesheets(tools, [sheet(FONT_RULES, BASE)], [], undefined, {
-    fontTimeline: { wasLoaded: (address) => address.endsWith('a.woff2') },
+    fontTimeline: { kind: 'trusted', wasLoaded: (address) => address.endsWith('a.woff2') },
   })
   assert.deepEqual(
     result.resourceRequests.map((request) => [request.url, request.kind]),
@@ -323,7 +323,7 @@ test('every font is fetched when nothing says which were loaded', () => {
 
 test('an untrusted timeline fetches every font and notes the doubt once', () => {
   const result = resolveStylesheets(tools, [sheet(FONT_RULES, BASE)], [], undefined, {
-    fontTimeline: { untrusted: 'buffer-full' },
+    fontTimeline: { kind: 'untrusted', doubt: 'buffer-full' },
   })
   assert.equal(result.resourceRequests.length, 3)
   assert.deepEqual(result.losses, [{ code: 'font-timeline-untrusted', detail: 'buffer-full' }])
@@ -332,7 +332,7 @@ test('an untrusted timeline fetches every font and notes the doubt once', () => 
 test('an untrusted timeline of the top frame says nothing about the fonts of another frame', () => {
   const frame = sheet(FONT_RULES, BASE, 2)
   const result = resolveStylesheets(tools, [frame], [], undefined, {
-    fontTimeline: { untrusted: 'no-entries' },
+    fontTimeline: { kind: 'untrusted', doubt: 'no-entries' },
   })
   assert.equal(result.resourceRequests.length, 3)
   assert.deepEqual(result.losses, [])
@@ -340,7 +340,7 @@ test('an untrusted timeline of the top frame says nothing about the fonts of ano
 
 test('an untrusted timeline notes nothing when no font reference was decided by it', () => {
   const result = resolveStylesheets(tools, [sheet('p{color:red}', BASE)], [], undefined, {
-    fontTimeline: { untrusted: 'no-entries' },
+    fontTimeline: { kind: 'untrusted', doubt: 'no-entries' },
   })
   assert.deepEqual(result.losses, [])
 })
@@ -348,7 +348,7 @@ test('an untrusted timeline notes nothing when no font reference was decided by 
 test('an untrusted timeline notes nothing for fonts that are left out by option', () => {
   const result = resolveStylesheets(tools, [sheet(FONT_RULES, BASE)], [], undefined, {
     fonts: 'omit',
-    fontTimeline: { untrusted: 'buffer-full' },
+    fontTimeline: { kind: 'untrusted', doubt: 'buffer-full' },
   })
   assert.deepEqual(result.losses, [])
 })
@@ -356,7 +356,7 @@ test('an untrusted timeline notes nothing for fonts that are left out by option'
 test('a font data address is kept whether or not the page is said to have loaded it', () => {
   const rules = '@font-face{font-family:a;src:url(data:font/woff2;base64,AAAA)}'
   const result = resolveStylesheets(tools, [sheet(rules, BASE)], [], undefined, {
-    fontTimeline: { wasLoaded: () => false },
+    fontTimeline: { kind: 'trusted', wasLoaded: () => false },
   })
   assert.equal(result.resourceRequests.length, 1)
 })
@@ -370,7 +370,7 @@ test('a font that an image request already names is kept', () => {
     loaded: true,
   }
   const result = resolveStylesheets(tools, [sheet(FONT_RULES, BASE)], [known], undefined, {
-    fontTimeline: { wasLoaded: () => false },
+    fontTimeline: { kind: 'trusted', wasLoaded: () => false },
   })
   assert.deepEqual(
     result.resourceRequests.map((request) => request.url),

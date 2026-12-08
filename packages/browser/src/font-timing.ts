@@ -17,6 +17,7 @@ function withoutFragment(address: string): string {
 }
 
 /** Why the timeline cannot say which fonts the page loaded. */
+/** `read-failed` covers every other unexpected answer: a document of another window, a missing `performance`, a count or an entry name of the wrong type, and a throwing read. */
 type TimelineDoubt =
   | 'function-missing'
   | 'fonts-loading'
@@ -26,10 +27,10 @@ type TimelineDoubt =
 
 /** What the page's resource timing says about its fonts. */
 export type FontTimeline =
-  | { wasLoaded: (address: string, frame: FrameId) => boolean }
-  | { untrusted: TimelineDoubt }
+  | { kind: 'trusted'; wasLoaded: (address: string, frame: FrameId) => boolean }
+  | { kind: 'untrusted'; doubt: TimelineDoubt }
 
-const untrusted = (doubt: TimelineDoubt): FontTimeline => ({ untrusted: doubt })
+const doubtful = (doubt: TimelineDoubt): FontTimeline => ({ kind: 'untrusted', doubt })
 
 /**
  * Whether the page loaded the font at an address, from its resource timing entries, which list
@@ -49,31 +50,32 @@ export function fontsLoadedBy(saved: SavedGetters, document: Document): FontTime
     documentFonts === undefined ||
     fontSetStatus === undefined
   ) {
-    return untrusted('function-missing')
+    return doubtful('function-missing')
   }
   const loaded = saved.plain() as unknown as Record<string, true | undefined>
   try {
-    if (call(defaultView, document) !== global) return untrusted('read-failed')
+    if (call(defaultView, document) !== global) return doubtful('read-failed')
     // A font that is still downloading has no entry yet, and must not count as unused.
     if (call(fontSetStatus, call(documentFonts, document)) !== 'loaded') {
-      return untrusted('fonts-loading')
+      return doubtful('fonts-loading')
     }
     const timeline = (global as { performance?: unknown }).performance
-    if (typeof timeline !== 'object' || timeline === null) return untrusted('read-failed')
+    if (typeof timeline !== 'object' || timeline === null) return doubtful('read-failed')
     const entries = call(timingEntries, timeline, ['resource'])
     const count = entries.length
-    if (typeof count !== 'number') return untrusted('read-failed')
-    if (count === 0) return untrusted('no-entries')
-    if (count >= DEFAULT_BUFFER_SIZE) return untrusted('buffer-full')
+    if (typeof count !== 'number') return doubtful('read-failed')
+    if (count === 0) return doubtful('no-entries')
+    if (count >= DEFAULT_BUFFER_SIZE) return doubtful('buffer-full')
     for (let at = 0; at < count; at += 1) {
       const name = call(entryName, entries[at] as object)
-      if (typeof name !== 'string') return untrusted('read-failed')
+      if (typeof name !== 'string') return doubtful('read-failed')
       loaded[withoutFragment(name)] = true
     }
   } catch {
-    return untrusted('read-failed')
+    return doubtful('read-failed')
   }
   return {
+    kind: 'trusted',
     wasLoaded: (address, frame) => frame !== TOP_FRAME || loaded[withoutFragment(address)] === true,
   }
 }

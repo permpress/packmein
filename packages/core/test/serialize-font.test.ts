@@ -134,6 +134,14 @@ test('a document rule with the same family and descriptors as a shadow rule come
   assert.ok(body.indexOf('<style>p{}') < documentRule)
 })
 
+test('a shadow rule with no source left is not written', () => {
+  const result = serialize(shadowPage(), [
+    sheet(['p{}']),
+    sheet(['@font-face{font-family:f;}'], { scope: SHADOW }),
+  ])
+  assert.doesNotMatch(result.html, /@font-face/)
+})
+
 test('two shadow roots that declare one family are both written, in order', () => {
   const hosts = [withShadow(h('div'), ['a']), withShadow(h('div'), ['b'])]
   // html 1, head 2, body 3, div 4, shadow root 5, text 6, div 7, shadow root 8.
