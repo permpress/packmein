@@ -25,7 +25,7 @@ Give the Node and Bun route the two storage pieces core leaves to the host. One 
 - `packages/core/src/spool.ts`: the `Spool` and `Sink` interfaces and `memorySpool()`; `pack` "gets output only after verification passed" and says a failed sink leaves incomplete bytes the caller must discard. Plan section 5.2: "A caller that streams output receives it only after verification."
 - [E4](../../research/capture-engine/large-page-memory.md): the spooling packer reached 200 MiB of output, "pack in memory is the shape to avoid", chunks of 256 KiB raw in the design. Decision D26: the spool is bounded only by `resourceBytes` for each resource and the ceiling of 100,000 items (about 24 GiB of chunks), so a host that spools must bound it itself. Decision D18.
 - [C6a](../done/C6a-cdp-bytes-at-load.md): the eager read budget of 1 GiB is a proposal that this spool must be able to enforce.
-- C2a and [C8d](../ongoing/C8d-egress-proxy-and-launcher.md) own the temporary folders of a capture; the spool lives in a folder of its own with mode 0700.
+- C2a and [C8d](../done/C8d-egress-proxy-and-launcher.md) own the temporary folders of a capture; the spool lives in a folder of its own with mode 0700.
 
 ## Scope
 
