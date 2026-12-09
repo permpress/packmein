@@ -62,6 +62,7 @@ import {
   enterElement,
   type FormState,
   INITIAL_FORM_STATE,
+  noteSecretDataAttribute,
   removedWhole,
   removeFormAttributes,
 } from './serialize-form.ts'
@@ -769,6 +770,7 @@ function writeFrame(writer: Writer, source: SourceElement, parent: TreeElement):
   const isCaptured = !('unreadable' in resolved)
   const allowed: Attribute[] = []
   for (const attribute of source.op.attributes) {
+    if (noteSecretDataAttribute(writer.log, attribute.name)) continue
     if (IFRAME_ATTRIBUTES.has(attribute.name)) {
       allowed.push(attribute)
     } else if (isCaptured && isFrameAddress(attribute)) {

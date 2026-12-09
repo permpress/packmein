@@ -111,7 +111,8 @@ test('a password autocomplete token empties a textarea and a text input', () => 
     const area = h('textarea', { autocomplete: token }, 'PLANTED-AREA')
     assert.equal(body(area, true).includes('PLANTED-AREA'), false, token)
     const text = h('input', { type: 'text', autocomplete: token, value: 'PLANTED' })
-    assert.equal(body(text).includes('PLANTED'), false, `${token}, formText off`)
+    assert.equal(body(text, true).includes('PLANTED'), false, `${token}, formText on`)
+    assert.equal(body(text).includes('PLANTED'), false, `${token}, formText off (baseline)`)
   }
 })
 
@@ -260,6 +261,13 @@ test('every data word is removed and near misses stay', () => {
 test('a note never repeats the page-chosen name of a removed data attribute', () => {
   const result = serializePage([h('div', { 'data-token-PLANTED-NAME': 'v' })])
   assert.equal(JSON.stringify(result.losses).includes('PLANTED'), false)
+  assert.deepEqual(result.losses, dropped('data-* (1)'))
+})
+
+test('an iframe notes a removed data attribute without the page-chosen name', () => {
+  const frames = withFrames(contextFor(), [frameInput(1, [])])
+  const result = serializePage([iframeOf(1, { 'data-token-PLANTED': 'v' })], { context: frames })
+  assert.equal(JSON.stringify(result).includes('PLANTED'), false)
   assert.deepEqual(result.losses, dropped('data-* (1)'))
 })
 

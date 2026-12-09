@@ -37,7 +37,7 @@ const SECRET_AUTOCOMPLETE_TOKENS = new Set(['one-time-code', 'current-password',
 const namesSecret = (autocomplete: string | undefined): boolean =>
   (autocomplete ?? '')
     .toLowerCase()
-    .split(/\s+/)
+    .split(/[\t\n\f\r ]+/)
     .some((token) => SECRET_AUTOCOMPLETE_TOKENS.has(token) || token.startsWith('cc-'))
 
 /** What a snapshot says of one document, with the lookups that the state of its elements needs. */

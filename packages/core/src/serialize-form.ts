@@ -88,6 +88,13 @@ const isEmptyValueAttribute = ({ name, value }: Attribute): boolean =>
 /** How a note names a removed `data-*` attribute: a page controls the real name, so the note never repeats it. */
 const DATA_ATTRIBUTES_NOTE = 'data-*'
 
+/** Whether an attribute name is a secret `data-*` one; when it is, the removal is noted without the name. */
+export function noteSecretDataAttribute(log: LossLog, name: string): boolean {
+  if (!isSecretDataAttribute(name)) return false
+  log.note('state-dropped', DATA_ATTRIBUTES_NOTE)
+  return true
+}
+
 /** The attributes of an element that stay, after noting each removal. `state` is the state around the element. */
 export function removeFormAttributes(
   log: LossLog,

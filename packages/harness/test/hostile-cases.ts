@@ -673,7 +673,7 @@ function formSecretCase(name: string, formText: boolean): HostileCase {
     expect: 'released',
     by: 'serializer',
     absent: formText
-      ? [PLANTED_FORM, /selected/]
+      ? [PLANTED_FORM, /namedplant/, /selected/]
       : [
           PLANTED_FORM,
           /namedplant/,
@@ -682,7 +682,7 @@ function formSecretCase(name: string, formText: boolean): HostileCase {
           /typed-in-editor/,
           /typed-in-span/,
         ],
-    absentFromReport: [PLANTED_FORM],
+    absentFromReport: [PLANTED_FORM, /namedplant/],
     losses: ['state-dropped'],
     present: formText
       ? ['typed-by-hand', 'typed-in-editor', 'typed-in-span', 'data-author="Ada"']
