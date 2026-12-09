@@ -72,6 +72,9 @@ export const LOSS_DROPS_CONTENT: Readonly<Record<LossCode, boolean>> = {
   // The `fonts` option asked for no font files: `local` keeps `local()` sources and `omit` writes no
   // `@font-face`. The reader's device falls back to other fonts, which is the option's stated cost (D27).
   'font-omitted': false,
+  // The page's resource timing could not say which fonts it loaded, so every font was fetched. That
+  // costs time and bytes, not content, so the file stays complete (D183).
+  'font-timeline-untrusted': false,
 }
 
 function isKnownCode(code: string): code is LossCode {

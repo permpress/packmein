@@ -82,6 +82,8 @@ interface TimingTools {
   /** `performance.getEntriesByType`; call it with the page's `performance`. */
   readonly timingEntries: SavedFunction<readonly unknown[]> | undefined
   readonly entryName: SavedFunction<string> | undefined
+  /** What started the load; a font that CSS asked for says `css`. */
+  readonly entryInitiator: SavedFunction<string> | undefined
   /** The window that a document belongs to, which tells a page's own document from another's. */
   readonly defaultView: SavedFunction<unknown> | undefined
   /** The document's font set, and its `status`: `loading` while a font is still being fetched. */
@@ -213,6 +215,7 @@ const STYLE_SOURCES: readonly Source[] = [
 const TIMING_SOURCES: readonly Source[] = [
   ['timingEntries', 'Performance', 'getEntriesByType', 'method'],
   ['entryName', 'PerformanceEntry', 'name', 'getter'],
+  ['entryInitiator', 'PerformanceResourceTiming', 'initiatorType', 'getter'],
   ['defaultView', 'Document', 'defaultView', 'getter'],
   ['documentFonts', 'Document', 'fonts', 'getter'],
   ['fontSetStatus', 'FontFaceSet', 'status', 'getter'],

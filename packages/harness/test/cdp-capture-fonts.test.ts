@@ -57,6 +57,27 @@ test(
 )
 
 test(
+  'a page that empties its timeline is not noted on the Chrome route, which has no timeline to read',
+  SLOW_BROWSER_TEST,
+  async () => {
+    const { report, html } = await packFixture('font-clash')
+    const { resources } = (await loadManifest('font-clash')).routes.chrome
+    assert.equal(report.status, 'complete')
+    // The page's script is the only loss; the timeline is not noted.
+    assert.deepEqual(
+      report.losses.map(({ code }) => code),
+      (await loadManifest('font-clash')).routes.chrome.losses,
+    )
+    // Chrome never asked for the shadow root's font, so it is left out and the document's rule is alone.
+    assert.deepEqual(
+      report.resources.map(({ url }) => url),
+      resources.map((address) => fillOrigins(address, served().origins)),
+    )
+    assert.equal(countOf(html, /@font-face/g), 1)
+  },
+)
+
+test(
   'fonts embed fetches only the subsets that Chrome loaded, and there is no loss',
   SLOW_BROWSER_TEST,
   async () => {

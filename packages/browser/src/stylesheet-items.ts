@@ -12,6 +12,7 @@ import {
   rewriteCss,
   type StylesheetRecord,
 } from '@packmein/core'
+import { type FontTimeline, TOP_FRAME } from './font-timing.ts'
 import type { SavedGetters } from './getters.ts'
 import {
   claimCssResource,
@@ -255,10 +256,12 @@ export interface StylesheetOptions {
   fonts?: FontsOption | undefined
   /**
    * The page route's knowledge of which fonts a frame loaded, from its resource timing. A font that
-   * it says was not loaded is left out of its `src` with no loss: the page never used it. The
-   * Chrome route says the same through `wasLoaded`. With neither, every font is fetched.
+   * it says was not loaded is left out of its `src` with no loss: the page never used it. When it
+   * cannot be trusted every font is fetched, and the first font that this decides notes
+   * `font-timeline-untrusted`. The Chrome route says the same through `wasLoaded`. With neither,
+   * every font is fetched.
    */
-  wasFontLoaded?: ((address: string, frame: FrameId) => boolean) | undefined
+  fontTimeline?: FontTimeline | undefined
 }
 
 /**
@@ -282,10 +285,23 @@ export function resolveStylesheets(
   const resolved: CaptureRecord[] = []
   // What relative references in a frame's `style` attributes resolve against; its record comes first.
   const baseOfFrame = tools.plain() as unknown as Record<FrameId, string | undefined>
+  let hasNotedTimeline = false
+  // Notes, once, that a top-frame font is fetched because the timeline could not say if it was used.
+  const noteUntrustedTimeline = (frame: FrameId): void => {
+    const timeline = options.fontTimeline
+    // Only the top frame has a timeline to doubt: the fonts of another frame are always fetched.
+    if (timeline?.kind !== 'untrusted' || frame !== TOP_FRAME || hasNotedTimeline) return
+    hasNotedTimeline = true
+    tools.append(notes, { code: 'font-timeline-untrusted', detail: timeline.doubt })
+  }
+  // A `data:` font has its bytes already, and an address that an image request names is fetched anyway.
+  const isLeftToTimeline = (address: string): boolean =>
+    !startsWith(address, 'data:') && !isKnown(requests, address)
   // A font of an address that the page never asked for is not a lost resource: it was not used.
   const isUnusedFont = (address: string, frame: FrameId): boolean => {
-    if (startsWith(address, 'data:') || isKnown(requests, address)) return false
-    const timelineSaysNo = options.wasFontLoaded?.(address, frame) === false
+    if (!isLeftToTimeline(address)) return false
+    const timeline = options.fontTimeline
+    const timelineSaysNo = timeline?.kind === 'trusted' && !timeline.wasLoaded(address, frame)
     const tableSaysNo = wasLoaded !== undefined && !wasLoaded(address)
     return timelineSaysNo || tableSaysNo
   }
@@ -296,6 +312,7 @@ export function resolveStylesheets(
       if (!isFetchable(address)) return undefined
       // The page never used this font: `'omit'` drops its `src` entry, with no loss and no request.
       if (context === 'font' && isUnusedFont(address, frame)) return 'omit'
+      if (context === 'font' && isLeftToTimeline(address)) noteUntrustedTimeline(frame)
       // An address that no image named and the page never asked for has no bytes: it is left out, not failed.
       if (wasLoaded !== undefined && !isKnown(requests, address) && !wasLoaded(address)) {
         if (!startsWith(address, 'data:')) {
