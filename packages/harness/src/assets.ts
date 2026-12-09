@@ -221,9 +221,11 @@ function cmapTable(): Buffer {
   ])
 }
 
-function fontTables(): [tag: string, data: Buffer][] {
-  // The letters A, B and C are a full, a lower and an upper box, unlike any fallback font.
-  const glyphs = [Buffer.alloc(0), box(0, 700), box(0, 350), box(350, 700)]
+/** The glyphs of A, B and C in a font: by default a full, a lower and an upper box, unlike any fallback font. */
+const BOXES: [Buffer, Buffer, Buffer] = [box(0, 700), box(0, 350), box(350, 700)]
+
+function fontTables(letters: readonly Buffer[]): [tag: string, data: Buffer][] {
+  const glyphs = [Buffer.alloc(0), ...letters]
   const offsets = [0]
   for (const glyph of glyphs) offsets.push((offsets.at(-1) as number) + glyph.length)
   // In tag order, which the table directory requires.
@@ -258,8 +260,8 @@ function checksum(data: Buffer): number {
   return sum
 }
 
-function font(): Buffer {
-  const tables = fontTables()
+function font(letters: readonly Buffer[] = BOXES): Buffer {
+  const tables = fontTables(letters)
   let offset = 12 + tables.length * 16
   let headAt = 0
   const directory = tables.map(([tag, data]) => {
@@ -298,6 +300,8 @@ export function fixtureAssets(): Record<string, Buffer> {
   return {
     ...lazyTiles(),
     'font/boxes.ttf': font(),
+    // The same letters in another order, so that text in it looks unlike text in `font/boxes.ttf`.
+    'font-clash/swapped.ttf': font([BOXES[1], BOXES[2], BOXES[0]]),
     'image/quarters.png': png(40, 40, (x, y) => (x < 20 === y < 20 ? BLUE : SAND)),
     'image/stripes.png': png(60, 20, (x) => (x % 20 < 10 ? SAND : BLUE)),
     // The srcset fixture: one image per size, so the chosen one shows in the page's resources.

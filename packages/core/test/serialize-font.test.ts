@@ -31,7 +31,7 @@ function serialize(
 
 const shadowPage = () => [withShadow(h('div'), ['in'])]
 
-test('a font rule of a shadow root is written at the end of the first document sheet', () => {
+test('a font rule of a shadow root is written in a style before the first document sheet', () => {
   const result = serialize(shadowPage(), [
     sheet(['p{color:red}']),
     sheet(['.a{}', FACE, font('f'), '}'], { scope: SHADOW }),
@@ -41,7 +41,7 @@ test('a font rule of a shadow root is written at the end of the first document s
   assert.match(body, /<template shadowrootmode="open">in<style>\.a\{\}<\/style><\/template>/)
   assert.match(
     body,
-    /<style>p\{color:red\}@font-face\{font-family:f;src:url\("data:font\/woff2;base64,\w+"\)\}<\/style>/,
+    /<style>@font-face\{font-family:f;src:url\("data:font\/woff2;base64,\w+"\)\}<\/style><style>p\{color:red\}<\/style>/,
   )
   assert.match(body, /<style>b\{\}<\/style>$/)
   assert.deepEqual(result.losses, [])
@@ -65,13 +65,15 @@ test('with no document sheet the rules get a style after the head scaffold', () 
   assert.match(head, /x-dns-prefetch-control" content="off"><style>@font-face/)
 })
 
-test('a document sheet with a media condition cannot carry the rules', () => {
+test('a document sheet with a media condition still comes after the rules', () => {
   const result = serialize(shadowPage(), [
     sheet(['p{}'], { media: 'print' }),
     sheet([FACE, font('f'), '}'], { scope: SHADOW }),
   ])
-  assert.match(bodyHtml(result), /<style media="print">p\{\}<\/style>/)
-  assert.match(result.html, /<\/meta><style>@font-face|content="off"><style>@font-face/)
+  assert.match(
+    bodyHtml(result),
+    /<style>@font-face\{[^<]*<\/style><style media="print">p\{\}<\/style>/,
+  )
 })
 
 test('a rule of a shadow sheet with a media condition keeps it', () => {
@@ -79,7 +81,10 @@ test('a rule of a shadow sheet with a media condition keeps it', () => {
     sheet(['p{}']),
     sheet([FACE, font('f'), '}'], { scope: SHADOW, media: 'print' }),
   ])
-  assert.match(bodyHtml(result), /p\{\}@media print\{@font-face\{/)
+  assert.match(
+    bodyHtml(result),
+    /<style>@media print\{@font-face\{[^<]*<\/style><style>p\{\}<\/style>/,
+  )
 })
 
 test('a font rule inside @media travels with its wrapper and the other rules stay', () => {
@@ -89,35 +94,18 @@ test('a font rule inside @media travels with its wrapper and the other rules sta
   ])
   const body = bodyHtml(result)
   assert.match(body, /<style>@media \(min-width:1px\)\{\.a\{color:red\}\}<\/style>/)
-  assert.match(body, /<style>p\{\}@media \(min-width:1px\)\{@font-face\{font-family:f;/)
+  assert.match(
+    body,
+    /<style>@media \(min-width:1px\)\{@font-face\{font-family:f;[^<]*<\/style><style>p\{\}<\/style>/,
+  )
 })
 
-test('a sheet that ends in an at-rule prelude is ended before the rules are appended', () => {
-  const result = serialize(shadowPage(), [
-    sheet(['p{}@media x']),
-    sheet([FACE, font('f'), '}'], { scope: SHADOW }),
-  ])
-  assert.match(bodyHtml(result), /<style>p\{\}@media x;@font-face\{/)
-})
-
-test('a sheet that ends in a selector is closed with an empty block', () => {
-  const result = serialize(shadowPage(), [
-    sheet(['a']),
-    sheet([FACE, font('f'), '}'], { scope: SHADOW }),
-  ])
-  assert.match(bodyHtml(result), /<style>a\{\}@font-face\{/)
-})
-
-test('a sheet that ends in a layer statement without its semicolon gets one', () => {
-  const result = serialize(shadowPage(), [
-    sheet(['@layer a, b']),
-    sheet([FACE, font('f'), '}'], { scope: SHADOW }),
-  ])
-  assert.match(bodyHtml(result), /<style>@layer a, b;@font-face\{/)
-})
-
-test('a sheet that ends in an open block, string or comment is closed by the rewriter first', () => {
-  for (const [open, closed] of [
+test('a document sheet that ends open is left as copied and does not swallow the rules', () => {
+  for (const [open, kept] of [
+    ['p{}@media x', 'p{}@media x'],
+    ['a', 'a'],
+    ['@layer a, b', '@layer a, b'],
+    ['p{} q;', 'p{} q;'],
     ['a{color:red', 'a{color:red}'],
     ['@media x{a{', '@media x{a{}}'],
     ['a{content:"x', 'a{content:"x"}'],
@@ -127,8 +115,31 @@ test('a sheet that ends in an open block, string or comment is closed by the rew
       sheet([open]),
       sheet([FACE, font('f'), '}'], { scope: SHADOW }),
     ])
-    assert.ok(bodyHtml(result).includes(`<style>${closed}@font-face{`), open)
+    const body = bodyHtml(result)
+    assert.match(body, /<style>@font-face\{[^<]*<\/style><style>/, open)
+    assert.ok(body.includes(`<style>${kept}</style>`), open)
   }
+})
+
+test('a document rule with the same family and descriptors as a shadow rule comes later, so it wins', () => {
+  const result = serialize(shadowPage(), [
+    sheet(['p{}']),
+    sheet(['@font-face{font-family:f;src:', font('f'), '}'], { scope: SHADOW }),
+    sheet(['@font-face{font-family:f;src:', font('g'), '}']),
+  ])
+  const body = bodyHtml(result)
+  const [hoisted, documentRule] = [body.indexOf('@font-face'), body.lastIndexOf('@font-face')]
+  assert.notEqual(hoisted, documentRule)
+  assert.ok(hoisted < body.indexOf('<style>p{}'))
+  assert.ok(body.indexOf('<style>p{}') < documentRule)
+})
+
+test('a shadow rule with no source left is not written', () => {
+  const result = serialize(shadowPage(), [
+    sheet(['p{}']),
+    sheet(['@font-face{font-family:f;}'], { scope: SHADOW }),
+  ])
+  assert.doesNotMatch(result.html, /@font-face/)
 })
 
 test('two shadow roots that declare one family are both written, in order', () => {
@@ -140,7 +151,10 @@ test('two shadow roots that declare one family are both written, in order', () =
     sheet(['@font-face{font-family:f;src:', font('g'), '}'], { scope: 8 }),
   ])
   const body = bodyHtml(result)
-  assert.match(body, /<style>p\{\}@font-face\{[^}]*tok00000000[^}]*\}@font-face\{[^}]*tok00000001/)
+  assert.match(
+    body,
+    /<style>@font-face\{[^}]*tok00000000[^}]*\}@font-face\{[^}]*tok00000001[^<]*<\/style><style>p\{\}/,
+  )
   assert.deepEqual(result.losses, [])
 })
 
@@ -202,7 +216,7 @@ test("fonts 'local' also hoists what remains of a shadow rule", () => {
   )
   assert.match(
     bodyHtml(result),
-    /<style>p\{\}@font-face\{font-family:f;src:local\(Foo\)\}<\/style>/,
+    /<style>@font-face\{font-family:f;src:local\(Foo\)\}<\/style><style>p\{\}<\/style>/,
   )
 })
 
@@ -272,12 +286,6 @@ test('splitFontFaces keeps a handle in a taken rule as a handle', () => {
   assert.deepEqual(split.rest, ['a{}'])
 })
 
-test('the closing of a sheet is empty when it ends in a rule, a statement or space', () => {
-  for (const text of ['a{}', 'a{} ', '@layer a;', '/* x */', '', 'a{}/*x*/']) {
-    assert.equal(splitFontFaces([text]).closing, '', text)
-  }
-})
-
 test('text that the rewriter wrote splits to text that it rewrites to itself', () => {
   const first = rewriteSegments(['@media x{', FACE, font('f'), '}a{b:c}}'])
   const split = splitFontFaces(first.segments)
@@ -308,7 +316,7 @@ test('a rule that two shadow roots declare alike is written once', () => {
   assert.equal(result.uses.length, 1)
 })
 
-test('a rule that the carrier sheet already says is not written again', () => {
+test('a rule that a document sheet already says is not written again', () => {
   const result = serialize(shadowPage(), [
     sheet(['p{}', FACE, font('f'), '}']),
     sheet([FACE, font('f'), '}'], { scope: SHADOW }),
@@ -372,14 +380,6 @@ test('a media with an unclosed parenthesis hides no rule of another root', () =>
   ])
   assert.doesNotMatch(bodyHtml(result), /@media/)
   assert.equal(result.uses.length, 1)
-})
-
-test('a selector that runs through a semicolon is closed with an empty block', () => {
-  const result = serialize(shadowPage(), [
-    sheet(['p{} q;']),
-    sheet([FACE, font('f'), '}'], { scope: SHADOW }),
-  ])
-  assert.match(bodyHtml(result), /<style>p\{\} q;\{\}@font-face/)
 })
 
 test("fonts 'omit' removes a font rule inside an @layer block as well", () => {

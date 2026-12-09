@@ -520,32 +520,41 @@ function writeSheet(writer: Writer, parent: TreeElement, sheet: StylesheetRecord
   )
   appendText(writer, style, text)
   closeElement(writer, style)
-  if (sheet.scope === DOCUMENT_SCOPE && media === undefined) {
-    writer.hoist.carrier ??= { style, segments }
+  if (sheet.scope === DOCUMENT_SCOPE) {
+    writer.hoist.firstSheet ??= { style, parent }
+    if (media === undefined) writer.hoist.documentSheets.push(segments)
   }
 }
 
+/** Where the `style` of hoisted rules goes: before the first document sheet, else after the head scaffold. */
+function placeOfHoistedStyle({
+  firstSheet,
+  head,
+}: FontHoist): { siblings: TreeNode[]; at: number } | undefined {
+  if (firstSheet !== undefined) {
+    const siblings = nodesOf(firstSheet.parent)
+    const at = siblings.indexOf(firstSheet.style)
+    // The sheet is always among its parent's children; the head is the safe place if it is not.
+    if (at >= 0) return { siblings, at }
+  }
+  return head && { siblings: nodesOf(head.element), at: head.scaffoldLength }
+}
+
 /**
- * Appends the rules that left shadow roots to the first document sheet with no condition, after
- * whatever the sheet left open (a rule prelude that never got its block would take the first
- * rule as its block). With no such sheet they get a `style` of their own after the head scaffold.
+ * Writes the rules that left shadow roots in a `style` of their own before the first document
+ * sheet, so that a document rule of the same family and descriptors comes later and wins, as it
+ * does on the live page. A `style` is its own element, so a sheet that ends open cannot swallow
+ * the rules. With no document sheet the `style` goes after the head scaffold.
  */
 function writeHoistedFonts(writer: Writer): void {
-  const { carrier, head } = writer.hoist
   const pending = hoistedRules(writer.hoist)
   if (pending.length === 0) return
-  if (carrier !== undefined) {
-    appendText(
-      writer,
-      carrier.style,
-      splitFontFaces(carrier.segments).closing + writtenSheetText(writer, pending),
-    )
-  } else if (head !== undefined) {
-    const style = openElement(writer, 'style', [])
-    nodesOf(head.element).splice(head.scaffoldLength, 0, style)
-    appendText(writer, style, writtenSheetText(writer, pending))
-    closeElement(writer, style)
-  }
+  const place = placeOfHoistedStyle(writer.hoist)
+  if (place === undefined) return
+  const style = openElement(writer, 'style', [])
+  place.siblings.splice(place.at, 0, style)
+  appendText(writer, style, writtenSheetText(writer, pending))
+  closeElement(writer, style)
 }
 
 function writeChild(writer: Writer, child: SourceChild, parent: TreeElement): void {

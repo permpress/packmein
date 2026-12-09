@@ -1,0 +1,29 @@
+{
+  "entry": "page.html",
+  "routes": {
+    "page": {
+      "text": [
+        "The next line is in a shadow tree, which declares the same family with another font. The page ignores that rule.",
+        "ABC CAB"
+      ],
+      "resources": ["{{ORIGIN_B}}/font/boxes.ttf", "{{ORIGIN_B}}/font-clash/swapped.ttf"],
+      "losses": ["font-timeline-untrusted", "element-dropped-by-policy"]
+    },
+    "chrome": {
+      "text": [
+        "The next line is in a shadow tree, which declares the same family with another font. The page ignores that rule.",
+        "ABC CAB"
+      ],
+      "resources": ["{{ORIGIN_B}}/font/boxes.ttf"],
+      "losses": ["element-dropped-by-policy"]
+    },
+    "static": {
+      "text": [
+        "The next line is in a shadow tree, which declares the same family with another font. The page ignores that rule.",
+        "ABC CAB"
+      ],
+      "resources": ["{{ORIGIN_B}}/font/boxes.ttf"],
+      "losses": []
+    }
+  }
+}

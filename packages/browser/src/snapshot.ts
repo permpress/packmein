@@ -209,7 +209,10 @@ export async function snapshotWith(
     undefined,
     {
       fonts: read.fonts as FontsOption | undefined,
-      wasFontLoaded: fontsLoadedBy(installed.saved, document),
+      // `local` and `omit` fetch no font, so there is nothing for the timeline to decide.
+      ...((read.fonts ?? 'embed') === 'embed'
+        ? { fontTimeline: fontsLoadedBy(installed.saved, document) }
+        : {}),
     },
   )
   const losses: Loss[] = []
