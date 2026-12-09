@@ -1,6 +1,6 @@
 # B15d: Count `current-password` and `new-password` as secret
 
-> **Decided 2026-12-08 (D184).** The owner answered question 1 of the [B15a record](../done/B15a-secret-fields-in-markup.md): the `autocomplete` tokens `current-password` and `new-password` count as secret. The option label was not recorded. Questions 2 to 4 of that record stay open; this todo does not decide them.
+> **Decided 2026-12-08 (D184).** The owner answered question 1 of the [B15a record](../done/B15a-secret-fields-in-markup.md): the `autocomplete` tokens `current-password` and `new-password` count as secret. The option label was not recorded. Questions 3 and 4 of that record stay open; this todo does not decide them.
 
 > **Scope added 2026-12-08.** The owner then answered B15a question 2 (D185) and C6d question 1 (D186), and this todo builds both. The record below covers all three; the sections between describe D184 only.
 
@@ -8,7 +8,7 @@
 |---|---|
 | ID | `B15d` |
 | Status | `done` |
-| Plan | [packmein v1](../../plans/packmein-v1.md), sections 5.6 and 9.2 (Forms, follow-up); decisions D58, D184 |
+| Plan | [packmein v1](../../plans/packmein-v1.md), sections 5.6 and 9.2 (Forms, follow-up); decisions D58, D184 to D186 |
 | Depends on | B15a |
 | ADRs | None |
 | Branch | `fix/b15d-password-tokens` |
@@ -30,7 +30,7 @@ A text field whose `autocomplete` holds `current-password` or `new-password` los
 
 **In scope:** the two tokens in `SECRET_AUTOCOMPLETE`; the harness copy; tests; the regenerated browser bundle (own commit); docs.
 
-**Out of scope:** the other open questions of the B15a record (2 to 4); other `autocomplete` tokens such as `username`.
+**Out of scope:** the other open questions of the B15a record (3 and 4); other `autocomplete` tokens such as `username`.
 
 ## Target files
 
@@ -85,7 +85,7 @@ make test
 ## Risks and open questions
 
 - A site may label a plain text field `new-password` by mistake and lose its saved value. D184 chose the safe side: a mislabelled field loses its value rather than leaking a password.
-- Questions 2 to 4 of the B15a record are not decided here.
+- Questions 3 and 4 of the B15a record are not decided here.
 
 ## Definition of done
 
@@ -94,7 +94,7 @@ make test
 - [x] Both `/code-review` rounds run per `AGENTS.md`; findings and fixes in commit messages
 - [x] `/write-readable-code` run if code changed; findings fixed or explained, listed in commit messages
 - [x] Prose drafted with `/writing` and reviewed with `/writing-review`
-- [x] `make check` and `make test` green
+- [x] `make check` and `make test` green (partly run locally; the GitHub checks cover the rest, see Checks)
 - [x] Moved `ongoing/` -> `done/` in the last work commit; plan updated; Implementation Record added
 
 ## Implementation Record (2026-12-08)
@@ -102,14 +102,14 @@ make test
 ### What was built
 
 - D184: `SECRET_AUTOCOMPLETE` in `packages/core/src/rules.ts` now holds `current-password` and `new-password`, and the harness's `namesSecret` reads the same tokens. A text field or text area with either token loses its value, also with `formText` on.
-- D185: a `state-dropped` note names a removed `data-*` attribute only as `data-*`, on ordinary elements and on `iframe`. `html` and `head` drop every attribute outside their short allowed list by policy. There the loss stays `attribute-dropped-by-policy`, with a token-like name written as `data-*`.
+- D185: a `state-dropped` note names a removed `data-*` attribute only as `data-*`, on ordinary elements and on `iframe`. `html` and `head` drop every attribute outside their short allowed list by policy. On those two elements the loss stays `attribute-dropped-by-policy`, with a token-like name written as `data-*`.
 - D186: `knownContentSize` in `packages/cdp/src/fallbacks.ts` counts a size of 0 as unknown, so a revalidated 304 image goes to the network read.
 - Tests cover each: unit rows in core and cdp, planted values in the hostile "form secrets" topic, and the harness's state and byte-fallback Chrome files.
 
 ### Deviations
 
 - One agent started this work and was stopped; a second finished it.
-- The target files grew with D185 and D186: the serializer, `packages/cdp`, its README, and the C6d record.
+- D185 and D186 added target files: the serializer, `packages/cdp`, its README, and the C6d record.
 - The harness's `namesSecret` now splits `autocomplete` on ASCII whitespace, as core does.
 
 ### Reviews
