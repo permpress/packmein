@@ -14,7 +14,7 @@
 | Branch | `fix/b15d-password-tokens` |
 | PR title | `fix(core): treat current-password and new-password autocomplete as secret` |
 | Size | S (under 200 changed lines) |
-| PR | — |
+| PR | #133 |
 
 ## Goal
 
