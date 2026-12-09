@@ -47,7 +47,7 @@ Make the walker read what a reader sees in a form: checked boxes and radios, sel
 ## What it does (proposals)
 
 - B10 records no `value` attribute on any input. This todo restores it for `checkbox`, `radio`, `button`, `submit`, `reset` and `image`, the types that [B15a](../done/B15a-secret-fields-in-markup.md) keeps. After the elements are recorded, one `state` record per control: `checked` for `checkbox` and `radio`; `selected` per `option`; `value` for text-like inputs and `textarea` only when `formText` is true; `open` for `dialog` and `details`. All reads use saved getters.
-- A control for which `isSecretField` is true is not read at all. After D184 ([B15d](B15d-password-autocomplete-tokens.md)) the list includes the `autocomplete` tokens `current-password` and `new-password`, so such a field is never read either. Its value never leaves the page. The walker returns the count so the report holds `state-dropped`.
+- A control for which `isSecretField` is true is not read at all. After D184 ([B15d](../done/B15d-password-autocomplete-tokens.md)) the list includes the `autocomplete` tokens `current-password` and `new-password`, so such a field is never read either. Its value never leaves the page. The walker returns the count so the report holds `state-dropped`.
 - A `select` with a secret `autocomplete` is skipped with its options.
 - A dialog opened with `showModal()` matches `:modal`. It is recorded as open, and `state-dropped` names `modal dialog`, because written non-modal it renders elsewhere.
 - The test passes `formText` itself, by calling the injected script with the option (D68: `snapshot` refuses `formText: true`); `fixture.json` needs no options field here.

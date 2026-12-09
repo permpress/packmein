@@ -2,10 +2,12 @@
 
 > **Decided 2026-12-08 (D184).** The owner answered question 1 of the [B15a record](../done/B15a-secret-fields-in-markup.md): the `autocomplete` tokens `current-password` and `new-password` count as secret. The option label was not recorded. Questions 2 to 4 of that record stay open; this todo does not decide them.
 
+> **Scope added 2026-12-08.** The owner then answered B15a question 2 (D185) and C6d question 1 (D186), and this todo builds both. The record below covers all three; the sections between describe D184 only.
+
 | Field | Value |
 |---|---|
 | ID | `B15d` |
-| Status | `ready` |
+| Status | `done` |
 | Plan | [packmein v1](../../plans/packmein-v1.md), sections 5.6 and 9.2 (Forms, follow-up); decisions D58, D184 |
 | Depends on | B15a |
 | ADRs | None |
@@ -43,10 +45,10 @@ A text field whose `autocomplete` holds `current-password` or `new-password` los
 
 ## Steps
 
-- [ ] Add the tokens and the tests. Show with a planted fault (remove the two tokens) that the new rows fail.
-- [ ] Update `namesSecret` in the harness and a planted case.
-- [ ] Regenerate the injected bundle in its own commit, because core code is part of it: run `pnpm --filter @packmein/browser bundle` (see `docs/agents/commands.md`).
-- [ ] Update the docs that name the list.
+- [x] Add the tokens and the tests. Show with a planted fault (remove the two tokens) that the new rows fail.
+- [x] Update `namesSecret` in the harness and a planted case.
+- [x] Regenerate the injected bundle in its own commit, because core code is part of it: run `pnpm --filter @packmein/browser bundle` (see `docs/agents/commands.md`).
+- [x] Update the docs that name the list.
 
 ## Edge cases (must be covered)
 
@@ -87,10 +89,40 @@ make test
 
 ## Definition of done
 
-- [ ] Claimed: first commit moved this file `ready/` -> `ongoing/`
-- [ ] Follows the applicable guidelines
-- [ ] Both `/code-review` rounds run per `AGENTS.md`; findings and fixes in commit messages
-- [ ] `/write-readable-code` run if code changed; findings fixed or explained, listed in commit messages
-- [ ] Prose drafted with `/writing` and reviewed with `/writing-review`
-- [ ] `make check` and `make test` green
-- [ ] Moved `ongoing/` -> `done/` in the last work commit; plan updated; Implementation Record added
+- [x] Claimed: first commit moved this file `ready/` -> `ongoing/`
+- [x] Follows the applicable guidelines
+- [x] Both `/code-review` rounds run per `AGENTS.md`; findings and fixes in commit messages
+- [x] `/write-readable-code` run if code changed; findings fixed or explained, listed in commit messages
+- [x] Prose drafted with `/writing` and reviewed with `/writing-review`
+- [x] `make check` and `make test` green
+- [x] Moved `ongoing/` -> `done/` in the last work commit; plan updated; Implementation Record added
+
+## Implementation Record (2026-12-08)
+
+### What was built
+
+- D184: `SECRET_AUTOCOMPLETE` in `packages/core/src/rules.ts` now holds `current-password` and `new-password`, and the harness's `namesSecret` reads the same tokens. A text field or text area with either token loses its value, also with `formText` on.
+- D185: a `state-dropped` note names a removed `data-*` attribute only as `data-*`, on ordinary elements and on `iframe`. `html` and `head` drop every attribute outside their short allowed list by policy. There the loss stays `attribute-dropped-by-policy`, with a token-like name written as `data-*`.
+- D186: `knownContentSize` in `packages/cdp/src/fallbacks.ts` counts a size of 0 as unknown, so a revalidated 304 image goes to the network read.
+- Tests cover each: unit rows in core and cdp, planted values in the hostile "form secrets" topic, and the harness's state and byte-fallback Chrome files.
+
+### Deviations
+
+- One agent started this work and was stopped; a second finished it.
+- The target files grew with D185 and D186: the serializer, `packages/cdp`, its README, and the C6d record.
+- The harness's `namesSecret` now splits `autocomplete` on ASCII whitespace, as core does.
+
+### Reviews
+
+- Opus round one, run by the first agent: its report was not kept. We infer its findings from the fixes it left uncommitted: the `iframe` loss named the attribute, the harness split on other spaces, and tests missed `formText` on.
+- Opus round two (independent): the second agent had first noted `html` and `head` attributes as `state-dropped`, which made a file `partial` for a drop that policy requires. Fixed. It also found the narrow reach of D185 (question 1 below), a stale plan sentence and two test gaps, all addressed.
+- Readability review: its findings are in a separate refactor commit.
+
+### Open
+
+1. D185 covers the removal of token-like `data-*` names. A page can still put up to 40 characters in the report through other attribute names. Should the report mask those too?
+2. Questions 3 and 4 of the [B15a record](B15a-secret-fields-in-markup.md) stay open.
+
+### Checks
+
+`pnpm run check-code` passes. The core (1,199), browser (132), cdp (317) and node (217) suites pass. In Chrome, `cdp-bytes-fallback`, `state`, `hostile-topics-3` and `hostile` pass, each run alone. Planted faults fail the new rows: removing the two tokens fails three tests, and removing the `iframe` fix fails its test. `make ci` did not run locally; the GitHub checks are the gate.
