@@ -271,6 +271,15 @@ test('an iframe notes a removed data attribute without the page-chosen name', ()
   assert.deepEqual(result.losses, dropped('data-* (1)'))
 })
 
+test('the html and head elements note a removed data attribute without the page-chosen name', () => {
+  const secret = { 'data-token-PLANTED': 'v' }
+  for (const page of [h('html', secret), h('html', {}, h('head', secret))]) {
+    const result = serializeRoot(page)
+    assert.equal(JSON.stringify(result).includes('PLANTED'), false)
+    assert.deepEqual(result.losses, dropped('data-* (1)'))
+  }
+})
+
 test('an uppercase data attribute is removed and noted', () => {
   const result = serializePage([h('div', { 'data-TOKEN': 'PLANTED' })])
   assert.equal(bodyHtml(result), '<div></div>')

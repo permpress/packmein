@@ -823,6 +823,7 @@ function rootAttributes(writer: Writer, attributes: readonly Attribute[]): [stri
   ])
   const kept: [string, string][] = []
   for (const { name, value, namespace } of attributes) {
+    if (noteSecretDataAttribute(writer.log, name)) continue
     const limit = limits.get(name)
     const isKept =
       namespace === undefined &&
@@ -851,6 +852,7 @@ function writeHead(writer: Writer, html: TreeElement, source: SourceElement | un
   ])
   // The scaffold's `head` takes no attributes.
   for (const attribute of source?.op.attributes ?? []) {
+    if (noteSecretDataAttribute(writer.log, attribute.name)) continue
     writer.log.note('attribute-dropped-by-policy', attribute.name)
   }
   writer.hoist.head = { element: head, scaffoldLength: nodesOf(head).length }
