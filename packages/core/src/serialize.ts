@@ -65,6 +65,7 @@ import {
   noteSecretDataAttribute,
   removedWhole,
   removeFormAttributes,
+  reportedName,
 } from './serialize-form.ts'
 import { COUNTER_WIDTH, TOKEN_COUNTER, TOKEN_PREFIX } from './serialize-tokens.ts'
 import { copiedSheets, DOCUMENT_SCOPE, FrameSheets, isKeptMedia } from './sheets.ts'
@@ -823,7 +824,6 @@ function rootAttributes(writer: Writer, attributes: readonly Attribute[]): [stri
   ])
   const kept: [string, string][] = []
   for (const { name, value, namespace } of attributes) {
-    if (noteSecretDataAttribute(writer.log, name)) continue
     const limit = limits.get(name)
     const isKept =
       namespace === undefined &&
@@ -832,7 +832,7 @@ function rootAttributes(writer: Writer, attributes: readonly Attribute[]): [stri
       value.length <= limit &&
       !kept.some(([keptName]) => keptName === name)
     if (isKept) kept.push([name, cleanAndNote(writer, value, name)])
-    else writer.log.note('attribute-dropped-by-policy', name)
+    else writer.log.note('attribute-dropped-by-policy', reportedName(name))
   }
   return kept
 }
@@ -852,8 +852,7 @@ function writeHead(writer: Writer, html: TreeElement, source: SourceElement | un
   ])
   // The scaffold's `head` takes no attributes.
   for (const attribute of source?.op.attributes ?? []) {
-    if (noteSecretDataAttribute(writer.log, attribute.name)) continue
-    writer.log.note('attribute-dropped-by-policy', attribute.name)
+    writer.log.note('attribute-dropped-by-policy', reportedName(attribute.name))
   }
   writer.hoist.head = { element: head, scaffoldLength: nodesOf(head).length }
   if (source) writeContent(writer, source, head)

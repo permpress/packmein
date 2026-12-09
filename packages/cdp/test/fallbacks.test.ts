@@ -411,13 +411,15 @@ test('a contentSize of 1 byte is known and keeps the content read', async () => 
   assert.equal(result.kind === 'bytes' && result.via, 'content')
 })
 
-test('a resource with no contentSize stays failed when the network read fails', async () => {
-  const { session, calls } = fakeSession(
-    content({ content: base64Of('png'), base64Encoded: true }, undefined, null),
-  )
-  assert.deepEqual(await rescue(input(session)), { kind: 'none' })
-  assert.ok(calls.includes('Network.loadNetworkResource'))
-  assert.equal(calls.includes('Page.getResourceContent'), false)
+test('a resource of unknown size stays failed when the network read fails', async () => {
+  for (const size of [null, 0]) {
+    const { session, calls } = fakeSession(
+      content({ content: base64Of('png'), base64Encoded: true }, undefined, size),
+    )
+    assert.deepEqual(await rescue(input(session)), { kind: 'none' })
+    assert.ok(calls.includes('Network.loadNetworkResource'))
+    assert.equal(calls.includes('Page.getResourceContent'), false)
+  }
 })
 
 test('a failed Page.getResourceTree call leaves the size unknown, so the network read is used', async () => {

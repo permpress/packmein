@@ -652,7 +652,9 @@ const FORM_SECRET_BODY: (Piece | string)[] = [
     { 'data-api-key': 'planted-form-8', 'data-author': 'Ada', 'data-token-namedplant': 'v' },
     'x',
   ),
-  frameOf(documentOf([el('input', { type: 'password', value: 'planted-form-11' })])),
+  frameOf(documentOf([el('input', { type: 'password', value: 'planted-form-11' })]), {
+    'data-token-namedplant': 'v',
+  }),
   withShadow(el('div'), 'open', el('input', { type: 'password', value: 'planted-form-12' })),
   el('select', { autocomplete: 'cc-exp' }, el('option', { selected: '', value: 'opt' }, 'x')),
   el('div', { contenteditable: 'true' }, el('span', {}, 'typed-in-span'), 'typed-in-editor'),

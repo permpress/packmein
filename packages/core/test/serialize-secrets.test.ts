@@ -276,7 +276,8 @@ test('the html and head elements note a removed data attribute without the page-
   for (const page of [h('html', secret), h('html', {}, h('head', secret))]) {
     const result = serializeRoot(page)
     assert.equal(JSON.stringify(result).includes('PLANTED'), false)
-    assert.deepEqual(result.losses, dropped('data-* (1)'))
+    // Policy drops every such attribute there, so the file's status does not depend on the name.
+    assert.deepEqual(result.losses, [{ code: 'attribute-dropped-by-policy', detail: 'data-* (1)' }])
   }
 })
 

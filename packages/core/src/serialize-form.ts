@@ -88,6 +88,10 @@ const isEmptyValueAttribute = ({ name, value }: Attribute): boolean =>
 /** How a note names a removed `data-*` attribute: a page controls the real name, so the note never repeats it. */
 const DATA_ATTRIBUTES_NOTE = 'data-*'
 
+/** The name a note gives an attribute that policy drops anyway: a secret `data-*` one is not repeated. */
+export const reportedName = (name: string): string =>
+  isSecretDataAttribute(name) ? DATA_ATTRIBUTES_NOTE : name
+
 /** Whether an attribute name is a secret `data-*` one; when it is, the removal is noted without the name. */
 export function noteSecretDataAttribute(log: LossLog, name: string): boolean {
   if (!isSecretDataAttribute(name)) return false
