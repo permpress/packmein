@@ -88,7 +88,7 @@ interface ResourceTreeNode {
 /** How many frames of the resource tree are searched: a hostile page can nest without end. */
 const MAX_TREE_NODES = 10_000
 
-/** The size that Chrome reports for a resource of a frame, when it reports one. */
+/** The size that Chrome reports for a resource of a frame, or undefined when it reports none we can trust. */
 async function knownContentSize(place: Place, url: string): Promise<number | undefined> {
   let frameTree: ResourceTreeNode | undefined
   try {
@@ -106,7 +106,8 @@ async function knownContentSize(place: Place, url: string): Promise<number | und
     if (node.frame?.id === place.frameId && Array.isArray(node.resources)) {
       const found = node.resources.find((resource) => resource?.url === url)
       const size = found?.contentSize
-      return typeof size === 'number' && Number.isFinite(size) && size >= 0 ? size : undefined
+      // Chrome reports 0 for a revalidated 304 image whose body is not empty, so 0 means unknown.
+      return typeof size === 'number' && Number.isFinite(size) && size > 0 ? size : undefined
     }
     if (Array.isArray(node.childFrames)) {
       for (const child of node.childFrames)

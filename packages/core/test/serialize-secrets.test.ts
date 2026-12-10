@@ -82,7 +82,7 @@ test('the first of two type attributes is the one a browser reads', () => {
   assert.equal(bodyHtml(serializePage([input], keep)).includes('PLANTED'), false)
 })
 
-test('a payment or one-time-code autocomplete removes the value even with formText', () => {
+test('a payment, one-time-code or password autocomplete removes the value even with formText', () => {
   const tokens = [
     'section-pay billing CC-Number',
     'cc-exp',
@@ -90,6 +90,10 @@ test('a payment or one-time-code autocomplete removes the value even with formTe
     'one-time-code',
     'ONE-TIME-CODE',
     'cc-name',
+    'current-password',
+    'new-password',
+    'section-login CURRENT-PASSWORD',
+    'new-password webauthn',
   ]
   for (const autocomplete of tokens) {
     const html = body(h('input', { type: 'text', autocomplete, value: 'PLANTED' }), true)
@@ -100,6 +104,23 @@ test('a payment or one-time-code autocomplete removes the value even with formTe
   }
   assert.equal(isSecretField({ autocomplete: 'off', type: 'text' }), false)
   assert.equal(isSecretField({ autocomplete: 'name' }), false)
+})
+
+test('a password autocomplete token empties a textarea and a text input', () => {
+  for (const token of ['current-password', 'new-password']) {
+    const area = h('textarea', { autocomplete: token }, 'PLANTED-AREA')
+    assert.equal(body(area, true).includes('PLANTED-AREA'), false, token)
+    const text = h('input', { type: 'text', autocomplete: token, value: 'PLANTED' })
+    assert.equal(body(text, true).includes('PLANTED'), false, `${token}, formText on`)
+    assert.equal(body(text).includes('PLANTED'), false, `${token}, formText off (baseline)`)
+  }
+})
+
+test('username and off autocomplete keep the field value', () => {
+  for (const autocomplete of ['username', 'off']) {
+    const html = body(h('input', { type: 'text', autocomplete, value: 'Ada' }), true)
+    assert.equal(html, `<input type="text" autocomplete="${autocomplete}" value="Ada">`)
+  }
 })
 
 test('autocomplete off does not rescue a password', () => {
@@ -218,7 +239,7 @@ test('token-like data attributes go, and whole words only', () => {
     }),
   ])
   assert.equal(bodyHtml(result), '<div data-author="Ada"></div>')
-  assert.deepEqual(result.losses, dropped('data-token (1), data-csrf-value (1), data-api-key (1)'))
+  assert.deepEqual(result.losses, dropped('data-* (3)'))
 })
 
 test('every data word is removed and near misses stay', () => {
@@ -237,10 +258,33 @@ test('every data word is removed and near misses stay', () => {
   assert.equal(isSecretDataAttribute('data'), false)
 })
 
+test('a note never repeats the page-chosen name of a removed data attribute', () => {
+  const result = serializePage([h('div', { 'data-token-PLANTED-NAME': 'v' })])
+  assert.equal(JSON.stringify(result.losses).includes('PLANTED'), false)
+  assert.deepEqual(result.losses, dropped('data-* (1)'))
+})
+
+test('an iframe notes a removed data attribute without the page-chosen name', () => {
+  const frames = withFrames(contextFor(), [frameInput(1, [])])
+  const result = serializePage([iframeOf(1, { 'data-token-PLANTED': 'v' })], { context: frames })
+  assert.equal(JSON.stringify(result).includes('PLANTED'), false)
+  assert.deepEqual(result.losses, dropped('data-* (1)'))
+})
+
+test('the html and head elements note a removed data attribute without the page-chosen name', () => {
+  const secret = { 'data-token-PLANTED': 'v' }
+  for (const page of [h('html', secret), h('html', {}, h('head', secret))]) {
+    const result = serializeRoot(page)
+    assert.equal(JSON.stringify(result).includes('PLANTED'), false)
+    // Policy drops every such attribute there, so the file's status does not depend on the name.
+    assert.deepEqual(result.losses, [{ code: 'attribute-dropped-by-policy', detail: 'data-* (1)' }])
+  }
+})
+
 test('an uppercase data attribute is removed and noted', () => {
   const result = serializePage([h('div', { 'data-TOKEN': 'PLANTED' })])
   assert.equal(bodyHtml(result), '<div></div>')
-  assert.deepEqual(result.losses, dropped('data-TOKEN (1)'))
+  assert.deepEqual(result.losses, dropped('data-* (1)'))
 })
 
 test('data attributes are removed on the body and in frames and shadow roots', () => {
@@ -301,7 +345,7 @@ test('an editable body loses its text and a secret data attribute', () => {
   )
   const result = serializeRoot(root)
   assert.equal(result.html.endsWith('<body contenteditable=""></body></html>'), true)
-  assert.deepEqual(result.losses, dropped('data-token (1), contenteditable (1)'))
+  assert.deepEqual(result.losses, dropped('data-* (1), contenteditable (1)'))
 })
 
 test('a frame inside an editable element writes its own document', () => {
@@ -385,7 +429,7 @@ test('the mirror of a secret select shows nothing, and that of another select st
 
 test('the lists are the approved ones', () => {
   assert.deepEqual([...SECRET_INPUT_TYPES], ['password', 'hidden', 'file'])
-  assert.deepEqual([...SECRET_AUTOCOMPLETE], ['one-time-code'])
+  assert.deepEqual([...SECRET_AUTOCOMPLETE], ['one-time-code', 'current-password', 'new-password'])
   assert.deepEqual(
     [...FORGERY_TOKEN_NAMES],
     [

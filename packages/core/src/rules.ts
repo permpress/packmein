@@ -342,8 +342,12 @@ export function isKeptLinkAddress(address: string): boolean {
 /** The `input` types whose value is never kept. A `hidden` input is also removed whole (`isHiddenInputType`). */
 export const SECRET_INPUT_TYPES: ReadonlySet<string> = new Set(['password', 'hidden', 'file'])
 
-/** HTML standard, autofill field names: a one-time code. A token of `autocomplete` that equals one of these marks a secret. */
-export const SECRET_AUTOCOMPLETE: ReadonlySet<string> = new Set(['one-time-code'])
+/** HTML standard, autofill field names: a one-time code and the two password fields. A token of `autocomplete` that equals one of these marks a secret. */
+export const SECRET_AUTOCOMPLETE: ReadonlySet<string> = new Set([
+  'one-time-code',
+  'current-password',
+  'new-password',
+])
 
 /** HTML standard, autofill field names: every payment-card field starts with `cc-`. */
 const PAYMENT_AUTOCOMPLETE_PREFIX = 'cc-'

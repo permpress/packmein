@@ -127,6 +127,8 @@ function paymentForm(filled: boolean, name: string): string {
 <input type="text" autocomplete="cc-number"${secret('4111111111111111')}>
 <input autocomplete="Section-Pay BILLING CC-CSC"${secret('123')}>
 <input type="text" autocomplete="one-time-code"${secret('987654')}>
+<input type="text" autocomplete="current-password"${secret('hunter2')}>
+<textarea autocomplete="Section-Login NEW-PASSWORD">${filled ? 'swordfish' : ''}</textarea>
 <textarea autocomplete="cc-name">${filled ? 'Ada Lovelace' : ''}</textarea>
 <select autocomplete="cc-exp-month"><optgroup label="Months"><option>01</option><option${filled ? ' selected' : ''}>02</option></optgroup></select>`
 }

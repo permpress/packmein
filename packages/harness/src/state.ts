@@ -26,16 +26,19 @@ const NOT_VALUE_TYPES = new Set([
   'image',
 ])
 
+/** The whole-word secret `autocomplete` tokens: the harness's own copy of the rule, so a change in core cannot hide a failure. Payment tokens are matched by the `cc-` prefix in `namesSecret`. */
+const SECRET_AUTOCOMPLETE_TOKENS = new Set(['one-time-code', 'current-password', 'new-password'])
+
 /**
- * Whether an `autocomplete` value names a payment field (`cc-number`, `cc-csc`, ...) or a one-time
- * code, which the safety rules remove as a secret. The value is a list of tokens, as in
- * `section-pay billing cc-number`, in any letter case.
+ * Whether an `autocomplete` value names a payment field (`cc-number`, `cc-csc`, ...), a password
+ * (`current-password`, `new-password`) or a one-time code, which the safety rules remove as a
+ * secret. The value is a list of tokens, as in `section-pay billing cc-number`, in any letter case.
  */
 const namesSecret = (autocomplete: string | undefined): boolean =>
   (autocomplete ?? '')
     .toLowerCase()
-    .split(/\s+/)
-    .some((token) => token === 'one-time-code' || token.startsWith('cc-'))
+    .split(/[\t\n\f\r ]+/)
+    .some((token) => SECRET_AUTOCOMPLETE_TOKENS.has(token) || token.startsWith('cc-'))
 
 /** What a snapshot says of one document, with the lookups that the state of its elements needs. */
 type Document = ReturnType<typeof documentsOf>[number]
