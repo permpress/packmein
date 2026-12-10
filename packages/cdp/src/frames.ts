@@ -306,6 +306,33 @@ function renumbered(record: CaptureRecord, toGlobal: (local: FrameId) => FrameId
   }
 }
 
+/** `record` with the handles in `renames` replaced; the walk of a frame names only images (`{ resource }`) and canvases. */
+function withRenamedHandles(
+  record: CaptureRecord,
+  renames: ReadonlyMap<string, string>,
+): CaptureRecord {
+  if (record.kind === 'state' && record.state.type === 'canvas') {
+    const image = renames.get(record.state.image)
+    return image === undefined ? record : { ...record, state: { type: 'canvas', image } }
+  }
+  if (record.kind !== 'nodes') return record
+  return {
+    ...record,
+    ops: record.ops.map((op) => {
+      if (op.op !== 'element') return op
+      return {
+        ...op,
+        attributes: op.attributes.map((attribute) => {
+          const { value } = attribute
+          if (typeof value === 'string' || !('resource' in value)) return attribute
+          const handle = renames.get(value.resource)
+          return handle === undefined ? attribute : { ...attribute, value: { resource: handle } }
+        }),
+      }
+    }),
+  }
+}
+
 function isHookMissing(error: unknown): boolean {
   return (
     error instanceof CdpError &&
@@ -339,12 +366,15 @@ class ChildReader {
   readonly #deadline: AbortSignal | undefined
   #nextFrame: FrameId
   #nodesUsed: number
+  /** The address that each handle of the capture stands for, so that two walks never use one handle for two addresses. */
+  readonly #addressOfHandle = new Map<string, string>()
 
   constructor(top: WalkedFrame, options: ChildFramesOptions) {
     this.#options = options
     this.#frameReadMs = options.frameReadMs ?? DEFAULT_FRAME_READ_MS
     this.#nextFrame = top.walk.firstFreeFrame
     this.#nodesUsed = countNodes(top.walk.records)
+    for (const { handle, url } of top.walk.resourceRequests) this.#addressOfHandle.set(handle, url)
     const { deadlineAt } = options
     this.#deadline =
       deadlineAt === undefined
@@ -456,9 +486,14 @@ class ChildReader {
     const toGlobal = (local: FrameId) => (local === 0 ? id : base + local - 1)
     this.#nextFrame += walk.firstFreeFrame - 1
     this.#nodesUsed += countNodes(walk.records)
-    for (const record of walk.records) this.records.push(renumbered(record, toGlobal))
+    // Each walk numbers its own handles, so two frames may use one handle for two addresses.
+    const renames = this.#handleRenames(walk.resourceRequests)
+    for (const record of walk.records) {
+      this.records.push(renumbered(withRenamedHandles(record, renames), toGlobal))
+    }
     for (const request of walk.resourceRequests) {
-      this.resourceRequests.push({ ...request, frame: toGlobal(request.frame) })
+      const handle = renames.get(request.handle) ?? request.handle
+      this.resourceRequests.push({ ...request, handle, frame: toGlobal(request.frame) })
     }
     for (const loss of walk.losses)
       this.#addLoss({ ...loss, detail: globalDetail(loss.detail, toGlobal) })
@@ -483,6 +518,28 @@ class ChildReader {
       this.#lose('wait-timed-out', id, 'loaded late: read as it stood')
     }
     await this.readRequestsOf(walked, toGlobal)
+  }
+
+  /**
+   * The new handle for each handle of `requests` that the capture already uses for another address.
+   * A handle that names the same address is shared, as one address is one resource.
+   */
+  #handleRenames(requests: readonly FrameResourceRequest[]): Map<string, string> {
+    const renames = new Map<string, string>()
+    for (const { handle, url } of requests) {
+      if (renames.has(handle)) continue
+      const known = this.#addressOfHandle.get(handle)
+      if (known === undefined || known === url) {
+        this.#addressOfHandle.set(handle, url)
+        continue
+      }
+      let number = 2
+      while (this.#addressOfHandle.has(`${handle} (${number})`)) number += 1
+      const fresh = `${handle} (${number})`
+      this.#addressOfHandle.set(fresh, url)
+      renames.set(handle, fresh)
+    }
+    return renames
   }
 
   #addLoss(loss: Loss): void {

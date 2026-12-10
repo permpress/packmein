@@ -35,12 +35,29 @@ function startsWithEitherCase(text: string, lower: string, upper: string): boole
   return true
 }
 
+/** The first index of `needle` in `text`, or -1; read by index, as the page may have replaced `String.prototype.indexOf`. */
+function positionOf(text: string, needle: string): number {
+  for (let start = 0; start + needle.length <= text.length; start++) {
+    let matches = true
+    for (let at = 0; matches && at < needle.length; at++) matches = text[start + at] === needle[at]
+    if (matches) return start
+  }
+  return -1
+}
+
+/** The characters of `text` from `start` up to `end`, joined by hand, as the page may have replaced `String.prototype.slice`. */
+function between(text: string, start: number, end: number): string {
+  let part = ''
+  for (let at = start; at < end; at++) part += text[at]
+  return part
+}
+
+const SCHEME_SEPARATOR = '://'
+
 /** The part of an address that holds credentials, between `//` and `@` before the first `/`, `?` or `#`: its end, or -1. */
-function credentialsEnd(url: string): number {
-  const schemeEnd = url.indexOf('://')
-  if (schemeEnd < 0) return -1
+function credentialsEnd(url: string, schemeEnd: number): number {
   let at = -1
-  for (let index = schemeEnd + 3; index < url.length; index++) {
+  for (let index = schemeEnd + SCHEME_SEPARATOR.length; index < url.length; index++) {
     const letter = url[index]
     if (letter === '@') at = index
     else if (letter === '/' || letter === '?' || letter === '#') break
@@ -50,18 +67,21 @@ function credentialsEnd(url: string): number {
 
 /**
  * The address as the report shows it. A `data:` address holds the whole file, which the report must
- * not repeat, so only its head is kept. Credentials in an address are left out.
+ * not repeat, so only its head is kept. Credentials in an address are left out. Read by index: the
+ * page may have replaced the string methods before the walker was installed.
  */
 export function shownAddress(url: string): string {
   if (startsWithEitherCase(url, DATA_SCHEME_LOWER, DATA_SCHEME_UPPER)) {
-    const comma = url.indexOf(',')
+    const comma = positionOf(url, ',')
     const headEnd = comma < 0 || comma > DATA_HEAD_UNITS ? DATA_HEAD_UNITS : comma + 1
-    return headEnd >= url.length ? url : `${url.slice(0, headEnd)}...`
+    return headEnd >= url.length ? url : `${between(url, 0, headEnd)}...`
   }
-  const end = credentialsEnd(url)
+  const schemeEnd = positionOf(url, SCHEME_SEPARATOR)
+  if (schemeEnd < 0) return url
+  const end = credentialsEnd(url, schemeEnd)
   if (end < 0) return url
-  const schemeEnd = url.indexOf('://') + 3
-  return `${url.slice(0, schemeEnd)}${url.slice(end + 1)}`
+  const hostStart = schemeEnd + SCHEME_SEPARATOR.length
+  return `${between(url, 0, hostStart)}${between(url, end + 1, url.length)}`
 }
 
 /** The character code of `0`. */

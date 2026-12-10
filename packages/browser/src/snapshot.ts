@@ -202,15 +202,16 @@ export async function snapshotWith(
   const fetchResource = fetcherFor(installed, hooks, read.resourceBytes)
   const copied = walk(document, installed, { ...limitOptions, ...closedRootOption })
   // The copy is done. Each sheet's references become handles now, which is later than the copy so that no tokenizer runs inside it.
+  const stylesheetOptions = {
+    fonts: read.fonts as FontsOption | undefined,
+    wasFontLoaded: fontsLoadedBy(installed.saved, document),
+  }
   const sheets = resolveStylesheets(
     installed.saved,
     copied.records,
     copied.resourceRequests,
     undefined,
-    {
-      fonts: read.fonts as FontsOption | undefined,
-      wasFontLoaded: fontsLoadedBy(installed.saved, document),
-    },
+    stylesheetOptions,
   )
   const losses: Loss[] = []
   for (let at = 0; at < copied.losses.length; at++) {
@@ -231,7 +232,13 @@ export async function snapshotWith(
   // Every frame the walk found is in `walked.records` or asked of the hook after the copy, never both.
   const hostFrames =
     typeof captureFrame === 'function'
-      ? itemsWithHostFrames(installed.saved, walked, captureFrame as CaptureFrame, read.signal)
+      ? itemsWithHostFrames(
+          installed.saved,
+          walked,
+          captureFrame as CaptureFrame,
+          read.signal,
+          stylesheetOptions,
+        )
       : undefined
   const items = itemsWithResources(
     installed.saved,

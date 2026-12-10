@@ -2,6 +2,7 @@ import {
   type AbortSignalLike,
   type CaptureFrame,
   type CaptureItem,
+  type CaptureRecord,
   type FrameId,
   type FrameIdentity,
   type FrameRequest,
@@ -10,6 +11,7 @@ import {
   RECORD_LIMITS,
 } from '@packmein/core'
 import type { SavedGetters } from './getters.ts'
+import { resolveStylesheets, type StylesheetOptions } from './stylesheet-items.ts'
 import type { WalkResult } from './walk.ts'
 
 const ABORTED_MESSAGE = 'the capture was aborted'
@@ -110,6 +112,37 @@ async function captureHostFrame(
 }
 
 /**
+ * What the sheets of a frame from the hook add to the capture: their references become handles
+ * and their requests join `walked`, which `itemsWithResources` reads after the frames, and their
+ * losses join its losses, which the packer reads last. The hook cannot skip this step. A frame
+ * whose records this step cannot read is left unreadable, as a hook that throws is.
+ */
+function withResolvedSheets(
+  saved: SavedGetters,
+  walked: WalkResult,
+  items: readonly CaptureItem[],
+  options: StylesheetOptions,
+): CaptureItem[] | undefined {
+  try {
+    // Only `kind` of an item that is not a record is read, and the step passes such an item on.
+    const resolved = resolveStylesheets(
+      saved,
+      items as readonly CaptureRecord[],
+      walked.resourceRequests,
+      undefined,
+      options,
+    )
+    walked.resourceRequests = resolved.resourceRequests
+    for (let at = 0; at < resolved.losses.length; at++) {
+      saved.append(walked.losses, resolved.losses[at])
+    }
+    return resolved.records
+  } catch {
+    return undefined
+  }
+}
+
+/**
  * The records of the walk, then the frames that the page could not read, each from the host's
  * `captureFrame` hook, one after the other. A frame that the hook defines nested frames of its own
  * uses ids from `firstFreeFrame` on, and the next request starts after them, so no two collide.
@@ -120,6 +153,7 @@ export async function* itemsWithHostFrames(
   walked: WalkResult,
   captureFrame: CaptureFrame,
   signal: AbortSignalLike | undefined,
+  stylesheets: StylesheetOptions = {},
 ): AsyncGenerator<CaptureItem> {
   for (let at = 0; at < walked.records.length; at++) yield walked.records[at] as CaptureItem
   let firstFreeFrame = walked.firstFreeFrame
@@ -132,9 +166,9 @@ export async function* itemsWithHostFrames(
     saved.freeze(request)
     const captured = await captureHostFrame(saved, captureFrame, request, signal)
     if (captured === undefined) continue
+    const items = withResolvedSheets(saved, walked, captured.items, stylesheets)
+    if (items === undefined) continue
     firstFreeFrame = captured.firstFreeFrame
-    for (let item = 0; item < captured.items.length; item++) {
-      yield captured.items[item] as CaptureItem
-    }
+    for (let item = 0; item < items.length; item++) yield items[item] as CaptureItem
   }
 }

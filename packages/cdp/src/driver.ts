@@ -446,7 +446,7 @@ export async function captureTopFrame(
       [...walk.resourceRequests, ...children.resourceRequests],
       // An address the page never asked for (a hover sprite, an unused font format) has no bytes.
       (address) => fetcher?.wasRequested(address) === true,
-      { fonts: options.fonts },
+      { fonts: options.fonts, requests: fetcher },
     )
     return {
       items: itemsOf(sheets.records, sheets.resourceRequests, fetcher.fetchResource, signal),

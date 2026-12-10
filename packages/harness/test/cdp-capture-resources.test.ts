@@ -9,6 +9,7 @@ import { FIXTURES_ROOT, fillOrigins, loadManifest } from '../src/manifest.ts'
 import { type FixtureServer, startFixtureServer } from '../src/server.ts'
 import { inTab, memorySink, packPage, TEST_VERSION, withCdpClient } from './cdp-helpers.ts'
 import { BROWSER_TEST } from './offline-helpers.ts'
+import { type ServedPages, servePages } from './snapshot-helpers.ts'
 import { withinLimit } from './step-limit.ts'
 
 const SLOW_BROWSER_TEST = { ...BROWSER_TEST, timeout: 300_000 }
@@ -16,13 +17,32 @@ const STEP_LIMIT_MS = 100_000
 const TIME_LIMIT_MS = 280_000
 const IS_BUN = 'bun' in process.versions
 
+const PNG_1PX =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
+const sheetPage = (head: string) =>
+  `<!doctype html><html><head><meta charset="utf-8"><title>t</title>${head}</head><body><p>Sheet page.</p><div class="box">x</div></body></html>`
+
 let fixtures: FixtureServer | undefined
+let pages: ServedPages | undefined
 // Bun skips the tests that start Chrome, and so must not start their server.
 before(async () => {
-  if (!IS_BUN) fixtures = await startFixtureServer()
+  if (IS_BUN) return
+  fixtures = await startFixtureServer()
+  pages = await servePages({
+    'sheet.css': '.box { background: url(img.png) } p { color: #123456 }',
+    'img.png': Buffer.from(PNG_1PX, 'base64'),
+    // A cross-origin sheet that asks for CORS and does not get it: the browser never applies it.
+    'cors-failed.html': sheetPage(
+      '<link rel="stylesheet" crossorigin="anonymous" href="{{ORIGIN_B}}/pages/sheet.css">',
+    ),
+    // A cross-origin sheet without CORS: applied, and its rules are not readable by the page.
+    'no-cors.html': sheetPage('<link rel="stylesheet" href="{{ORIGIN_B}}/pages/sheet.css">'),
+    // The sheet is asked for under /redirect/pages/ and answered from /pages/, where img.png is.
+    'redirected.html': sheetPage('<link rel="stylesheet" href="/redirect/pages/sheet.css">'),
+  })
 })
 after(async () => {
-  await fixtures?.close()
+  await Promise.allSettled([fixtures?.close(), pages?.close()])
 })
 
 function served(): FixtureServer {
@@ -31,7 +51,9 @@ function served(): FixtureServer {
 }
 
 const withChrome = <T>(use: (client: CdpClient) => Promise<T>) =>
-  withCdpClient(served().origins, use, { timeLimitMs: TIME_LIMIT_MS })
+  withCdpClient([...served().origins, ...(pages?.server.origins ?? [])], use, {
+    timeLimitMs: TIME_LIMIT_MS,
+  })
 
 const urlOf = (fixture: string) => `${served().origins[0]}/${fixture}/page.html`
 
@@ -167,3 +189,43 @@ test('a page with no resources fetches nothing and reports none', SLOW_BROWSER_T
   const { report } = await withChrome((client) => packPage(client, urlOf('text')))
   assert.deepEqual(report.resources, [])
 })
+
+const codesOf = (report: Report) => report.losses.map(({ code }) => code)
+
+test(
+  'a CORS link whose request failed is stylesheet-not-applied, and the file stays complete',
+  SLOW_BROWSER_TEST,
+  async () => {
+    const url = pages?.url('cors-failed.html') as string
+    const { report } = await withChrome((client) => packPage(client, url))
+    assert.deepEqual(codesOf(report).sort(), [
+      'element-dropped-by-policy',
+      'stylesheet-not-applied',
+    ])
+    assert.equal(report.status, 'complete')
+  },
+)
+
+test(
+  'a cross-origin sheet that the browser applied and the page may not read stays resource-unreadable',
+  SLOW_BROWSER_TEST,
+  async () => {
+    const url = pages?.url('no-cors.html') as string
+    const { report } = await withChrome((client) => packPage(client, url))
+    assert.deepEqual(codesOf(report).sort(), ['element-dropped-by-policy', 'resource-unreadable'])
+    assert.equal(report.status, 'partial')
+  },
+)
+
+test(
+  'a sheet that redirected resolves its relative url() against the address that answered',
+  SLOW_BROWSER_TEST,
+  async () => {
+    const url = pages?.url('redirected.html') as string
+    const { report, bytes } = await withChrome((client) => packPage(client, url))
+    assert.deepEqual(codesOf(report), ['element-dropped-by-policy'])
+    assert.match(bytes.toString('utf8'), /background: url\("data:image\/png;base64,/)
+    const image = report.resources.find(({ url: address }) => address.endsWith('/pages/img.png'))
+    assert.equal(image?.outcome, 'embedded')
+  },
+)

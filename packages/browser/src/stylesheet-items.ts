@@ -12,6 +12,7 @@ import {
   rewriteCss,
   type StylesheetRecord,
 } from '@packmein/core'
+import { shownAddress } from './fetch-in-page.ts'
 import type { SavedGetters } from './getters.ts'
 import {
   claimCssResource,
@@ -42,6 +43,11 @@ function isUnresolved(record: CaptureRecord): record is StylesheetRecord & { bas
     record.segments.length === 1 &&
     typeof record.segments[0] === 'string'
   )
+}
+
+/** A sheet that the walk could not read: it has an address and no text, and it is not a rule-less sheet, which has one empty segment. */
+function isUnreadable(record: CaptureRecord): record is StylesheetRecord & { base: string } {
+  return record.kind === 'stylesheet' && record.base !== undefined && record.segments.length === 0
 }
 
 /** The options of one rewrite, with every key its own: a key a page put on Object.prototype is never read. */
@@ -75,14 +81,15 @@ function resolvedCopy(
  * written empty with a loss, so that it costs its own style and not the page.
  */
 function resolvedRecord(
-  record: StylesheetRecord & { base: string },
+  record: StylesheetRecord,
+  base: string,
   handleFor: HandleFor,
   notes: Loss[],
   tools: ListTools,
 ): StylesheetRecord {
   const text = record.segments[0] as string
   // A base that is not http or https (`about:blank`, `data:`) resolves nothing: references are neutralized.
-  const baseUrl = isHttp(record.base) ? record.base : undefined
+  const baseUrl = isHttp(base) ? base : undefined
   let rewritten: ReturnType<typeof rewriteCss>
   handleFor.unloaded = 0
   try {
@@ -259,6 +266,34 @@ export interface StylesheetOptions {
    * Chrome route says the same through `wasLoaded`. With neither, every font is fetched.
    */
   wasFontLoaded?: ((address: string, frame: FrameId) => boolean) | undefined
+  /** What the host knows of the requests that the page made; the page route knows nothing of them. */
+  requests?: SheetRequests | undefined
+}
+
+/** What a host that watched the page's requests can say about the address of a linked sheet. */
+export interface SheetRequests {
+  /** Whether every request for `address` failed, or none was made: the browser never applied the sheet. */
+  didNotLoad(address: string): boolean
+  /** The address that the answer came from after any redirects, or `undefined` when it is `address` or unknown. */
+  finalAddress(address: string): string | undefined
+}
+
+/**
+ * The loss for a sheet whose rules the page may not read. Where the host saw that the sheet never
+ * loaded, the browser never applied it and no reader saw its rules; otherwise it is unreadable.
+ */
+function unreadableSheetLoss(address: string, requests: SheetRequests | undefined): Loss {
+  const shown = shownAddress(address)
+  if (requests?.didNotLoad(address) === true) {
+    return {
+      code: 'stylesheet-not-applied',
+      detail: `stylesheet ${shown} was not applied: its request failed or was never made`,
+    }
+  }
+  return {
+    code: 'resource-unreadable',
+    detail: `stylesheet ${shown} could not be read by the page`,
+  }
 }
 
 /**
@@ -311,11 +346,17 @@ export function resolveStylesheets(
   for (let at = 0; at < records.length; at++) {
     const record = records[at] as CaptureRecord
     if (record.kind === 'frame') baseOfFrame[record.frame] = record.base ?? record.url
-    if (record.kind === 'nodes') {
+    if (isUnreadable(record)) {
+      tools.append(notes, unreadableSheetLoss(record.base, options.requests))
+    } else if (record.kind === 'nodes') {
       const base = baseOfFrame[record.frame] ?? ''
       tools.append(resolved, resolvedNodes(record, base, handlesFor(record.frame), notes, tools))
     } else if (isUnresolved(record)) {
-      tools.append(resolved, resolvedRecord(record, handlesFor(record.frame), notes, tools))
+      // A linked sheet's `href` is the address that was asked for; its relative references resolve against where the answer came from.
+      const isLinked = record.base !== baseOfFrame[record.frame]
+      const base =
+        (isLinked ? options.requests?.finalAddress(record.base) : undefined) ?? record.base
+      tools.append(resolved, resolvedRecord(record, base, handlesFor(record.frame), notes, tools))
     } else {
       tools.append(resolved, record)
     }

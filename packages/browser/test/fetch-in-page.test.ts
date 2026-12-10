@@ -302,6 +302,25 @@ test('a data address is shown by its head only, and other addresses as they are'
   assert.equal(shownAddress(`DATA:${'x'.repeat(500)}`).length < 120, true)
 })
 
+test('a page that replaced indexOf and slice does not change a shown address', () => {
+  const addresses = [
+    'data:image/png;base64,AAAA',
+    `DATA:${'x'.repeat(500)}`,
+    'https://user:secret@cdn.test/a.png?x=a@b',
+    'http://example.test/a.png',
+  ]
+  const expected = addresses.map(shownAddress)
+  const { indexOf, slice } = String.prototype
+  String.prototype.indexOf = () => 0
+  String.prototype.slice = () => 'replaced'
+  try {
+    assert.deepEqual(addresses.map(shownAddress), expected)
+  } finally {
+    String.prototype.indexOf = indexOf
+    String.prototype.slice = slice
+  }
+})
+
 test('a network error is tried once more past the cache, and a second error is failed', async () => {
   const caches: unknown[] = []
   const nativeFetch = nativeTools.fetch as (...args: unknown[]) => Promise<unknown>

@@ -72,6 +72,10 @@ export const LOSS_DROPS_CONTENT: Readonly<Record<LossCode, boolean>> = {
   // The `fonts` option asked for no font files: `local` keeps `local()` sources and `omit` writes no
   // `@font-face`. The reader's device falls back to other fonts, which is the option's stated cost (D27).
   'font-omitted': false,
+  // A `link` sheet that the browser did not apply (its request failed, or was never made), so the page never
+  // showed its rules: nothing the reader saw is missing (D179). A sheet that was applied but whose rules the
+  // page may not read stays `resource-unreadable`.
+  'stylesheet-not-applied': false,
 }
 
 function isKnownCode(code: string): code is LossCode {

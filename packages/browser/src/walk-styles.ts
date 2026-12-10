@@ -7,7 +7,6 @@ import {
   RECORD_LIMITS,
   type StylesheetRecord,
 } from '@packmein/core'
-import { shownAddress } from './fetch-in-page.ts'
 import type { SavedGetters } from './getters.ts'
 
 /** `CSSRule.type` of an `@import` rule. The property is legacy, but every engine still has it. */
@@ -199,18 +198,38 @@ function mediaOf(context: Context, list: MediaList): string | undefined {
 
 /** What the rules of one sheet say, or `undefined` when the page may not read them. */
 function readRules(context: Context, sheet: CSSStyleSheet): CSSRuleList | undefined {
-  const { saved } = context.reading
-  const { call } = saved
+  const { call } = context.reading.saved
   try {
     return call(context.tools.sheetRules, sheet)
   } catch {
-    const href = call(context.tools.sheetHref, sheet)
-    saved.append(context.reading.losses, {
-      code: 'resource-unreadable',
-      detail: `stylesheet ${href === null ? '(inline)' : shownAddress(refuseIfTooLong(context, href, 'a sheet address'))} could not be read by the page`,
-    })
     return undefined
   }
+}
+
+/**
+ * Notes a sheet whose rules the page may not read. A sheet with an address leaves a record with no
+ * text, for `resolveStylesheets` to judge: only a host that watched the requests can tell a sheet
+ * that the browser never applied from one it applied and the page may not read.
+ */
+function noteUnreadable(context: Context, sheet: CSSStyleSheet, place: Place): void {
+  const { reading } = context
+  const { call, append } = reading.saved
+  const href = refuseIfTooLong(context, call(context.tools.sheetHref, sheet), 'a sheet address')
+  if (href === null) {
+    append(reading.losses, {
+      code: 'resource-unreadable',
+      detail: 'stylesheet (inline) could not be read by the page',
+    })
+    return
+  }
+  const record = reading.saved.plain() as unknown as StylesheetRecord
+  record.kind = 'stylesheet'
+  record.frame = reading.frame
+  record.scope = place.scope
+  record.base = href
+  record.segments = []
+  if (place.owner !== undefined) record.owner = place.owner
+  append(reading.sheets, record)
 }
 
 /** The conditions that an `@import` sets on the sheet it loads, as rules to wrap its text in. */
@@ -306,7 +325,7 @@ function readSheet(
   const { reading, tools } = context
   const { call, append } = reading.saved
   const rules = readRules(context, sheet)
-  if (rules === undefined) return
+  if (rules === undefined) return noteUnreadable(context, sheet, place)
   reading.countSheet()
   const { head, order, text, imports } = splitRules(context, rules)
   // What this sheet's own media means for the sheets it imports.

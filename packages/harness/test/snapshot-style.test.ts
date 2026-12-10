@@ -567,3 +567,62 @@ test(
     assert.match(texts[1] as string, /^@layer theme \{/)
   },
 )
+
+test(
+  'a base href that a script adds while the frame is read is reported, as the addresses read before it may point elsewhere',
+  BROWSER_TEST,
+  async () => {
+    const addBase = `{ closedShadowRoot: () => {
+      if (document.querySelector('base') === null) {
+        const base = document.createElement('base')
+        base.href = '/elsewhere/'
+        document.head.append(base)
+      }
+      return null
+    } }`
+    try {
+      const result = await walked(
+        sessions.pageWorld,
+        `document.querySelectorAll('base').forEach((node) => node.remove())
+         document.body.innerHTML = '<p style="background: url(a.png)">x</p>'`,
+        hookWalkExpression(HOOK, addBase),
+      )
+      assert.ok(
+        result.losses.some(
+          ({ code, detail }) => code === 'style-dropped' && /base address .* changed/.test(detail),
+        ),
+      )
+    } finally {
+      await attemptWalk(
+        sessions.pageWorld,
+        "document.querySelectorAll('base').forEach((node) => node.remove())",
+        '0',
+      )
+    }
+  },
+)
+
+test(
+  'a frame base address over attributeLength refuses the capture of its frame',
+  BROWSER_TEST,
+  async () => {
+    const own = await openLimitedSession({
+      url: sameOrigin('plain.html'),
+      localOrigins: sessions.pages.server.origins,
+    })
+    try {
+      // Chrome never reports an address this long, but a page can replace the getter before a late install.
+      const attempt = (await own.evaluate(
+        attempting(`(async () => {
+        Object.defineProperty(Document.prototype, 'baseURI', { get: () => 'http://x.test/' + 'a'.repeat(4194305), configurable: true })
+        return await ${runExpression(randomHookName())}
+      })()`),
+      )) as Attempt<unknown>
+      assert.ok(
+        !attempt.ok && attempt.code === 'INVALID_INPUT' && /attributeLength/.test(attempt.message),
+      )
+    } finally {
+      await own.close()
+    }
+  },
+)

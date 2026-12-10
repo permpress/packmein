@@ -108,3 +108,11 @@ make test
 - [ ] Prose drafted with `/writing` and reviewed with `/writing-review`
 - [ ] `make check` and `make test` green
 - [ ] Moved `ongoing/` -> `done/` in the last work commit; plan updated; Implementation Record added
+
+## Stopped here (2026-12-10)
+
+Work stopped on the owner's instruction before it was finished. The last commit on `feat/b11j` is a work-in-progress snapshot:
+
+- It has not been type-checked, tested or reviewed, and the agent that wrote it left no report.
+- The branch has no pull request and does not contain the latest `origin/main`.
+- To resume: read the diff against the Scope above, merge `origin/main`, then run `pnpm run check-code` and the tests. The loss code `stylesheet-not-applied` is a proposal the owner has not confirmed.

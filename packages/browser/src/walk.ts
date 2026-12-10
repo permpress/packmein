@@ -20,6 +20,7 @@ import {
   type TextOp,
 } from '@packmein/core'
 import type { ClosedRoots } from './closed-roots.ts'
+import { finalBase, readBase } from './frame-base.ts'
 import type { SavedGetters } from './getters.ts'
 import type { ClosedShadowRootOf } from './hooks.ts'
 import type { Installed } from './install.ts'
@@ -707,12 +708,16 @@ function withChildFrame(element: ElementOp, childFrame: FrameId): ElementOp {
 function treeOf(
   saved: SavedGetters,
   document: Document,
-  frame: FrameId,
-  ops: Tree['ops'],
-  sheets: StylesheetRecord[],
-  losses: Loss[],
-  unreadable: NameCounts,
+  read: {
+    frame: FrameId
+    ops: Tree['ops']
+    sheets: StylesheetRecord[]
+    losses: Loss[]
+    unreadable: NameCounts
+    baseWhenRead: string | undefined
+  },
 ): Tree {
+  const { frame, ops, sheets, losses, unreadable, baseWhenRead } = read
   if (!unreadable.isEmpty()) {
     saved.append(losses, {
       code: 'shadow-root-dropped',
@@ -720,7 +725,13 @@ function treeOf(
     })
   }
   const url = saved.call(saved.url, document)
-  const base = saved.baseURI === undefined ? url : saved.call(saved.baseURI, document)
+  const base = finalBase(saved, document, {
+    frame,
+    url,
+    baseWhenRead,
+    losses,
+    refuseOver: refuseOverLimit,
+  })
   const compatMode =
     saved.call(saved.compatMode, document) === 'BackCompat' ? 'quirks' : 'standards'
   // The key is always there, so that a getter a page put on Object.prototype never answers for it.
@@ -750,6 +761,7 @@ function readDocument(
   if (call(saved.contentType, document) !== 'text/html') refuse('the document is not text/html')
   const root = call(saved.documentElement, document)
   if (root === null) refuse('the document has no root element')
+  const baseWhenRead = readBase(saved, document)
 
   const ops: (ElementOp | TextOp | ShadowOp)[] = []
   const unreadable = createNameCounts(saved)
@@ -869,7 +881,7 @@ function readDocument(
   }
 
   sheetReader?.readAdopted(document, 0)
-  reading.trees[frame] = treeOf(saved, document, frame, ops, sheets, losses, unreadable)
+  reading.trees[frame] = treeOf(saved, document, { frame, ops, sheets, losses, unreadable, baseWhenRead })
 }
 
 /** Reads `document` and every frame inside it that the page can read; see `readDocument`. */

@@ -127,6 +127,11 @@ export const ATTACKS: Attack[] = [
     head: 'NodeList.prototype[Symbol.iterator]=function*(){};Array.from=function(){return []};',
   },
   {
+    id: 'String indexOf and slice replaced',
+    builtins: true,
+    head: "String.prototype.indexOf=function(){return 0};String.prototype.slice=function(){return 'x'};",
+  },
+  {
     id: 'array iterator next reports done',
     builtins: true,
     head: 'Object.getPrototypeOf([][Symbol.iterator]()).next=function(){return {done:true,value:undefined}};',

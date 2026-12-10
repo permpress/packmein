@@ -29,6 +29,8 @@ const GATED_PREFIX = '/gated'
 /** A request under this prefix gets the file behind it with a header that lets any origin read it. */
 const OPEN_PREFIX = '/cors'
 const GATE_COOKIE = 'gate=open'
+/** A request for a stylesheet under this prefix is sent on to the same path without it, so that a sheet's address and its answer's differ. */
+const REDIRECT_PREFIX = '/redirect'
 
 /** Which file a request names and who may have it: `gated` needs the cookie, `open` is readable by any origin. */
 function routeOf(path: string): { path: string; access: 'gated' | 'open' | 'plain' } {
@@ -49,6 +51,10 @@ function serve(files: Map<string, string>, origins: Origins, requested: string[]
   return async (request, response) => {
     const requestedPath = requestPath(request.url ?? '')
     requested.push(requestedPath)
+    if (requestedPath.startsWith(`${REDIRECT_PREFIX}/`) && requestedPath.endsWith('.css')) {
+      response.writeHead(302, { location: requestedPath.slice(REDIRECT_PREFIX.length) }).end()
+      return
+    }
     const { path, access } = routeOf(requestedPath)
     if (access === 'gated' && !hasGateCookie(request.headers.cookie)) {
       response.writeHead(403, { 'content-type': 'text/plain' }).end('the gate cookie is missing')

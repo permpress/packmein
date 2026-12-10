@@ -397,6 +397,7 @@ test('adding a code that keeps a report complete needs this list updated', () =>
     'quirks-mode-changed',
     'storage-disabled',
     'style-dropped',
+    'stylesheet-not-applied',
   ])
 })
 

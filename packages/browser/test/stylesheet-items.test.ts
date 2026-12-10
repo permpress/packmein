@@ -380,3 +380,94 @@ test('the same font address in two rules is two handles, none of them requested'
   )
   assert.equal(new Set(names).size, 2)
 })
+
+/** What the walk leaves for a sheet whose rules the page may not read: an address and no text. */
+const unreadable = (base: string): StylesheetRecord => ({
+  kind: 'stylesheet',
+  frame: 0,
+  scope: 0,
+  base,
+  segments: [],
+})
+
+const failedRequests = (failed: boolean) => ({
+  didNotLoad: () => failed,
+  finalAddress: () => undefined,
+})
+
+test('an unreadable sheet is resource-unreadable when the host cannot say what the browser did', () => {
+  const result = resolve([unreadable('https://cdn.test/a.css')])
+  assert.deepEqual(result.records, [])
+  assert.deepEqual(result.losses, [
+    {
+      code: 'resource-unreadable',
+      detail: 'stylesheet https://cdn.test/a.css could not be read by the page',
+    },
+  ])
+})
+
+test('an unreadable sheet whose request failed was not applied, which is informational', () => {
+  const result = resolveStylesheets(tools, [unreadable('https://cdn.test/a.css')], [], undefined, {
+    requests: failedRequests(true),
+  })
+  assert.deepEqual(result.records, [])
+  assert.deepEqual(
+    result.losses.map(({ code }) => code),
+    ['stylesheet-not-applied'],
+  )
+})
+
+test('an unreadable sheet that the browser applied stays resource-unreadable', () => {
+  const result = resolveStylesheets(tools, [unreadable('https://cdn.test/a.css')], [], undefined, {
+    requests: failedRequests(false),
+  })
+  assert.deepEqual(
+    result.losses.map(({ code }) => code),
+    ['resource-unreadable'],
+  )
+})
+
+test('a linked sheet resolves its references against the address that answered', () => {
+  const result = resolveStylesheets(
+    tools,
+    [
+      { kind: 'frame', frame: 0, url: 'https://x.test/page.html', compatMode: 'standards' },
+      sheet('a{background:url(img.png)}', 'https://x.test/a/x.css'),
+    ],
+    [],
+    undefined,
+    {
+      requests: {
+        didNotLoad: () => false,
+        finalAddress: (address) =>
+          address === 'https://x.test/a/x.css' ? 'https://x.test/b/y.css' : undefined,
+      },
+    },
+  )
+  const record = result.records[1] as StylesheetRecord
+  assert.deepEqual(handles(record.segments), [
+    { resource: 'https://x.test/b/img.png', context: 'image' },
+  ])
+})
+
+test('a style element keeps the document address as its base even when that address was redirected', () => {
+  const result = resolveStylesheets(
+    tools,
+    [
+      { kind: 'frame', frame: 0, url: 'https://x.test/a/page.html', compatMode: 'standards' },
+      sheet('a{background:url(img.png)}', 'https://x.test/a/page.html'),
+    ],
+    [],
+    undefined,
+    {
+      requests: {
+        didNotLoad: () => false,
+        finalAddress: () => 'https://x.test/elsewhere/',
+      },
+    },
+  )
+  const record = result.records[1] as StylesheetRecord
+  assert.deepEqual(handles(record.segments), [
+    { resource: 'https://x.test/a/img.png', context: 'image' },
+  ])
+})

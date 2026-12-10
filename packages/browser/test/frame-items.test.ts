@@ -246,3 +246,33 @@ test('a refusal names the frame, its parent and its iframe index', async () => {
     /frame 4 \(iframe index 3 of frame 2\)/,
   )
 })
+
+test('a hook that answers with raw walker records gets its sheets rewritten, and the requests and losses join the walk', async () => {
+  const hook: CaptureFrame = async function* (request) {
+    yield { ...frameRecord(request.frame), url: 'https://example.test/frame.html' } as CaptureItem
+    yield {
+      kind: 'stylesheet',
+      frame: request.frame,
+      scope: 0,
+      base: 'https://example.test/css/s.css',
+      segments: ['a{background:url(i.png)} b{background:url(blob:x)}'],
+    }
+  }
+  const walked = walkOf([{ frame: 1, url: 'a', parent: 0, index: 0 }], 2)
+  const items = await collect(itemsWithHostFrames(saved, walked, hook, undefined))
+  const sheet = items.find((item) => item.kind === 'stylesheet')
+  assert.ok(sheet?.kind === 'stylesheet')
+  assert.equal('base' in sheet, false)
+  assert.deepEqual(
+    sheet.segments.filter((segment) => typeof segment !== 'string'),
+    [{ resource: 'https://example.test/css/i.png', context: 'image' }],
+  )
+  assert.deepEqual(
+    walked.resourceRequests.map((request) => [request.url, request.frame]),
+    [['https://example.test/css/i.png', 1]],
+  )
+  assert.deepEqual(
+    walked.losses.map((loss) => loss.code),
+    ['reference-dropped'],
+  )
+})

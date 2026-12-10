@@ -99,6 +99,11 @@ before(async () => {
       <iframe name="light-two" src="{{ORIGIN_B}}/pages/leaf.html"></iframe>
       <script>document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML =
         '<iframe name="in-shadow" src="{{ORIGIN_B}}/pages/leaf.html"></iframe>'</script>`),
+    // Two images with different data: addresses that the report shows alike, one in each of two processes.
+    'alike-parent.html': page(
+      '<img src="data:image/png;base64,AAAA"><iframe src="{{ORIGIN_B}}/pages/alike-child.html"></iframe>',
+    ),
+    'alike-child.html': page('<img src="data:image/png;base64,BBBB">'),
     'sandboxed.html': page('<p>Sandboxed page.</p><iframe sandbox src="plain.html"></iframe>'),
     'same-site.html': page(
       `<p>Same-site page.</p><iframe src="${other}/pages/plain.html"></iframe>`,
@@ -272,6 +277,32 @@ test(
     assertText(records, 0, 'Outer page on the first origin.')
     assertText(records, 1, 'Middle frame on the second origin.')
     assertText(records, 2, 'Inner frame back on the first origin.')
+  },
+)
+
+test(
+  'two frames in two processes with different data addresses that show alike get two handles',
+  SLOW_BROWSER_TEST,
+  async () => {
+    const { records } = await withChrome((client) => capture(client, pageUrl('alike-parent.html')))
+    const handleIn = (frame: number) => {
+      const image = opsOf(records, frame).find(
+        (op): op is ElementOp => op.op === 'element' && op.name === 'img',
+      )
+      const value = image === undefined ? undefined : attributeOf(image, 'src')
+      return typeof value === 'object' && 'resource' in value ? value.resource : undefined
+    }
+    const top = handleIn(0)
+    const inner = handleIn(1)
+    assert.ok(top !== undefined && inner !== undefined)
+    assert.notEqual(top, inner)
+    const addressOf = (handle: string) =>
+      records.flatMap((record) =>
+        record.kind === 'resource' && record.handle === handle ? [record.url] : [],
+      )
+    // Each handle stands for its own address, so each resource record keeps its own.
+    assert.equal(addressOf(top).length, 1)
+    assert.equal(addressOf(inner).length, 1)
   },
 )
 

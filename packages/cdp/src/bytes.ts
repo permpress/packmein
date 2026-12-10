@@ -218,6 +218,19 @@ export class ByteFetcher {
     return findRequests(this.#table, url).length > 0
   }
 
+  /** Whether every request for `url` failed, or none was made: nothing answered it. */
+  didNotLoad(url: string): boolean {
+    return findRequests(this.#table, url).every((record) => record.state === 'failed')
+  }
+
+  /** Where the answer to `url` came from after its redirects, or `undefined` when it came from `url` or nothing answered. */
+  finalAddress(url: string): string | undefined {
+    const answered = findRequests(this.#table, url).findLast(
+      (record) => record.state === 'finished',
+    )
+    return answered === undefined || answered.url === url ? undefined : answered.url
+  }
+
   /** What the load-time read made of one request of the table. */
   async outcomeOfRecord(record: RequestRecord): Promise<ByteOutcome> {
     this.#refuseAfterStop()

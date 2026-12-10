@@ -8,6 +8,7 @@ export {
   type ListTools,
   type ResolvedStylesheets,
   resolveStylesheets,
+  type SheetRequests,
   type StylesheetOptions,
 } from './stylesheet-items.ts'
 export { decodeUtf8Strict, verifyBytes, verifyWith } from './verify.ts'
