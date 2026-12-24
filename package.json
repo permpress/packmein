@@ -12,7 +12,7 @@
     "fmt": "biome check --write"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.9",
+    "@biomejs/biome": "2.6.11",
     "@changesets/cli": "3.0.3",
     "@types/node": "24.19.4",
     "jscpd": "5.4.3",
