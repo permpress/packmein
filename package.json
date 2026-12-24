@@ -14,7 +14,7 @@
   "devDependencies": {
     "@biomejs/biome": "2.6.9",
     "@changesets/cli": "3.0.3",
-    "@types/node": "24.19.4",
+    "@types/node": "24.19.5",
     "jscpd": "5.4.3",
     "knip": "6.48.0",
     "typescript": "7.0.2"
